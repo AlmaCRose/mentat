@@ -494,6 +494,19 @@ class HitQueue {
     };
   }
 
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  syncNames(nameOf) {
+    let n = 0;
+    const fix = (o, idKey) => { const name = nameOf(o[idKey]); if (name && o.name !== name) { o.name = name; n++; return true; } return false; };
+    const d = this.db.data;
+    if (d.entries.map(e => fix(e, 'by')).some(Boolean)) this.save();
+    if (d.subleads.map(x => fix(x, 'id')).some(Boolean)) this.db.set('subleads', d.subleads);
+    if (d.recent.map(x => fix(x, 'by')).some(Boolean)) this.db.set('recent', d.recent);
+    if (n) this.rev++;
+    return n;
+  }
+
   flush() { try { this.db.flush(); } catch (e) { /* next time */ } }
 }
 

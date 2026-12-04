@@ -93,6 +93,17 @@ class FactionCalendar {
     this.db.set('events', { ...all, [ev.id]: { ...ev, rsvps } });
   }
 
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  syncNames(nameOf) {
+    let n = 0;
+    for (const ev of Object.values(this.db.data.events || {})) {
+      for (const map of Object.values(ev.rsvps || {})) for (const [pid, r] of Object.entries(map)) { const name = nameOf(Number(pid)); if (name && r.n !== name) { r.n = name; n++; } }
+    }
+    if (n) this.db.save();
+    return n;
+  }
+
   flush() { this.db.flush(); }
 }
 

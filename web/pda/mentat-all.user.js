@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.2
+// @version      1.0.3
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -2289,7 +2289,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.1.0 ========
+// ======== Mentat Mugger 1.1.1 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links: it never reads, changes or
@@ -2313,7 +2313,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -3506,6 +3506,18 @@ function mentatHub(tool) {
     if (e.key === 'Escape') togglePanel(false);
   });
 
+  // Your name as Torn has it now (it was only read at sign-in, so a name change didn't show; the
+  // user's report, 2026-12-04): asked again every 6 hours.
+  let meAt = 0;
+  async function meTick() {
+    if (!session || Date.now() - meAt < 6 * 3600 * SEC) return;
+    meAt = Date.now();
+    try {
+      const r = await server('GET', 'me', null, session);
+      if (r.status === 200 && r.json && r.json.name) { me = { ...(me || {}), ...r.json, checkedAt: Date.now() }; await store.set('me', me); }
+    } catch (e) { /* next time */ }
+  }
+
   // ---- Start ----
   // Another open tab doing the looking up: show what it found (it's all in the shared script storage).
   let followAt = 0;
@@ -3519,6 +3531,7 @@ function mentatHub(tool) {
     setInterval(() => {
       if (document.hidden || !session) return;
       follow();
+      meTick();
       mineTick();
       tripTick();
       watchTick();
@@ -3533,7 +3546,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Deal finder 1.0.0 ========
+// ======== Mentat Deal finder 1.0.1 ========
 // What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
 // market price is under Torn's market value, and your deal alerts. It only displays and links: it
 // never reads, changes or clicks anything on Torn's pages.
@@ -3557,7 +3570,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -4478,6 +4491,18 @@ function mentatHub(tool) {
     }
   }
 
+  // Your name as Torn has it now (it was only read at sign-in, so a name change didn't show; the
+  // user's report, 2026-12-04): asked again every 6 hours.
+  let meAt = 0;
+  async function meTick() {
+    if (!session || Date.now() - meAt < 6 * 3600 * SEC) return;
+    meAt = Date.now();
+    try {
+      const r = await server('GET', 'me', null, session);
+      if (r.status === 200 && r.json && r.json.name) { me = { ...(me || {}), ...r.json, checkedAt: Date.now() }; await store.set('me', me); }
+    } catch (e) { /* next time */ }
+  }
+
   // ---- Start ----
   function start() {
     setInterval(async () => {
@@ -4485,6 +4510,7 @@ function mentatHub(tool) {
       const active = !panel.hidden || rules.some(r => r.on);
       catalogTick();
       loadRules();
+      meTick();
       updateTick();
       if (!active) return;
       bazaarTick();

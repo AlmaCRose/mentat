@@ -128,6 +128,17 @@ class WarTrack {
     this.db.save();
   }
 
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  // The history keeps what happened, but under people's current names.
+  syncNames(nameOf) {
+    let n = 0;
+    for (const d of this.db.data.dibs) { const name = nameOf(d.by); if (name && d.n !== name) { d.n = name; n++; } }
+    for (const q of this.db.data.queue || []) for (const p of q[2]) { const name = nameOf(p[0]); if (name && p[1] !== name) { p[1] = name; n++; } }
+    if (n) this.db.save();
+    return n;
+  }
+
   flush() { this.db.flush(); }
 }
 

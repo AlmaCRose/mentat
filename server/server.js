@@ -765,6 +765,23 @@ async function run(file) {
   };
   log(odds.configured() ? 'Live odds: on.' : 'Live odds: off (no odds_key).');
   members.onRevoke = (pid, why) => push.unsubscribe(pid, null, why);
+  // Current names everywhere (the user's report, 2026-12-04: the war board kept someone's old name
+  // after a name change). Whenever the server reads our faction's members (the roster check every
+  // 30 min, and the faction's member list about every minute in a war), names stored with queue
+  // entries, subleads, recent hits, dibs, energy, calendar RSVPs, the tracker's history and
+  // published payouts are brought up to date, as are the names kept from sign-in.
+  const syncNames = list => {
+    const now = new Map();
+    for (const m of list || []) if (m && m.id && m.name) now.set(Number(m.id), String(m.name));
+    if (!now.size) return;
+    members.noteMembers(list);
+    const nameOf = pid => now.get(Number(pid)) || '';
+    let n = 0;
+    for (const s of [queue, claims, energy, cal, wt, lead]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
+    if (n) log(`Names: ${n} stored name${n === 1 ? '' : 's'} updated to current Torn names.`);
+  };
+  members.onMembers = syncNames;
+  war.on('members', (fid, list) => { if (war.state.own && fid === war.state.own.id) syncNames(list); });
   if (!push.enabled) log('Phone alerts are off: no push secret (credential push_secret).');
 
   // ---- Torn API calls per player ----

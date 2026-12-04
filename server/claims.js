@@ -154,6 +154,15 @@ class Claims {
     return n;
   }
 
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  syncNames(nameOf) {
+    let n = 0;
+    for (const list of this.byTarget.values()) for (const c of list) { const name = nameOf(c.by); if (name && c.name !== name) { c.name = name; n++; } }
+    if (n) this.rev++;
+    return n;
+  }
+
   tick(now = Date.now()) {
     if (!this.api || !this.api.hasKey() || this.busy || !this.byTarget.size) return;
     if (this.attackLog === 'denied' && now - this.deniedAt < DENIED_RETRY) return;

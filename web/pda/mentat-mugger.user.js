@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.1.0
+// @version      1.1.1
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -1399,6 +1399,18 @@
     if (e.key === 'Escape') togglePanel(false);
   });
 
+  // Your name as Torn has it now (it was only read at sign-in, so a name change didn't show; the
+  // user's report, 2026-12-04): asked again every 6 hours.
+  let meAt = 0;
+  async function meTick() {
+    if (!session || Date.now() - meAt < 6 * 3600 * SEC) return;
+    meAt = Date.now();
+    try {
+      const r = await server('GET', 'me', null, session);
+      if (r.status === 200 && r.json && r.json.name) { me = { ...(me || {}), ...r.json, checkedAt: Date.now() }; await store.set('me', me); }
+    } catch (e) { /* next time */ }
+  }
+
   // ---- Start ----
   // Another open tab doing the looking up: show what it found (it's all in the shared script storage).
   let followAt = 0;
@@ -1412,6 +1424,7 @@
     setInterval(() => {
       if (document.hidden || !session) return;
       follow();
+      meTick();
       mineTick();
       tripTick();
       watchTick();

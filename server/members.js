@@ -170,6 +170,23 @@ class Members {
     return n;
   }
 
+  // Current names and positions from a faction member list (the user's report, 2026-12-04: a name
+  // stayed as it was at sign-in after a name change on Torn). Returns how many changed.
+  noteMembers(list) {
+    let n = 0;
+    for (const x of list || []) {
+      const pid = Number(x && x.id);
+      if (!pid || !x.name) continue;
+      const m = this.data.members[pid];
+      if (m && m.name !== x.name) { this.log(`Name change: ${m.name || '?'} is now ${x.name} [${pid}].`); m.name = x.name; n++; }
+      if (m && x.position && m.position !== x.position) { m.position = x.position; n++; }
+      const a = this.data.allow[pid];
+      if (a && a.name !== x.name) { a.name = x.name; n++; }
+    }
+    if (n) this.save();
+    return n;
+  }
+
   // ---- Faction roster: who's still in ----
   async tick(now = Date.now()) {
     if (this.rosterInFlight || now - this.data.roster.at < ROSTER_EVERY || !this.factionId() || !this.api) return;
@@ -187,6 +204,8 @@ class Members {
         if (this.revoke(pid, 'no longer in the faction')) { this.data.removed[pid] = now; changed = true; }
       }
       for (const pid of ids) { const m = this.data.members[pid]; if (m && m.factionId !== this.factionId()) { m.factionId = this.factionId(); changed = true; } }
+      if (this.noteMembers(d.members)) changed = true;
+      if (this.onMembers) { try { this.onMembers(d.members); } catch (e) { this.log('Name sync error:', e.message); } }
       if (changed) this.save(); else this.touch();
     } catch (e) {
       this.log("Couldn't check the faction's members (nobody signed out):", e.message);

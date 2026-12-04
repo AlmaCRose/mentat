@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Deal finder
 // @namespace    mentat.example.com
-// @version      1.0.0
+// @version      1.0.1
 // @description  Items listed under market value in bazaars and the item market, with alerts when any item, one item or a category hits your deal: % under value, a price, a gain, or the cheapest N% of recent prices. Same alerts as Mentat's Deal finder. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -1128,6 +1128,18 @@
     }
   }
 
+  // Your name as Torn has it now (it was only read at sign-in, so a name change didn't show; the
+  // user's report, 2026-12-04): asked again every 6 hours.
+  let meAt = 0;
+  async function meTick() {
+    if (!session || Date.now() - meAt < 6 * 3600 * SEC) return;
+    meAt = Date.now();
+    try {
+      const r = await server('GET', 'me', null, session);
+      if (r.status === 200 && r.json && r.json.name) { me = { ...(me || {}), ...r.json, checkedAt: Date.now() }; await store.set('me', me); }
+    } catch (e) { /* next time */ }
+  }
+
   // ---- Start ----
   function start() {
     setInterval(async () => {
@@ -1135,6 +1147,7 @@
       const active = !panel.hidden || rules.some(r => r.on);
       catalogTick();
       loadRules();
+      meTick();
       updateTick();
       if (!active) return;
       bazaarTick();

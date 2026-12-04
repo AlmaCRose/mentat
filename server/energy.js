@@ -21,6 +21,15 @@ class EnergyShare {
 
   // A member's reading: Torn's energy bar (current, maximum, increment, interval, tick_time,
   // full_time in seconds) and the drug cooldown (seconds left).
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  syncNames(nameOf) {
+    let n = 0;
+    for (const [pid, m] of Object.entries(this.db.data.members || {})) { const name = nameOf(Number(pid)); if (name && m.name !== name) { m.name = name; n++; } }
+    if (n) this.db.save();
+    return n;
+  }
+
   report(pid, name, body, now = Date.now()) {
     const e = body && body.energy;
     const current = int(e && e.current, 0, 100000);

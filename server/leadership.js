@@ -129,6 +129,15 @@ class Leadership {
     return p;
   }
 
+  // Names changed on Torn (the user's report, 2026-12-04: an old name stayed after a name change):
+  // nameOf(pid) gives a player's current name ('' = unknown); stored names that differ are updated.
+  syncNames(nameOf) {
+    let n = 0;
+    for (const p of Object.values(this.db.data.payouts || {})) for (const r of p.rows) { const name = nameOf(r.id); if (name && r.name !== name) { r.name = name; n++; } }
+    if (n) this.db.save();
+    return n;
+  }
+
   flush() { this.db.flush(); }
 }
 
