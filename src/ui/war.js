@@ -47,10 +47,12 @@ function chainsCard(w) {
   </div>`;
 }
 
-// ---- Estimated stats vs yours: blue within 10%, softer blues weaker, hotter colours stronger ----
+// ---- Estimated stats vs yours, coloured like WTFight (the user's request 2026-12-04, fitted to their
+// WTFight screenshot and rounded): greys for far weaker, white, green, blue = the best targets, orange
+// around your own stats, red well above. Same bands as the war board (web/pda/mentat-war.user.js).
 const EST_BANDS = [
-  [3, 'h4', 'over 3× yours'], [1.75, 'h3', '1.75–3× yours'], [1.25, 'h2', '125–175% of yours'], [1.1, 'h1', '110–125% of yours'],
-  [0.9, 'b0', 'within 10% of yours'], [0.7, 'b1', '70–90% of yours'], [0.45, 'b2', '45–70% of yours'], [0.25, 'b3', '25–45% of yours'], [0, 'g', 'under 25% of yours'],
+  [1.15, 'rd', 'over 115% of yours'], [0.8, 'or', '80–115% of yours'], [0.6, 'bl', '60–80% of yours'], [0.4, 'gn', '40–60% of yours'],
+  [0.25, 'w', '25–40% of yours'], [0.15, 'g2', '15–25% of yours'], [0.01, 'g1', '1–15% of yours'], [0, 'g0', 'under 1% of yours'],
 ];
 function estBand(bs, mine) {
   if (!bs || !mine) return null;

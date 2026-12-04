@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.1
+// @version      1.1.2
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.1';
+  const VERSION = '1.1.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
   const PDA_KEY = '###PDA-APIKEY###';
@@ -496,8 +496,18 @@
   // FF 3.00 or more, and estimated stats no more than 1.75x yours (the user's rule, 2026-11-22).
   const RANGE_FF = 3;
   const RANGE_MAX = 1.75;
-  const NEAR_PCT = 0.10;  // FF pill strong blue: their estimated stats within 10% of yours
-  const NEAR2_PCT = 0.20; // paler blue: within 20%
+  // Estimated stats vs yours, coloured like WTFight (the user's request 2026-12-04, fitted to their
+  // WTFight screenshot and rounded). Same bands as Mentat's War tab (src/ui/war.js EST_BANDS).
+  const EST_BANDS = [[1.15, 'rd', 'over 115%'], [0.8, 'or', '80–115%'], [0.6, 'bl', '60–80%'], [0.4, 'gn', '40–60%'], [0.25, 'w', '25–40%'], [0.15, 'g2', '15–25%'], [0.01, 'g1', '1–15%'], [0, 'g0', 'under 1%']];
+  // Their estimate as coloured text (WTFight's colours), with how it compares in the tooltip.
+  function estHtml(x) {
+    if (!x || !x.bsHuman) return '';
+    const mine = myTotal();
+    if (!x.bs || !mine) return ` <span class="wt" title="Estimated battle stats (FFScouter)">${esc(x.bsHuman)}</span>`;
+    const r = x.bs / mine.total;
+    const band = EST_BANDS.find(([min]) => r >= min) || EST_BANDS[EST_BANDS.length - 1];
+    return ` <span class="wt wt-${band[1]}" title="${esc(`Estimated battle stats ${x.bsHuman} (FFScouter): ${Math.round(r * 100)}% of ${mine.from} (${compact(mine.total)}), the ${band[2]} band`)}">${esc(x.bsHuman)}</span>`;
+  }
   function inRange(id) {
     const x = ffOf(id);
     const mine = myTotal();
@@ -512,14 +522,10 @@
     // Colours as in Mentat's Targets tab (src/ui/app.js): under 2 green, under 2.75 amber, else red.
     // Kept this way on purpose to match Wtfight, so players aren't confused (the user's call, 2026-11-24).
     const ff = x.ff !== null ? Number(x.ff) : null;
-    // Blue when FFScouter's estimate of their stats is close to yours, either way (the user's request,
-    // 2026-12-04): strong blue within 10%, a paler blue within 20%. Wins over the fair fight colour.
-    const mine = myTotal();
-    const gap = x.bs && mine ? Math.abs(x.bs - mine.total) / mine.total : Infinity;
-    const near = gap <= NEAR_PCT ? NEAR_PCT : gap <= NEAR2_PCT ? NEAR2_PCT : 0;
-    const cls = near === NEAR_PCT ? 'near' : near ? 'near2' : ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
-    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.${x.bsHuman ? ` Estimated battle stats ${x.bsHuman}.` : ''}${near ? ` Blue: within ${Math.round(near * 100)}% of ${mine.from} (${compact(mine.total)}).` : ''}`;
-    return ` <span class="ffs ${cls}" title="${esc(tip)}">FF ${ff !== null ? ff.toFixed(2) : '?'}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`;
+    const cls = ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
+    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.`;
+    // The pill is the fair fight; the stats estimate beside it is coloured by how it compares to yours.
+    return ` <span class="ffs ${cls}" title="${esc(tip)}">FF ${ff !== null ? ff.toFixed(2) : '?'}</span>${estHtml(x)}`;
   }
 
   // Where each search result is, from Torn with your own key (FFScouter has no hospital data, and
@@ -698,8 +704,9 @@
     .ffs.ok { background: #233a1f; color: #a8e39a; }
     .ffs.warn { background: #3f2f14; color: #ffcf8f; }
     .ffs.bad { background: #45201d; color: #ff9d96; }
-    .ffs.near { background: #1f5fa8; color: #ffffff; box-shadow: inset 0 0 0 1px #6fb6ff; font-weight: 700; }
-    .ffs.near2 { background: #22374d; color: #a9d2f7; box-shadow: inset 0 0 0 1px #3d6a94; }
+    .wt { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: #cfd3d8; }
+    .wt-g0 { color: #80868d; } .wt-g1 { color: #9fb1c4; } .wt-g2 { color: #cfd3d8; } .wt-w { color: #ffffff; font-weight: 700; }
+    .wt-gn { color: #4cd964; } .wt-bl { color: #4a90ff; } .wt-or { color: #ff9a2e; } .wt-rd { color: #ff4545; }
     .sortrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
     .sortrow select { padding: 5px 6px; font-size: 13px; }
     .tf input[type="number"] { width: 64px; padding: 5px 6px; font-size: 13px; }
@@ -777,8 +784,10 @@
     :host(.embed) .ffs.ok, :host(.embed) .eng, :host(.embed) .tag.rev { background: var(--pill-ok-bg); color: var(--pill-ok); border-color: var(--green); }
     :host(.embed) .ffs.warn { background: var(--pill-warn-bg); color: var(--pill-warn); }
     :host(.embed) .ffs.bad { background: var(--pill-bad-bg); color: var(--pill-bad); }
-    :host(.embed) .ffs.near { background: color-mix(in srgb, var(--blue) 70%, var(--bg-2)); color: #fff; box-shadow: inset 0 0 0 1px var(--blue); font-weight: 700; }
-    :host(.embed) .ffs.near2 { background: var(--pill-info-bg); color: var(--pill-info); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, var(--bg-2)); }
+    :host(.embed) .wt { color: color-mix(in srgb, var(--text) 55%, var(--muted)); }
+    :host(.embed) .wt-g0 { color: color-mix(in srgb, var(--muted) 65%, var(--bg)); } :host(.embed) .wt-g1 { color: color-mix(in srgb, var(--blue) 22%, var(--muted)); }
+    :host(.embed) .wt-g2 { color: color-mix(in srgb, var(--text) 55%, var(--muted)); } :host(.embed) .wt-w { color: var(--text); }
+    :host(.embed) .wt-gn { color: var(--green); } :host(.embed) .wt-bl { color: var(--blue); } :host(.embed) .wt-or { color: var(--orange); } :host(.embed) .wt-rd { color: var(--red); }
     :host(.embed) .bs { background: var(--pill-info-bg); color: var(--pill-info); }
     :host(.embed) .eng.old { background: var(--bg-3); color: var(--muted); }
     :host(.embed) .etotal { background: var(--pill-ok-bg); border-color: var(--green); }
@@ -1894,7 +1903,7 @@
   const bountyUrl = id => `https://www.torn.com/bounties.php?p=add&XID=${id}`;
   const statPill = id => {
     const x = ffOf(id);
-    return x && x.bsHuman ? ` <span class="bs" title="Estimated battle stats (FFScouter)">${esc(x.bsHuman)}</span>` : '';
+    return estHtml(x);
   };
   function factionHtml() {
     const o = board.ours;

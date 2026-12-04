@@ -263,18 +263,17 @@ table.war-table { table-layout: fixed; width: 100%; }
 .pin-indent { padding-left: 20px; }
 .pinned-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--yellow); text-transform: uppercase; letter-spacing: .04em; }
 .pinned-head.rest { color: var(--muted); }
-/* Estimated stats vs yours: blue = within 10%, softer blues weaker, hotter colours stronger. */
-.est { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 600; font-variant-numeric: tabular-nums; border: 1px solid transparent; }
-.est-b0 { background: color-mix(in srgb, var(--blue) 42%, var(--bg-2)); border-color: var(--blue); color: var(--text); }
-.est-b1 { background: color-mix(in srgb, var(--blue) 26%, var(--bg-2)); color: var(--text); }
-.est-b2 { background: color-mix(in srgb, var(--blue) 15%, var(--bg-2)); color: color-mix(in srgb, var(--text) 85%, var(--muted)); }
-.est-b3 { background: color-mix(in srgb, var(--blue) 7%, var(--bg-2)); color: var(--muted); }
-.est-g { color: var(--muted); }
-.est-h1 { background: color-mix(in srgb, var(--yellow) 30%, var(--bg-2)); color: var(--text); }
-.est-h2 { background: color-mix(in srgb, var(--orange) 38%, var(--bg-2)); color: var(--text); }
-.est-h3 { background: color-mix(in srgb, var(--red) 45%, var(--bg-2)); color: var(--text); }
-.est-h4 { background: color-mix(in srgb, var(--red) 75%, black); border-color: var(--red); color: #fff; }
-.est-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: 11px; }
+/* Estimated stats vs yours, WTFight's colours (src/ui/war.js EST_BANDS): coloured text, no pill. */
+.est { display: inline-block; font-weight: 600; font-variant-numeric: tabular-nums; }
+.est-g0 { color: color-mix(in srgb, var(--muted) 65%, var(--bg)); }
+.est-g1 { color: color-mix(in srgb, var(--blue) 22%, var(--muted)); }
+.est-g2 { color: color-mix(in srgb, var(--text) 55%, var(--muted)); }
+.est-w { color: var(--text); font-weight: 700; }
+.est-gn { color: var(--green); }
+.est-bl { color: var(--blue); }
+.est-or { color: var(--orange); }
+.est-rd { color: var(--red); }
+.est-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 11px; }
 .est-legend .est { font-weight: 500; }
 .chip-item { font-size: 12px; padding: 2px 9px; border-radius: 12px; background: var(--bg-3); border: 1px solid var(--line); }
 .toolbar .spacer { flex: 1; }
