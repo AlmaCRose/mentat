@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.0
+// @version      1.0.1
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.0 ========
+// ======== Mentat war board 1.1.1 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
   const PDA_KEY = '###PDA-APIKEY###';
@@ -506,6 +506,8 @@ function mentatHub(tool) {
   // FF 3.00 or more, and estimated stats no more than 1.75x yours (the user's rule, 2026-11-22).
   const RANGE_FF = 3;
   const RANGE_MAX = 1.75;
+  const NEAR_PCT = 0.10;  // FF pill strong blue: their estimated stats within 10% of yours
+  const NEAR2_PCT = 0.20; // paler blue: within 20%
   function inRange(id) {
     const x = ffOf(id);
     const mine = myTotal();
@@ -520,8 +522,13 @@ function mentatHub(tool) {
     // Colours as in Mentat's Targets tab (src/ui/app.js): under 2 green, under 2.75 amber, else red.
     // Kept this way on purpose to match Wtfight, so players aren't confused (the user's call, 2026-11-24).
     const ff = x.ff !== null ? Number(x.ff) : null;
-    const cls = ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
-    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.${x.bsHuman ? ` Estimated battle stats ${x.bsHuman}.` : ''}`;
+    // Blue when FFScouter's estimate of their stats is close to yours, either way (the user's request,
+    // 2026-12-04): strong blue within 10%, a paler blue within 20%. Wins over the fair fight colour.
+    const mine = myTotal();
+    const gap = x.bs && mine ? Math.abs(x.bs - mine.total) / mine.total : Infinity;
+    const near = gap <= NEAR_PCT ? NEAR_PCT : gap <= NEAR2_PCT ? NEAR2_PCT : 0;
+    const cls = near === NEAR_PCT ? 'near' : near ? 'near2' : ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
+    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.${x.bsHuman ? ` Estimated battle stats ${x.bsHuman}.` : ''}${near ? ` Blue: within ${Math.round(near * 100)}% of ${mine.from} (${compact(mine.total)}).` : ''}`;
     return ` <span class="ffs ${cls}" title="${esc(tip)}">FF ${ff !== null ? ff.toFixed(2) : '?'}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`;
   }
 
@@ -701,6 +708,8 @@ function mentatHub(tool) {
     .ffs.ok { background: #233a1f; color: #a8e39a; }
     .ffs.warn { background: #3f2f14; color: #ffcf8f; }
     .ffs.bad { background: #45201d; color: #ff9d96; }
+    .ffs.near { background: #1f5fa8; color: #ffffff; box-shadow: inset 0 0 0 1px #6fb6ff; font-weight: 700; }
+    .ffs.near2 { background: #22374d; color: #a9d2f7; box-shadow: inset 0 0 0 1px #3d6a94; }
     .sortrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
     .sortrow select { padding: 5px 6px; font-size: 13px; }
     .tf input[type="number"] { width: 64px; padding: 5px 6px; font-size: 13px; }
@@ -778,6 +787,8 @@ function mentatHub(tool) {
     :host(.embed) .ffs.ok, :host(.embed) .eng, :host(.embed) .tag.rev { background: var(--pill-ok-bg); color: var(--pill-ok); border-color: var(--green); }
     :host(.embed) .ffs.warn { background: var(--pill-warn-bg); color: var(--pill-warn); }
     :host(.embed) .ffs.bad { background: var(--pill-bad-bg); color: var(--pill-bad); }
+    :host(.embed) .ffs.near { background: color-mix(in srgb, var(--blue) 70%, var(--bg-2)); color: #fff; box-shadow: inset 0 0 0 1px var(--blue); font-weight: 700; }
+    :host(.embed) .ffs.near2 { background: var(--pill-info-bg); color: var(--pill-info); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, var(--bg-2)); }
     :host(.embed) .bs { background: var(--pill-info-bg); color: var(--pill-info); }
     :host(.embed) .eng.old { background: var(--bg-3); color: var(--muted); }
     :host(.embed) .etotal { background: var(--pill-ok-bg); border-color: var(--green); }
