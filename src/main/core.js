@@ -34,6 +34,8 @@ const { ChainFeature } = require('./features/chain');
 const { TargetsFeature, herePlace } = require('./features/targets');
 const { MarketFeature } = require('./features/market');
 const { DealAlertsFeature } = require('./features/deals');
+const { LeadershipFeature } = require('./features/leadership');
+const { CalendarFeature } = require('./features/calendar');
 const { TravelFeature } = require('./features/travel');
 const { BazaarFeature } = require('./features/bazaar');
 const { FFScouterFeature } = require('./features/ffscouter');
@@ -120,6 +122,12 @@ function createCore(host) {
   const claims = new ClaimsFeature({ sync, war, viewing });
   // Post-war report: facts + accolades for Discord (War tab → War report)
   const warreport = new WarReportFeature({ api, war, dataDir });
+  // Leadership tools (War payouts, and more to come): only for leadership, as the Mentat server decides.
+  const leadership = new LeadershipFeature({ api, sync, war, warreport, dataDir });
+  // Calendar: Torn's events, the faction's wars and faction events (Mentat server), for everyone.
+  const calendar = new CalendarFeature({ api, store, sync, war, warreport, notify, viewing });
+  let leadSignedIn = null;
+  sync.on('state', () => { const s = sync.signedIn(); if (s !== leadSignedIn) { leadSignedIn = s; leadership.refreshAccess(true).catch(() => {}); calendar.refresh(); } });
   const casino = new CasinoFeature({ api, store, viewing, server: (method, p) => { if (!sync.configured()) throw new Error('Sign in to Mentat to load live odds.'); return sync.req(method, p); } });
   casino.on('imported', () => sync.markDirty(['gamble.log']));
   // Planner: your plan for the next few days (synced); reminders fire from here.
@@ -240,7 +248,7 @@ function createCore(host) {
       host.notify(title, body, 'https://ffscouter.com/premium', { ...urgentOpts(), repeat: 0 });
     },
   };
-  const features = { user, chain, research, scout, war, claims, warreport, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
+  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
 
   // Settings changed on another device (from the Mentat server).
   function applySynced(changed) {
@@ -258,6 +266,7 @@ function createCore(host) {
     if (has('travel.')) travel.emit('state');
     if (has('gamble.')) casino.emit('state');
     if (has('planner.')) planner.emit('state');
+    if (has('calendar.')) calendar.emitSoon();
     if (host.onSynced) host.onSynced(changed, has);
     send('settings', publicSettings());
   }
@@ -290,6 +299,7 @@ function createCore(host) {
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
       alerts: { volume: store.get('alerts.volume') },
+      calendar: { remind: store.get('calendar.remind'), tornAlerts: store.get('calendar.tornAlerts') },
       ...(host.publicExtra ? host.publicExtra() : {}),
     };
   }
@@ -386,6 +396,31 @@ function createCore(host) {
       }
     },
     'war.claim': (id, on) => claims.set(Number(id), !!on),
+    // Leadership tools: the server checks leadership on every change; these only work for leadership.
+    // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
+    'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
+    'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
+    'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
+    'cal.rsvp': (id, occ, status) => calendar.rsvp(String(id), Number(occ), status === null ? null : String(status)),
+    'lead.access': () => leadership.refreshAccess(true),
+    'lead.positions': positions => leadership.setPositions(Array.isArray(positions) ? positions.map(String) : []),
+    'pay.wars': () => { leadership.need(); return leadership.wars(); },
+    'pay.load': (id, fresh) => leadership.load(Number(id), { fresh: !!fresh }),
+    'pay.data': id => leadership.data(Number(id)),
+    'pay.draft': id => { leadership.need(); return leadership.draft(Number(id)); },
+    'pay.saveDraft': (id, settings) => leadership.saveDraft(Number(id), settings),
+    'pay.server': () => leadership.loadServer(),
+    'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
+    'pay.presetDelete': id => leadership.deletePreset(String(id)),
+    'trk.wars': () => leadership.trackerWars(),
+    'trk.data': id => leadership.tracker(Number(id)),
+    'pay.setDefaults': settings => leadership.setDefaults(settings && typeof settings === 'object' ? settings : null),
+    'pay.publish': (id, payout) => leadership.publish(Number(id), payout),
+    'pay.unpublish': id => leadership.unpublish(Number(id)),
+    'pay.published': id => leadership.published(Number(id)),
+    'pay.paid': (id, member, paid) => leadership.setPaid(Number(id), Number(member), !!paid),
+    // Points market price, for the war rewards' value
+    'pay.pointPrice': async () => { if (!market.points || Date.now() - market.points.fetchedAt > 30 * 60e3) await market.fetchPoints(); return (market.points && market.points.lowest) || 0; },
     'research.watch': id => research.research(id),
     'research.exportIntel': p => {
       if (!p || typeof p !== 'object' || typeof p.pdf !== 'string' || typeof p.html !== 'string') throw new Error('Nothing to export');
@@ -468,7 +503,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();

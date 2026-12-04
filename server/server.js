@@ -53,6 +53,9 @@ const { CloudBackup } = require('./cloudbackup');
 const { Members, tornWithKey } = require('./members');
 const { Claims } = require('./claims');
 const { HitQueue } = require('./hitqueue');
+const { Leadership, payoutPage } = require('./leadership');
+const { FactionCalendar } = require('./calendar');
+const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
 const { WarReportFeature } = require(path.join(LIB, 'features', 'warreport'));
 const warpage = require('./warpage');
@@ -504,12 +507,20 @@ async function run(file) {
   // War claims (War tab → Claim); the server's own enemy checks clear a claim when the hit lands.
   const claims = new Claims({ api, log });
   war.on('members', (fid, list) => claims.observe(list));
+  // Dibs/Queue Tracker records (server/wartrack.js): every dib, and the enemy's online status over time.
+  const wt = new WarTrack({ dataDir: cfg.dataDir });
+  war.on('members', (fid, list, at) => { if (!war.state.own || fid !== war.state.own.id) { try { wt.noteMembers(fid, list, at || Date.now()); } catch (e) { log('Dibs/Queue Tracker error:', e.message); } } });
+  let wtPruned = 0;
   // Hit queue + war board (web/pda/mentat-war.user.js). While anyone has the board open, the
   // enemy's members refresh every 5 s during a war (war.live), as if the War tab were on show.
   const nameOf = pid => {
     const m = war.state.ours && war.state.ours.members.find(x => x.id === Number(pid));
     return (m && m.name) || members.me(pid).name || '';
   };
+  // Leadership tools (server/leadership.js): who counts as leadership, presets and published payouts.
+  const lead = new Leadership({ dataDir: cfg.dataDir });
+  // Faction calendar events and RSVPs (server/calendar.js); leadership edits, everyone reads and RSVPs.
+  const cal = new FactionCalendar({ dataDir: cfg.dataDir });
   const queue = new HitQueue({ dataDir: cfg.dataDir, api, log, nameOf });
   queue.onStatus = list => claims.observe(list); // queued targets' statuses clear dibs too
   // Members' shared energy (opt-in on the war board; see energy.js).
@@ -736,6 +747,10 @@ async function run(file) {
   const isAdminWho = who => !!(who.owner || who.admin || isOwnerPid(who.pid));
   const roleOf = who => (isAdminWho(who) ? 'admin' : queue.isLeadPosition(positionOf(who.pid)) ? 'lead' : queue.isSublead(who.pid) ? 'sublead' : '');
   const isLead = who => !!roleOf(who);
+  // Faction leadership, for the leadership-only tools (the user's request, 2026-12-04): admins, and
+  // members whose faction position an admin ticked in the app (Leadership → Access).
+  const leaderRole = who => (isAdminWho(who) ? 'admin' : who.pid && lead.isLeaderPosition(positionOf(who.pid)) ? 'leader' : '');
+  const payoutUrl = (req, id) => `${reportBase(req)}/payout/${id}-${warpage.sign(reportSecret, `payout-${id}`)}`;
   const canManageSubleads = who => ['admin', 'lead'].includes(roleOf(who));
   // The faction's members, for chain leads adding people to the queue: the server's own member
   // list (/v2/faction/members), plus anyone in the faction who has signed in to Mentat.
@@ -854,7 +869,7 @@ async function run(file) {
 
   // Off-site copies: flush everything to disk first so the copy is current.
   const flushAll = () => {
-    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
+    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db, lead.db, cal.db, wt.db]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
     try { activity.flush(); archive.flush(); } catch (e) { /* next time */ }
     queue.flush();
     energy.flush();
@@ -875,6 +890,7 @@ async function run(file) {
     try { queue.tick(now); } catch (e) { log('Hit queue error:', e.stack || e.message); }
     try { queueDibs(now); } catch (e) { log('Queue dibs error:', e.stack || e.message); }
     try { claims.tick(now); } catch (e) { log('Dibs error:', e.stack || e.message); }
+    try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Dibs/Queue Tracker error:', e.message); }
     try { avatars.tick(now); } catch (e) { log('Pictures error:', e.message); }
     if (C.war) { try { autoReport(now); } catch (e) { log('War report error:', e.stack || e.message); } }
     try { cloud.tick(now); } catch (e) { log('Cloud backup error:', e.message); }
@@ -960,6 +976,19 @@ async function run(file) {
       // The userscripts' update check files (/pda/mentat-war.meta.js, /pda/mentat-mugger.meta.js).
       const meta = /^\/pda\/(mentat-[a-z]+)\.meta\.js$/.exec(url.pathname);
       if (meta) return serveScriptMeta(req, res, meta[1], cfg.publicUrl);
+      // Published war payouts (leadership tools): /payout/<warId>-<sig>, read-only, no sign-in.
+      const pay = /^\/payout\/(\d{1,12})-([\w-]{12})\/?$/.exec(url.pathname);
+      if (pay) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }
+        const ok = warpage.sigOk(reportSecret, `payout-${pay[1]}`, pay[2]);
+        const html = Buffer.from(payoutPage(ok ? lead.payout(pay[1]) : null));
+        res.writeHead(ok ? 200 : 404, {
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Length': html.length, 'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
+        });
+        return res.end(req.method === 'HEAD' ? undefined : html);
+      }
       // Shared war reports: /war/<warId>-<sig> and /war/latest-<sig>.
       const wr = /^\/war\/(\d{1,12}|latest)-([\w-]{12})(?:\/(members))?\/?$/.exec(url.pathname);
       if (wr) return serveReport(req, res, wr[1], wr[2], wr[3] || '');
@@ -1046,6 +1075,100 @@ async function run(file) {
         return send(req, res, e.status || 500, { error: e.status ? e.message : 'Claims failed. Try again.' });
       }
       return send(req, res, 405, { error: 'Method not allowed' });
+    }
+
+    // The signed-in person, for RSVPs and "added by": their player id and name (the owner's device
+    // has no player of its own: it's the server key's player).
+    const whoPid = who.pid || (who.owner && account ? Number(account.id) : 0);
+    const whoName = (who.me && who.me.name) || (account && (!who.pid || isOwnerPid(who.pid)) ? account.name : '') || (who.pid ? `#${who.pid}` : 'owner');
+
+    // ---- Faction calendar (server/calendar.js): everyone signed in sees it and RSVPs; leadership edits it ----
+    if (route === 'calendar/events' && req.method === 'GET') {
+      return send(req, res, 200, { events: cal.list(), canEdit: !!leaderRole(who), me: whoPid });
+    }
+    if (req.method === 'POST' && ['calendar/event', 'calendar/event-delete', 'calendar/rsvp'].includes(route)) {
+      try {
+        const body = await readBody(req);
+        if (route === 'calendar/rsvp') {
+          cal.rsvp(body.id, body.occ, whoPid, whoName, body.status === undefined ? null : body.status);
+          return send(req, res, 200, { ok: true });
+        }
+        if (!leaderRole(who)) return send(req, res, 403, { error: 'Only leadership can add or change faction events.' });
+        if (route === 'calendar/event') {
+          const ev = cal.save(body.event, whoName);
+          log(`Calendar: "${ev.title}" ${body.event && body.event.id ? 'changed' : 'added'} by ${whoName}.`);
+          return send(req, res, 200, { event: ev });
+        }
+        cal.remove(body.id, Number(body.occ) || 0);
+        return send(req, res, 200, { ok: true });
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+    }
+
+    // ---- Leadership tools (server/leadership.js) ----
+    // Anyone signed in may ask whether they're leadership; everything else under lead/ needs it.
+    if (route === 'lead/access' && req.method === 'GET') {
+      const role = leaderRole(who);
+      const admin = role === 'admin';
+      return send(req, res, 200, {
+        allowed: !!role, role, admin, position: who.pid ? positionOf(who.pid) : '',
+        leaderPositions: role ? lead.positions() : [],
+        factionPositions: admin && war.state.ours ? [...new Set(war.state.ours.members.map(m => m.position).filter(Boolean))].sort() : null,
+        tools: ['payouts', 'tracker'],
+      });
+    }
+    if (route.startsWith('lead/')) {
+      const role = leaderRole(who);
+      if (!role) return send(req, res, 403, { error: 'Leadership tools are for faction leadership only.' });
+      const by = (who.me && who.me.name) || (account && isOwnerPid(account.id) ? account.name : '') || (who.pid ? `#${who.pid}` : 'owner');
+      try {
+        if (route === 'lead/positions' && req.method === 'POST') {
+          if (role !== 'admin') return send(req, res, 403, { error: 'Only Mentat admins can choose the leadership positions.' });
+          const body = await readBody(req);
+          return send(req, res, 200, { positions: lead.setPositions(body.positions) });
+        }
+        // Dibs/Queue Tracker: dibs and the enemy's online status over [from, to] (ms), the live queue and our roster.
+        if (route === 'lead/tracker' && req.method === 'GET') {
+          const to = Number(url.searchParams.get('to')) || Date.now();
+          const from = Number(url.searchParams.get('from')) || to - 86400e3;
+          if (to - from > 14 * 86400e3) return send(req, res, 400, { error: 'Pick at most 14 days.' });
+          const qv = queue.view();
+          return send(req, res, 200, {
+            ...wt.view(from, to), now: Date.now(),
+            ownId: (war.state.own && war.state.own.id) || 0,
+            roster: ((war.state.ours && war.state.ours.members) || []).map(m => ({ id: m.id, name: m.name, position: m.position, level: m.level, last: m.last, lastAt: m.lastAt, state: m.state, description: m.description })),
+            queue: { mode: qv.mode, entries: (qv.entries || []).map((e, i) => ({ pos: i + 1, by: e.by, name: e.name, target: e.target || 0, targetName: (e.targetInfo && e.targetInfo.name) || '' })) },
+          });
+        }
+        if (route === 'lead/payouts' && req.method === 'GET') {
+          return send(req, res, 200, { presets: lead.presets(), defaults: lead.defaults(), published: lead.list().map(p => ({ ...p, url: payoutUrl(req, p.warId) })) });
+        }
+        if (route === 'lead/payouts/war' && req.method === 'GET') {
+          const id = Number(url.searchParams.get('war')) || 0;
+          const p = lead.payout(id);
+          return send(req, res, 200, { payout: p, url: p ? payoutUrl(req, id) : null });
+        }
+        if (req.method === 'POST' && ['lead/payouts/defaults', 'lead/payouts/preset', 'lead/payouts/preset-delete', 'lead/payouts/publish', 'lead/payouts/unpublish', 'lead/payouts/paid'].includes(route)) {
+          const body = await readBody(req);
+          if (route === 'lead/payouts/defaults') { const d = lead.setDefaults(body.settings === null ? null : body.settings, by); log(`War payout defaults ${d ? 'changed' : 'reset'} by ${by}.`); return send(req, res, 200, { defaults: d }); }
+          if (route === 'lead/payouts/preset') return send(req, res, 200, { preset: lead.savePreset(body.name, body.settings, by) });
+          if (route === 'lead/payouts/preset-delete') { lead.deletePreset(body.id); return send(req, res, 200, { ok: true }); }
+          if (route === 'lead/payouts/publish') {
+            const p = lead.publish(body.warId, body.payout, by);
+            log(`War payout for war ${p.war.id} published by ${by}.`);
+            return send(req, res, 200, { url: payoutUrl(req, p.war.id), publishedAt: p.publishedAt });
+          }
+          if (route === 'lead/payouts/unpublish') { lead.unpublish(body.warId); return send(req, res, 200, { ok: true }); }
+          if (route === 'lead/payouts/paid') {
+            const p = lead.setPaid(body.warId, body.id, !!body.paid, by);
+            return send(req, res, 200, { paidOf: p.paidOf });
+          }
+        }
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+      return send(req, res, 404, { error: 'Not found' });
     }
 
     // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).

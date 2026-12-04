@@ -25,6 +25,9 @@ const DEFAULTS = {
   market: { watch: {}, watchInterval: 300, payoutPct: 95, bazaar: true, priceSource: 'both', dealAlerts: [], dealAlerted: {}, dealHits: [] },
   ffscouter: { keyEnc: '', account: null, acknowledgedAt: 0, stats: {}, intervalHours: 6, premiumUntil: 0, premiumReminded: 0 },
   alerts: { rules: [], volume: 0.6 },
+  // Calendar (features/calendar.js): remind N minutes before faction events you're going to (0 = off),
+  // and when Torn's own events start. cache / reminded: this device's copy of Torn's calendar and wars.
+  calendar: { remind: 15, tornAlerts: false, cache: null, reminded: {} },
   // live: seconds between enemy refreshes while you watch the War tab during a war (0 = off)
   war: { watchId: 0, interval: 30, pinned: [], live: 3 },
   // Scouting (activity + war records of the factions around your rank). On this PC it's off
@@ -89,6 +92,7 @@ const SETTABLE = {
   'market.watchInterval': num(60, 3600), 'market.payoutPct': num(1, 150),
   'market.bazaar': bool, 'market.priceSource': oneOf('market', 'bazaar', 'both'),
   'ffscouter.intervalHours': num(1, 48),
+  'calendar.remind': num(0, 1440), 'calendar.tornAlerts': bool,
   'scout.enabled': bool, 'scout.perMinute': num(2, 40), 'scout.spread': num(0, 4),
   'chatwin.emojis': v => typeof v === 'string' && v.length <= 300,
   'popouts.minimizeToBubble': bool,
@@ -99,10 +103,11 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'casino', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'calendar', 'casino', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', casino: 'Casino', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', calendar: 'Calendar', casino: 'Casino', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Dibs/Queue Tracker', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',
@@ -114,6 +119,8 @@ const TAB_LAYOUT_DEFAULTS = {
   research: { align: 'center', width: 'wide' }, faction: { align: 'center', width: 'wide' }, war: { align: 'center', width: 'medium' }, warboard: { align: 'center', width: 'medium' }, targets: { align: 'center', width: 'narrow' }, mugger: { align: 'center', width: 'full' },
   travel: { align: 'center', width: 'full' }, market: { align: 'center', width: 'full' }, planner: { align: 'center', width: 'wide' }, casino: { align: 'center', width: 'wide' },
   alerts: { align: 'center', width: 'medium' }, settings: { align: 'center', width: 'narrow' },
+  leadership: { align: 'center', width: 'full' },
+  calendar: { align: 'center', width: 'full' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;
@@ -166,7 +173,7 @@ for (const k of Object.keys(DEFAULTS.user.notify)) SETTABLE[`user.notify.${k}`] 
 // Urgent popups (notify.js / popups.js): a large card in the middle of the screen that stays until you
 // dismiss or snooze it and repeats its sound. Chosen per kind of notification (all off by default);
 // planned items and custom alerts can also choose for themselves. Synced.
-DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false };
+DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false };
 DEFAULTS.ui.urgentSound = 'doorbell';
 DEFAULTS.ui.urgentRepeat = 30; // seconds between repeats of the sound (0 = once); stops after 10 minutes
 for (const k of Object.keys(DEFAULTS.ui.urgent)) SETTABLE[`ui.urgent.${k}`] = bool;

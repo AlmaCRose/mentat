@@ -185,6 +185,8 @@ function showPanel(entry) {
   if (name === 'targets') renderTargetsShell();
   if (name === 'travel') renderTravel();
   if (name === 'market') renderMarket();
+  if (name === 'leadership') renderLeadership();
+  if (name === 'calendar') renderCalendar();
   if (name === 'alerts') renderAlerts();
   if (name === 'casino') renderCasino();
   if (name === 'planner') renderPlanner();
@@ -770,7 +772,7 @@ function popupStyleSettings() {
 
 function renderSettingsShell() {
   const el = panel('settings');
-  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price and deal alerts' };
+  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price and deal alerts', calendar: 'Calendar reminders' };
   const notifyLabels = { energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', travel: 'Landed', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages' };
   el.innerHTML = `
     <div class="set-layout">
@@ -1384,6 +1386,9 @@ const RENDER = {
     renderItemModal();
   },
   deals: () => renderSafe('market', renderMarket), // Deal finder → Deal alerts
+  // Leadership: whether you're leadership decides whether the tab shows at all.
+  leadership: () => { renderNav(); renderSafe('leadership', renderLeadership); },
+  calendar: () => renderSafe('calendar', renderCalendar),
   bazaar: () => loadBazaar().then(() => { renderSafe('market', renderMarket); renderSafe('travel', renderTravel); renderItemModal(); }),
   ffscouter: () => { renderTargets(); renderFFSAccount(); renderSafe('mugger', renderMugger); renderSafe('war', renderWar); renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
   research: () => { renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
@@ -1535,6 +1540,8 @@ app.on('chatwin', c => {
   renderTargetsShell();
   initTravel();
   initMarket();
+  initLeadership();
+  initCalendar();
   initCasino();
   initPlanner();
   initItemModal();

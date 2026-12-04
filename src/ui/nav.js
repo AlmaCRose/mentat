@@ -8,7 +8,7 @@
 // tab in a later version, say) goes back to its default place.
 
 // Default order (the user's choice, 2026-11-18).
-const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['warboard', 'War board'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['casino', 'Casino'], ['alerts', 'Alerts'], ['settings', 'Settings']];
+const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['warboard', 'War board'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
 // The web app leaves out the War board: browsers and Torn PDA run the war board plugin itself.
 if (document.documentElement.classList.contains('web')) NAV_PANELS.splice(NAV_PANELS.findIndex(p => p[0] === 'warboard'), 1);
 // Sub-tabs. `pref` remembers the one last open when they sit under their tab.
@@ -18,7 +18,14 @@ const NAV_SUBS = {
   travel: { pref: 'travel.sub', views: [['timed', 'Timed trips'], ['plan', 'Leave now'], ['items', 'Abroad items'], ['sell', 'Sell abroad'], ['flights', 'Flights & settings']] },
   casino: { pref: 'casino.sub', views: [['blackjack', 'Blackjack'], ['poker', 'Poker'], ['highlow', 'High-Low'], ['games', 'Other games'], ['bookie', 'Bookie'], ['tracker', 'Tracker']] },
   market: { pref: 'market.sub', views: [['lookup', 'Item lookup'], ['watch', 'Watchlist'], ['deals', 'Deal finder'], ['trade', 'Trade calculator']] },
+  // Leadership tools (more to come): only for faction leadership, see NAV_GATES.
+  leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Dibs/Queue Tracker'], ['access', 'Access']] },
 };
+// Tabs only some people see: Leadership is for faction leadership, as the Mentat server decides
+// (features/leadership.js). Everyone else doesn't get the tab at all.
+const NAV_GATES = { leadership: () => !!(S.features.leadership && S.features.leadership.access && S.features.leadership.access.allowed) };
+const navGateOk = id => { const g = NAV_GATES[String(id).split(':')[0]]; return !g || g(); };
+const navGateSig = () => Object.keys(NAV_GATES).map(k => (NAV_GATES[k]() ? 1 : 0)).join('');
 
 const NAV_KNOWN = new Set(NAV_PANELS.map(p => p[0]));
 for (const [p, d] of Object.entries(NAV_SUBS)) for (const [v] of d.views) NAV_KNOWN.add(`${p}:${v}`);
@@ -71,14 +78,14 @@ function navNormalize(raw) {
 // The layout as shown: `main` = the main bar's tabs, `subs[panel]` = that tab's sub-tabs.
 function navModel() {
   const raw = (S.settings && S.settings.ui && S.settings.ui.nav) || null;
-  const key = JSON.stringify(raw);
+  const key = `${JSON.stringify(raw)}|${navGateSig()}`;
   if (navCache.raw === key) return navCache.model;
   const n = navNormalize(raw);
   const hidden = new Set(n.hidden);
   const subs = {};
   for (const p of Object.keys(NAV_SUBS)) subs[p] = n.sub[p].filter(v => !hidden.has(`${p}:${v}`));
   // A tab whose sub-tabs are all hidden or lifted out has nothing left to show.
-  const main = n.order.filter(id => !hidden.has(id) && (id.includes(':') || !NAV_SUBS[id] || subs[id].length));
+  const main = n.order.filter(id => !hidden.has(id) && navGateOk(id) && (id.includes(':') || !NAV_SUBS[id] || subs[id].length));
   navCache = { raw: key, model: { ...n, hiddenSet: hidden, subs, main } };
   return navCache.model;
 }
@@ -95,7 +102,7 @@ const navSig = () => `${navActive}|${navCache.raw}|${navSubsInBar()}|${prefs.get
 // An entry that can be shown: a lifted sub-tab that has been put back opens under its tab.
 function navResolve(id) {
   id = String(id || '');
-  if (!NAV_KNOWN.has(id)) return 'overview';
+  if (!NAV_KNOWN.has(id) || !navGateOk(id)) return 'overview';
   if (NAV_POP && id === NAV_POP) return id; // a popped-out sub-tab shows on its own
   if (!id.includes(':')) return id;
   if (navModel().order.includes(id)) return id;

@@ -210,6 +210,8 @@ const { ChainFeature } = require('./features/chain');
 const { TargetsFeature, herePlace } = require('./features/targets');
 const { MarketFeature } = require('./features/market');
 const { DealAlertsFeature } = require('./features/deals');
+const { LeadershipFeature } = require('./features/leadership');
+const { CalendarFeature } = require('./features/calendar');
 const { TravelFeature } = require('./features/travel');
 const { BazaarFeature } = require('./features/bazaar');
 const { FFScouterFeature } = require('./features/ffscouter');
@@ -296,6 +298,12 @@ function createCore(host) {
   const claims = new ClaimsFeature({ sync, war, viewing });
   // Post-war report: facts + accolades for Discord (War tab → War report)
   const warreport = new WarReportFeature({ api, war, dataDir });
+  // Leadership tools (War payouts, and more to come): only for leadership, as the Mentat server decides.
+  const leadership = new LeadershipFeature({ api, sync, war, warreport, dataDir });
+  // Calendar: Torn's events, the faction's wars and faction events (Mentat server), for everyone.
+  const calendar = new CalendarFeature({ api, store, sync, war, warreport, notify, viewing });
+  let leadSignedIn = null;
+  sync.on('state', () => { const s = sync.signedIn(); if (s !== leadSignedIn) { leadSignedIn = s; leadership.refreshAccess(true).catch(() => {}); calendar.refresh(); } });
   const casino = new CasinoFeature({ api, store, viewing, server: (method, p) => { if (!sync.configured()) throw new Error('Sign in to Mentat to load live odds.'); return sync.req(method, p); } });
   casino.on('imported', () => sync.markDirty(['gamble.log']));
   // Planner: your plan for the next few days (synced); reminders fire from here.
@@ -416,7 +424,7 @@ function createCore(host) {
       host.notify(title, body, 'https://ffscouter.com/premium', { ...urgentOpts(), repeat: 0 });
     },
   };
-  const features = { user, chain, research, scout, war, claims, warreport, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
+  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
 
   // Settings changed on another device (from the Mentat server).
   function applySynced(changed) {
@@ -434,6 +442,7 @@ function createCore(host) {
     if (has('travel.')) travel.emit('state');
     if (has('gamble.')) casino.emit('state');
     if (has('planner.')) planner.emit('state');
+    if (has('calendar.')) calendar.emitSoon();
     if (host.onSynced) host.onSynced(changed, has);
     send('settings', publicSettings());
   }
@@ -466,6 +475,7 @@ function createCore(host) {
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
       alerts: { volume: store.get('alerts.volume') },
+      calendar: { remind: store.get('calendar.remind'), tornAlerts: store.get('calendar.tornAlerts') },
       ...(host.publicExtra ? host.publicExtra() : {}),
     };
   }
@@ -562,6 +572,31 @@ function createCore(host) {
       }
     },
     'war.claim': (id, on) => claims.set(Number(id), !!on),
+    // Leadership tools: the server checks leadership on every change; these only work for leadership.
+    // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
+    'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
+    'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
+    'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
+    'cal.rsvp': (id, occ, status) => calendar.rsvp(String(id), Number(occ), status === null ? null : String(status)),
+    'lead.access': () => leadership.refreshAccess(true),
+    'lead.positions': positions => leadership.setPositions(Array.isArray(positions) ? positions.map(String) : []),
+    'pay.wars': () => { leadership.need(); return leadership.wars(); },
+    'pay.load': (id, fresh) => leadership.load(Number(id), { fresh: !!fresh }),
+    'pay.data': id => leadership.data(Number(id)),
+    'pay.draft': id => { leadership.need(); return leadership.draft(Number(id)); },
+    'pay.saveDraft': (id, settings) => leadership.saveDraft(Number(id), settings),
+    'pay.server': () => leadership.loadServer(),
+    'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
+    'pay.presetDelete': id => leadership.deletePreset(String(id)),
+    'trk.wars': () => leadership.trackerWars(),
+    'trk.data': id => leadership.tracker(Number(id)),
+    'pay.setDefaults': settings => leadership.setDefaults(settings && typeof settings === 'object' ? settings : null),
+    'pay.publish': (id, payout) => leadership.publish(Number(id), payout),
+    'pay.unpublish': id => leadership.unpublish(Number(id)),
+    'pay.published': id => leadership.published(Number(id)),
+    'pay.paid': (id, member, paid) => leadership.setPaid(Number(id), Number(member), !!paid),
+    // Points market price, for the war rewards' value
+    'pay.pointPrice': async () => { if (!market.points || Date.now() - market.points.fetchedAt > 30 * 60e3) await market.fetchPoints(); return (market.points && market.points.lowest) || 0; },
     'research.watch': id => research.research(id),
     'research.exportIntel': p => {
       if (!p || typeof p !== 'object' || typeof p.pdf !== 'string' || typeof p.html !== 'string') throw new Error('Nothing to export');
@@ -644,7 +679,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();
@@ -689,6 +724,9 @@ const DEFAULTS = {
   market: { watch: {}, watchInterval: 300, payoutPct: 95, bazaar: true, priceSource: 'both', dealAlerts: [], dealAlerted: {}, dealHits: [] },
   ffscouter: { keyEnc: '', account: null, acknowledgedAt: 0, stats: {}, intervalHours: 6, premiumUntil: 0, premiumReminded: 0 },
   alerts: { rules: [], volume: 0.6 },
+  // Calendar (features/calendar.js): remind N minutes before faction events you're going to (0 = off),
+  // and when Torn's own events start. cache / reminded: this device's copy of Torn's calendar and wars.
+  calendar: { remind: 15, tornAlerts: false, cache: null, reminded: {} },
   // live: seconds between enemy refreshes while you watch the War tab during a war (0 = off)
   war: { watchId: 0, interval: 30, pinned: [], live: 3 },
   // Scouting (activity + war records of the factions around your rank). On this PC it's off
@@ -753,6 +791,7 @@ const SETTABLE = {
   'market.watchInterval': num(60, 3600), 'market.payoutPct': num(1, 150),
   'market.bazaar': bool, 'market.priceSource': oneOf('market', 'bazaar', 'both'),
   'ffscouter.intervalHours': num(1, 48),
+  'calendar.remind': num(0, 1440), 'calendar.tornAlerts': bool,
   'scout.enabled': bool, 'scout.perMinute': num(2, 40), 'scout.spread': num(0, 4),
   'chatwin.emojis': v => typeof v === 'string' && v.length <= 300,
   'popouts.minimizeToBubble': bool,
@@ -763,10 +802,11 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'casino', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'calendar', 'casino', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', casino: 'Casino', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', calendar: 'Calendar', casino: 'Casino', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Dibs/Queue Tracker', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',
@@ -778,6 +818,8 @@ const TAB_LAYOUT_DEFAULTS = {
   research: { align: 'center', width: 'wide' }, faction: { align: 'center', width: 'wide' }, war: { align: 'center', width: 'medium' }, warboard: { align: 'center', width: 'medium' }, targets: { align: 'center', width: 'narrow' }, mugger: { align: 'center', width: 'full' },
   travel: { align: 'center', width: 'full' }, market: { align: 'center', width: 'full' }, planner: { align: 'center', width: 'wide' }, casino: { align: 'center', width: 'wide' },
   alerts: { align: 'center', width: 'medium' }, settings: { align: 'center', width: 'narrow' },
+  leadership: { align: 'center', width: 'full' },
+  calendar: { align: 'center', width: 'full' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;
@@ -830,7 +872,7 @@ for (const k of Object.keys(DEFAULTS.user.notify)) SETTABLE[`user.notify.${k}`] 
 // Urgent popups (notify.js / popups.js): a large card in the middle of the screen that stays until you
 // dismiss or snooze it and repeats its sound. Chosen per kind of notification (all off by default);
 // planned items and custom alerts can also choose for themselves. Synced.
-DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false };
+DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false };
 DEFAULTS.ui.urgentSound = 'doorbell';
 DEFAULTS.ui.urgentRepeat = 30; // seconds between repeats of the sound (0 = once); stops after 10 minutes
 for (const k of Object.keys(DEFAULTS.ui.urgent)) SETTABLE[`ui.urgent.${k}`] = bool;
@@ -1655,6 +1697,7 @@ const SYNC_UNITS = [
   'travel.override', 'travel.learned',
   'market.watch', 'market.watchInterval', 'market.payoutPct', 'market.bazaar', 'market.priceSource', 'market.dealAlerts',
   'alerts.rules', 'alerts.volume',
+  'calendar.remind', 'calendar.tornAlerts',
   'gamble.log', 'gamble.session',
   'planner.items', 'planner.days',
   'war.watchId', 'war.interval', 'war.live', 'war.pinned', 'research.watchId',
@@ -3048,6 +3091,250 @@ class BazaarFeature extends EventEmitter {
 module.exports = { BazaarFeature };
 
   },
+  "features/calendar.js": function (module, exports, require) {
+'use strict';
+// Calendar (the user's request, 2026-12-04): one calendar for the faction in the main app, for
+// everyone. It brings together:
+//   - Torn's own calendar: the year's competitions and events (/v2/torn/calendar, any key, read with
+//     your key twice a day). Events with fixed_start_time false start at a time each player picks;
+//     yours comes from /v2/user/calendar (a minimal key) and is shown as Torn gives it.
+//   - Your faction's ranked wars: the one announced or running now (War tab) and past ones
+//     (/v2/faction/rankedwars, the War report's list).
+//   - Faction events: added by leadership like a normal calendar (one-off or repeating daily,
+//     weekly or monthly, a date can be skipped), kept on the Mentat server (server/calendar.js),
+//     where every member can RSVP (going / maybe / can't) to each date.
+// Times are TCT (UTC), as in Torn. You can be reminded before events you're going to
+// (calendar.remind minutes; 0 = off), and when Torn's own events start (calendar.tornAlerts).
+// expand() is shared with the server, so both agree on a repeating event's dates.
+
+const { EventEmitter } = require('events');
+
+const DAY = 86400e3;
+const TORN_EVERY = 12 * 3600e3;
+const WARS_EVERY = 6 * 3600e3;
+const FACTION_EVERY = 5 * 60e3;
+const FACTION_VIEWING = 60e3;
+const PAST = 120 * DAY;           // items shown from this far back…
+const AHEAD = 400 * DAY;          // …to this far ahead
+const MAX_OCCURRENCES = 400;
+const CATEGORIES = ['chain', 'war', 'training', 'meeting', 'social', 'other'];
+const REPEATS = ['none', 'daily', 'weekly', 'monthly'];
+
+// The dates (start ms) of one faction event between from and to, skipped dates left out.
+function expand(ev, from, to) {
+  const out = [];
+  const dur = Math.max(0, (ev.end || ev.start) - ev.start);
+  const rep = (ev.repeat && ev.repeat.every) || 'none';
+  const until = (ev.repeat && ev.repeat.until) || Infinity;
+  const skip = new Set(ev.skip || []);
+  const push = t => { if (t + dur >= from && t <= to && t <= until && !skip.has(t)) out.push(t); };
+  if (rep === 'none') { push(ev.start); return out; }
+  if (rep === 'monthly') {
+    const d0 = new Date(ev.start);
+    for (let i = 0; i < 240 && out.length < MAX_OCCURRENCES; i++) {
+      const d = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + i, d0.getUTCDate(), d0.getUTCHours(), d0.getUTCMinutes()));
+      if (d.getUTCDate() !== d0.getUTCDate()) continue; // no 31st this month
+      const t = d.getTime();
+      if (t > to || t > until) break;
+      push(t);
+    }
+    return out;
+  }
+  const step = rep === 'daily' ? DAY : 7 * DAY;
+  // Jump to the first date that can be in range.
+  let k = Math.max(0, Math.floor((from - dur - ev.start) / step));
+  for (let t = ev.start + k * step; t <= to && t <= until && out.length < MAX_OCCURRENCES; k++, t = ev.start + k * step) push(t);
+  return out;
+}
+
+// Is `occ` one of this event's dates (skipped or not)?
+function isOccurrence(ev, occ) {
+  return expand({ ...ev, skip: [] }, occ, occ).includes(occ);
+}
+
+class CalendarFeature extends EventEmitter {
+  constructor({ api, store, sync, war, warreport, notify, viewing }) {
+    super();
+    this.api = api;
+    this.store = store;
+    this.sync = sync;
+    this.war = war;
+    this.warreport = warreport;
+    this.notify = notify;
+    this.viewing = viewing || (() => false);
+    const kept = store.get('calendar.cache') || {};
+    this.torn = kept.torn || { at: 0, competitions: [], events: [], mine: '' };
+    this.wars = kept.wars || { at: 0, list: [] };
+    this.faction = { at: 0, events: [], canEdit: false, me: 0, error: '' };
+    this.busy = { torn: false, wars: false, faction: false };
+    this.remindAt = 0;
+    this.emitTimer = null;
+    war.on('state', () => this.emitSoon()); // the current war's dates
+  }
+
+  keep() { this.store.set('calendar.cache', { torn: this.torn, wars: this.wars }); }
+
+  async fetchTorn(now) {
+    this.busy.torn = true;
+    try {
+      const d = await this.api.request('/v2/torn/calendar', { soft: [6, 7], priority: 2 });
+      const c = d.calendar || {};
+      const pick = a => ({ title: String(a.title || ''), desc: String(a.description || ''), start: (a.start || 0) * 1000, end: (a.end || 0) * 1000, earliest: (a.earliest_start || 0) * 1000, latest: (a.latest_end || 0) * 1000, fixed: a.fixed_start_time !== false });
+      let mine = this.torn.mine || '';
+      try {
+        const u = await this.api.request('/v2/user/calendar', { soft: [6, 7, 16], priority: 2 });
+        mine = (u.calendar && u.calendar.start_time) || '';
+      } catch (e) { /* your own start time stays unknown */ }
+      this.torn = { at: now, competitions: (c.competitions || []).map(pick), events: (c.events || []).map(pick), mine };
+      this.keep();
+    } catch (e) {
+      this.torn = { ...this.torn, at: now - TORN_EVERY + 30 * 60e3 }; // try again in 30 min
+    } finally {
+      this.busy.torn = false;
+      this.emitSoon();
+    }
+  }
+
+  async fetchWars(now) {
+    this.busy.wars = true;
+    try {
+      const list = await this.warreport.listWars();
+      this.wars = { at: now, list: list.map(w => ({ id: w.id, start: w.start, end: w.end, opponent: w.opponent, us: w.us, them: w.them, winner: w.winner })) };
+      this.keep();
+    } catch (e) {
+      this.wars = { ...this.wars, at: now - WARS_EVERY + 30 * 60e3 };
+    } finally {
+      this.busy.wars = false;
+      this.emitSoon();
+    }
+  }
+
+  // Faction events and RSVPs from the Mentat server.
+  async fetchFaction(now = Date.now()) {
+    if (!this.sync.signedIn()) { this.faction = { at: now, events: [], canEdit: false, me: 0, error: '' }; return; }
+    this.busy.faction = true;
+    try {
+      const r = await this.sync.call('GET', 'calendar/events');
+      if (r.status === 200 && r.json) this.faction = { at: now, events: r.json.events || [], canEdit: !!r.json.canEdit, me: r.json.me || 0, error: '' };
+      else this.faction = { ...this.faction, at: now, error: r.status === 404 ? 'Your Mentat server needs an update for the calendar.' : (r.json && r.json.error) || `The Mentat server said ${r.status}.` };
+    } finally {
+      this.busy.faction = false;
+      this.emitSoon();
+    }
+  }
+
+  // A change on the server (leadership editing, an RSVP): its answer or an Error with its message.
+  async post(p, body) {
+    const r = await this.sync.call('POST', p, body);
+    if (r.status !== 200) throw new Error(r.status === 404 ? 'Your Mentat server needs an update for the calendar.' : (r.json && r.json.error) || `The Mentat server said ${r.status}.`);
+    await this.fetchFaction();
+    return r.json;
+  }
+  saveEvent(ev) { return this.post('calendar/event', { event: ev }); }
+  deleteEvent(id, occ) { return this.post('calendar/event-delete', { id, occ: occ || 0 }); }
+  rsvp(id, occ, status) { return this.post('calendar/rsvp', { id, occ, status }); }
+
+  // Everything on the calendar from PAST ago to AHEAD from now, as one list.
+  items(now = Date.now()) {
+    const from = now - PAST, to = now + AHEAD;
+    const out = [];
+    for (const [kind, list] of [['comp', this.torn.competitions], ['torn', this.torn.events]]) {
+      for (const a of list || []) {
+        if (!a.start || a.end < from || a.start > to) continue;
+        out.push({ key: `${kind}:${a.start}:${a.title}`, kind, title: a.title, desc: a.desc, start: a.start, end: a.end || a.start, allDay: !a.fixed, personal: a.fixed ? '' : this.torn.mine || 'your chosen time', earliest: a.earliest, latest: a.latest });
+      }
+    }
+    const wars = new Map();
+    for (const w of this.wars.list || []) wars.set(w.id, { id: w.id, start: w.start, end: w.end, opponent: w.opponent, us: w.us, them: w.them, won: w.winner ? w.us >= w.them : null });
+    const r = this.war.ranked && this.war.ranked();
+    if (r && r.id) {
+      const own = this.war.state.own && this.war.state.own.id;
+      const them = (r.factions || []).find(f => f.id !== own) || {};
+      const us = (r.factions || []).find(f => f.id === own) || {};
+      wars.set(r.id, { ...(wars.get(r.id) || {}), id: r.id, start: r.start, end: r.end || 0, opponent: them.name || (wars.get(r.id) || {}).opponent || '', us: us.score || 0, them: them.score || 0, live: !r.end || r.end > now });
+    }
+    for (const w of wars.values()) {
+      if (!w.start || (w.end && w.end < from) || w.start > to) continue;
+      out.push({ key: `war:${w.id}`, kind: 'war', title: `Ranked war vs ${w.opponent || 'unknown'}`, start: w.start, end: w.end || Math.max(w.start, now), open: !w.end, war: w });
+    }
+    for (const ev of this.faction.events || []) {
+      const dur = Math.max(0, (ev.end || ev.start) - ev.start);
+      for (const occ of expand(ev, from, to)) {
+        const rs = (ev.rsvps && ev.rsvps[occ]) || {};
+        const by = { yes: [], maybe: [], no: [] };
+        for (const [pid, x] of Object.entries(rs)) if (by[x.s]) by[x.s].push({ id: Number(pid), name: x.n });
+        const mineR = rs[this.faction.me];
+        out.push({ key: `fac:${ev.id}:${occ}`, kind: 'faction', id: ev.id, occ, seriesStart: ev.start, title: ev.title, desc: ev.desc, start: occ, end: occ + dur, allDay: !!ev.allDay, cat: ev.cat, link: ev.link, repeat: ev.repeat, rsvp: ev.rsvp !== false, rsvps: by, mine: mineR ? mineR.s : '', by: ev.createdBy, updatedBy: ev.updatedBy });
+      }
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+
+  // Reminders: before faction events you're going to (or maybe), and Torn's own events starting.
+  remind(now) {
+    const mins = Number(this.store.get('calendar.remind'));
+    const tornOn = !!this.store.get('calendar.tornAlerts');
+    if (!(mins > 0) && !tornOn) return;
+    const sent = this.store.get('calendar.reminded') || {};
+    let changed = false;
+    for (const it of this.items(now)) {
+      let at, title, body, url;
+      if (it.kind === 'faction' && mins > 0 && (it.mine === 'yes' || it.mine === 'maybe')) {
+        at = it.start - mins * 60e3;
+        title = `${it.title} in ${mins} min`;
+        body = `${new Date(it.start).toISOString().slice(11, 16)} TCT${it.desc ? ` · ${it.desc.slice(0, 120)}` : ''}`;
+        url = it.link || '';
+      } else if ((it.kind === 'torn' || it.kind === 'comp') && tornOn && !it.personal) {
+        at = it.start;
+        title = `${it.title} has started`;
+        body = it.desc.slice(0, 160);
+        url = 'https://www.torn.com/calendar.php';
+      } else continue;
+      // Only around the moment itself, so opening the app late doesn't fire a pile of old ones.
+      if (now < at || now - at > 10 * 60e3 || sent[it.key]) continue;
+      sent[it.key] = now;
+      changed = true;
+      this.notify(title, body, url, 'calendar');
+    }
+    if (changed) {
+      for (const k of Object.keys(sent)) if (now - sent[k] > 14 * DAY) delete sent[k];
+      this.store.set('calendar.reminded', sent);
+    }
+  }
+
+  tick(now) {
+    if (this.api.hasKey()) {
+      if (!this.busy.torn && now - this.torn.at >= TORN_EVERY) this.fetchTorn(now);
+      if (!this.busy.wars && now - this.wars.at >= WARS_EVERY) this.fetchWars(now);
+    }
+    const every = this.viewing('calendar') ? FACTION_VIEWING : FACTION_EVERY;
+    if (!this.busy.faction && now - this.faction.at >= every) this.fetchFaction(now).catch(() => { this.busy.faction = false; });
+    if (now - this.remindAt >= 30e3) { this.remindAt = now; try { this.remind(now); } catch (e) { console.error(e); } }
+  }
+
+  refresh() {
+    this.torn = { ...this.torn, at: 0 };
+    this.wars = { ...this.wars, at: 0 };
+    this.faction = { ...this.faction, at: 0 };
+  }
+
+  emitSoon() {
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => { this.emitTimer = null; this.emit('state'); }, 200);
+  }
+
+  snapshot() {
+    return {
+      items: this.items(), canEdit: this.faction.canEdit, signedIn: this.sync.signedIn(), me: this.faction.me,
+      error: this.faction.error, tornAt: this.torn.at, factionAt: this.faction.at, mine: this.torn.mine,
+      categories: CATEGORIES, repeats: REPEATS,
+    };
+  }
+}
+
+module.exports = { CalendarFeature, expand, isOccurrence, CATEGORIES, REPEATS };
+
+  },
   "features/casino.js": function (module, exports, require) {
 'use strict';
 // The Casino tab's live data: your casino tokens and today's casino streak, Torn's poker tables,
@@ -4330,6 +4617,340 @@ class FFScouterFeature extends EventEmitter {
 }
 
 module.exports = { FFScouterFeature };
+
+  },
+  "features/leadership.js": function (module, exports, require) {
+'use strict';
+// Leadership tools (the user's request, 2026-12-04): a tab only faction leadership sees, for tools
+// only they use. Who counts as leadership is the Mentat server's call (server/leadership.js):
+// Mentat admins (the owner and server admins) plus members whose faction position an admin ticked.
+// More tools will join this tab; each checks the same access.
+//
+// First tool, War payouts (modelled on TC ArmaSync's War Payout Calculator): this device fetches the
+// war's records with YOUR key (leaders have faction API access), the sums run in the tab
+// (ui/payout-math.js), and a finished payout can be published on the Mentat server for the
+// faction: a read-only page members open from a link, where leadership ticks off who's been paid.
+//   /v2/faction/{warId}/rankedwarreport   result, rewards, members' war hits and score
+//   /v2/faction/chains + /{chainId}/chainreport   chains during the war (outside hits, chain bonuses)
+//   /v2/faction/attacks?filters=outgoing&from&to   every attack our members made during the war
+// Fetched data is kept on this device (payouts.json, the 6 newest wars), as are drafts (your
+// settings per war). Presets are shared with leadership through the server.
+
+const { EventEmitter } = require('events');
+const { Store } = require('../store');
+
+const PRIORITY = 6;
+const MAX_ATTACK_PAGES = 120; // 12,000 attacks
+const ACCESS_EVERY = 5 * 60e3;
+const KEEP_WARS = 6;
+const RESULTS = ['None', 'Attacked', 'Mugged', 'Hospitalized', 'Arrested', 'Looted', 'Lost', 'Stalemate', 'Assist', 'Escape', 'Timeout', 'Special', 'Bounty', 'Interrupted'];
+
+class LeadershipFeature extends EventEmitter {
+  constructor({ api, sync, war, warreport, dataDir }) {
+    super();
+    this.api = api;
+    this.sync = sync;
+    this.war = war;
+    this.warreport = warreport;
+    this.db = new Store(`${dataDir}/payouts.json`, { wars: {}, drafts: {} }, { debounceMs: 3000 });
+    this.access = null;          // the server's answer: { allowed, admin, role, position, ... }
+    this.accessAt = 0;
+    this.accessBusy = false;
+    this.loading = null;         // { warId, progress }
+    this.error = '';
+    this.server = null;          // { presets, published } (leadership only)
+    this.emitTimer = null;
+  }
+
+  // A leadership route on the Mentat server: its answer, or an Error with the server's own message.
+  async srv(method, p, body = null) {
+    const r = await this.sync.call(method, p, body);
+    if (r.status === 200) return r.json;
+    const msg = r.json && r.json.error;
+    if (r.status === 404 && (!msg || msg === 'Not found' || /war board/.test(msg))) throw new Error('Your Mentat server needs an update for leadership tools.');
+    throw new Error(msg || (r.status ? `The Mentat server said ${r.status}.` : "Can't reach the Mentat server."));
+  }
+
+  // ---- Access ----
+  allowed() { return !!(this.access && this.access.allowed); }
+
+  async refreshAccess(force = false) {
+    if (this.accessBusy || (!force && Date.now() - this.accessAt < ACCESS_EVERY)) return this.access;
+    if (!this.sync.signedIn()) { this.setAccess(null); return null; }
+    this.accessBusy = true;
+    this.accessAt = Date.now();
+    try {
+      const a = await this.srv('GET', 'lead/access');
+      this.setAccess(a && typeof a === 'object' ? a : null);
+      if (this.allowed()) this.loadServer().catch(() => {});
+    } catch (e) {
+      // An older server (no leadership routes) or no connection: no access.
+      this.setAccess(/needs an update/.test(e.message) ? { allowed: false, outdated: true } : this.access);
+    } finally {
+      this.accessBusy = false;
+    }
+    return this.access;
+  }
+
+  setAccess(a) {
+    const before = JSON.stringify(this.access);
+    this.access = a;
+    if (JSON.stringify(a) !== before) this.emitSoon();
+  }
+
+  need() {
+    if (!this.allowed()) throw new Error('Leadership tools are for faction leadership only.');
+  }
+
+  async setPositions(positions) {
+    const r = await this.srv('POST', 'lead/positions', { positions });
+    this.accessAt = 0;
+    await this.refreshAccess(true);
+    return r;
+  }
+
+  // ---- War payouts: data ----
+  ownId() { return (this.war.state.own && this.war.state.own.id) || 0; }
+
+  wars() { return this.warreport.listWars(); }
+
+  data(warId) {
+    this.need();
+    return this.db.data.wars[Number(warId)] || null;
+  }
+
+  // Fetch one war's records (fresh = again). The war must have ended.
+  async load(warId, { fresh = false } = {}) {
+    this.need();
+    const id = Number(warId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Which war?');
+    const kept = this.db.data.wars[id];
+    if (kept && !fresh) return kept;
+    if (this.loading) throw new Error('Already loading a war: wait for it to finish.');
+    const own = this.ownId();
+    if (!own) throw new Error('Your faction is still loading; try again in a moment.');
+    this.loading = { warId: id, progress: 'War report…' };
+    this.error = '';
+    this.emitSoon();
+    const step = p => { this.loading = { warId: id, progress: p }; this.emitSoon(); };
+    try {
+      const d = await this.api.request(`/v2/faction/${id}/rankedwarreport`, { soft: [6, 7], priority: PRIORITY });
+      const r = d.rankedwarreport;
+      if (!r || !r.end) throw new Error("That war hasn't finished: Torn makes its report when it ends.");
+      const us = (r.factions || []).find(f => f.id === own);
+      if (!us) throw new Error("Your faction wasn't in that war.");
+      const them = (r.factions || []).find(f => f.id !== own) || {};
+      step('Chains…');
+      const c = await this.api.request(`/v2/faction/chains?from=${r.start - 86400}&to=${r.end + 3600}&limit=100`, { soft: [6, 7], priority: PRIORITY });
+      const during = (c.chains || []).filter(x => x.end >= r.start && x.start <= r.end);
+      const chains = [];
+      for (const [i, ch] of during.entries()) {
+        step(`Chain reports ${i + 1}/${during.length}…`);
+        let bonuses = [];
+        try {
+          const cr = await this.api.request(`/v2/faction/${ch.id}/chainreport`, { soft: [6, 7], priority: PRIORITY });
+          bonuses = ((cr.chainreport && cr.chainreport.bonuses) || []).map(b => [b.attacker_id, b.chain, b.respect]);
+        } catch (e) { /* this chain's bonuses stay unknown */ }
+        chains.push({ id: ch.id, start: ch.start, end: ch.end, length: ch.chain || 0, respect: ch.respect || 0, bonuses });
+      }
+      // Every attack our members made during the war (faction API access only).
+      let attacks = [];
+      let attacksOk = true;
+      const names = {};
+      const targets = {}; // defender id -> name (Dibs/Queue Tracker)
+      const seen = new Set();
+      let from = r.start;
+      for (let page = 0; page < MAX_ATTACK_PAGES; page++) {
+        step(`Attacks${attacks.length ? ` (${attacks.length.toLocaleString('en-US')})` : ''}…`);
+        let a;
+        try {
+          a = await this.api.request(`/v2/faction/attacks?filters=outgoing&from=${from}&to=${r.end}&limit=100&sort=ASC`, { soft: [6, 7, 16], priority: PRIORITY });
+        } catch (e) {
+          if (e.kind === 'soft') { attacksOk = false; attacks = []; break; } // the key has no faction API access
+          throw e;
+        }
+        const list = (a.attacks || []).filter(x => !seen.has(x.id));
+        for (const x of list) {
+          seen.add(x.id);
+          if (!x.attacker || !x.attacker.faction || x.attacker.faction.id !== own) continue;
+          names[x.attacker.id] = x.attacker.name;
+          if (x.defender && x.defender.id) targets[x.defender.id] = x.defender.name;
+          const flags = (x.is_ranked_war ? 1 : 0) | (x.is_stealthed ? 2 : 0);
+          const def = x.defender || {};
+          attacks.push([x.started, x.attacker.id, def.id || 0, (def.faction && def.faction.id) || 0, Math.max(0, RESULTS.indexOf(x.result)), Math.round((Number(x.respect_gain) || 0) * 100) / 100, Number(x.chain) || 0, flags]);
+        }
+        if ((a.attacks || []).length < 100 || !list.length) break;
+        from = Math.max(from, ...list.map(x => x.started));
+      }
+      const members = {};
+      for (const m of us.members || []) members[m.id] = { name: m.name, level: m.level || 0, attacks: m.attacks || 0, score: Number(m.score) || 0 };
+      const data = {
+        id, start: r.start, end: r.end, fetchedAt: Date.now(), ownId: own,
+        won: r.winner === own, forfeit: !!r.forfeit,
+        us: { id: us.id, name: us.name, score: us.score || 0, attacks: us.attacks || 0, rankBefore: (us.rank && us.rank.before) || '', rankAfter: (us.rank && us.rank.after) || '' },
+        enemy: { id: them.id || 0, name: them.name || '', score: them.score || 0, attacks: them.attacks || 0 },
+        rewards: { respect: (us.rewards && us.rewards.respect) || 0, points: (us.rewards && us.rewards.points) || 0, items: ((us.rewards && us.rewards.items) || []).map(i => ({ id: i.id, name: i.name, quantity: i.quantity || 1 })) },
+        members, names, targets, chains, attacks, attacksOk,
+      };
+      const all = this.db.data.wars;
+      all[id] = data;
+      for (const k of Object.keys(all).map(Number).sort((a, b) => b - a).slice(KEEP_WARS)) delete all[k];
+      this.db.save();
+      return data;
+    } catch (e) {
+      this.error = e.message;
+      throw e;
+    } finally {
+      this.loading = null;
+      this.emitSoon();
+    }
+  }
+
+  // Your settings for a war, kept on this device.
+  draft(warId) { return this.db.data.drafts[Number(warId)] || null; }
+  saveDraft(warId, settings) {
+    this.need();
+    const d = this.db.data.drafts;
+    d[Number(warId)] = settings && typeof settings === 'object' ? settings : null;
+    const keep = Object.keys(d).map(Number).sort((a, b) => b - a).slice(0, 20);
+    for (const k of Object.keys(d)) if (!keep.includes(Number(k)) || !d[k]) delete d[k];
+    this.db.save();
+  }
+
+  // ---- War payouts: shared with leadership through the server ----
+  async loadServer() {
+    this.need();
+    this.server = await this.srv('GET', 'lead/payouts');
+    this.emitSoon();
+    return this.server;
+  }
+
+  async savePreset(name, settings) {
+    this.need();
+    await this.srv('POST', 'lead/payouts/preset', { name, settings });
+    return this.loadServer();
+  }
+
+  // The faction's defaults for new wars (null = back to Mentat's own).
+  async setDefaults(settings) {
+    this.need();
+    await this.srv('POST', 'lead/payouts/defaults', { settings });
+    return this.loadServer();
+  }
+
+  async deletePreset(id) {
+    this.need();
+    await this.srv('POST', 'lead/payouts/preset-delete', { id });
+    return this.loadServer();
+  }
+
+  // Publish (or update) a war's payout for the faction. payout: what the tab worked out.
+  async publish(warId, payout) {
+    this.need();
+    const r = await this.srv('POST', 'lead/payouts/publish', { warId: Number(warId), payout });
+    this.loadServer().catch(() => {});
+    return r;
+  }
+
+  async unpublish(warId) {
+    this.need();
+    await this.srv('POST', 'lead/payouts/unpublish', { warId: Number(warId) });
+    return this.loadServer();
+  }
+
+  async published(warId) {
+    this.need();
+    return this.srv('GET', `lead/payouts/war?war=${Number(warId) || 0}`);
+  }
+
+  async setPaid(warId, memberId, paid) {
+    this.need();
+    return this.srv('POST', 'lead/payouts/paid', { warId: Number(warId), id: Number(memberId), paid: !!paid });
+  }
+
+  // ---- Dibs/Queue Tracker (each member's war activity and dibs etiquette; ui/tracker-math.js judges) ----
+  // The current or announced war, and past ones.
+  async trackerWars() {
+    this.need();
+    const r = this.war.ranked();
+    const own = this.ownId();
+    const them = r ? (r.factions || []).find(f => f.id !== own) || {} : {};
+    let past = [];
+    try { past = await this.warreport.listWars(); } catch (e) { /* the current war only */ }
+    return { current: r && r.id ? { id: r.id, start: r.start, end: r.end || 0, opponent: them.name || '' } : null, past };
+  }
+
+  // Our members' outgoing attacks of a running war, read as they come (kept in memory).
+  async liveAttacks(id, start) {
+    const t = this.trk && this.trk.id === id ? this.trk : (this.trk = { id, from: Math.floor(start / 1000), rows: [], seen: new Set(), targets: {}, attacksOk: true });
+    const own = this.ownId();
+    for (let page = 0; page < MAX_ATTACK_PAGES; page++) {
+      let a;
+      try {
+        a = await this.api.request(`/v2/faction/attacks?filters=outgoing&from=${t.from}&limit=100&sort=ASC&timestamp=${Math.floor(Date.now() / 1000)}`, { soft: [6, 7, 16], priority: PRIORITY });
+      } catch (e) {
+        if (e.kind === 'soft') { t.attacksOk = false; break; }
+        throw e;
+      }
+      const list = (a.attacks || []).filter(x => !t.seen.has(x.id));
+      for (const x of list) {
+        t.seen.add(x.id);
+        if (!x.attacker || !x.attacker.faction || x.attacker.faction.id !== own) continue;
+        const def = x.defender || {};
+        if (def.id) t.targets[def.id] = def.name;
+        t.rows.push([x.started, x.attacker.id, def.id || 0, (def.faction && def.faction.id) || 0, Math.max(0, RESULTS.indexOf(x.result)), Math.round((Number(x.respect_gain) || 0) * 100) / 100, Number(x.chain) || 0, (x.is_ranked_war ? 1 : 0) | (x.is_stealthed ? 2 : 0)]);
+      }
+      if (list.length) t.from = Math.max(t.from, ...list.map(x => x.started));
+      if ((a.attacks || []).length < 100 || !list.length) break;
+    }
+    return t;
+  }
+
+  // Everything the tracker needs for one war: its window, our attacks (your key) and the server's
+  // dibs, enemy status history, the live queue and our roster.
+  async tracker(warId) {
+    this.need();
+    const id = Number(warId);
+    const own = this.ownId();
+    if (!own) throw new Error('Your faction is still loading; try again in a moment.');
+    const r = this.war.ranked();
+    let war, attacks, attacksOk = true, targets = {};
+    if (r && r.id === id && (!r.end || r.end > Date.now())) {
+      const them = (r.factions || []).find(f => f.id !== own) || {};
+      war = { id, start: r.start, end: 0, enemyId: them.id || 0, opponent: them.name || '', live: true };
+      if (r.start <= Date.now()) {
+        const t = await this.liveAttacks(id, r.start);
+        attacks = t.rows; attacksOk = t.attacksOk; targets = t.targets;
+      } else attacks = [];
+    } else {
+      const d = await this.load(id); // the same records as War payouts (kept on this device)
+      war = { id, start: d.start * 1000, end: d.end * 1000, enemyId: d.enemy.id, opponent: d.enemy.name, live: false };
+      attacks = d.attacks; attacksOk = d.attacksOk; targets = d.targets || {};
+    }
+    const to = war.end || Date.now();
+    const srv = await this.srv('GET', `lead/tracker?from=${war.start}&to=${to}`);
+    return { war, attacks, attacksOk, targets, srv, to };
+  }
+
+  // ---- Loop ----
+  tick(now) {
+    if (now - this.accessAt >= ACCESS_EVERY && !this.accessBusy) this.refreshAccess().catch(() => {});
+  }
+
+  emitSoon() {
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => { this.emitTimer = null; this.emit('state'); }, 150);
+  }
+
+  snapshot() {
+    const wars = this.allowed() ? Object.values(this.db.data.wars).map(w => ({ id: w.id, start: w.start, end: w.end, fetchedAt: w.fetchedAt, enemy: w.enemy.name, attacksOk: w.attacksOk })) : [];
+    return { access: this.access, loading: this.loading, error: this.error, loaded: wars, server: this.allowed() ? this.server : null };
+  }
+
+  flush() { this.db.flush(); }
+}
+
+module.exports = { LeadershipFeature };
 
   },
   "features/market.js": function (module, exports, require) {

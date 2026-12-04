@@ -18,6 +18,7 @@ const SYNC_UNITS = [
   'travel.override', 'travel.learned',
   'market.watch', 'market.watchInterval', 'market.payoutPct', 'market.bazaar', 'market.priceSource', 'market.dealAlerts',
   'alerts.rules', 'alerts.volume',
+  'calendar.remind', 'calendar.tornAlerts',
   'gamble.log', 'gamble.session',
   'planner.items', 'planner.days',
   'war.watchId', 'war.interval', 'war.live', 'war.pinned', 'research.watchId',

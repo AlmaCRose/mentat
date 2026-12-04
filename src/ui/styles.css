@@ -1026,3 +1026,70 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 .mug-track { height: 6px; background: var(--bg-4); border-radius: 3px; overflow: hidden; }
 .mug-track span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 @media (max-width: 1100px) { .mug-detail { grid-template-columns: 1fr; } }
+
+/* Leadership → War payouts (ui/leadership.js) */
+.ld-cols { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 10px; align-items: start; }
+@media (max-width: 1100px) { .ld-cols { grid-template-columns: 1fr; } }
+.ld-settings, .ld-results { min-width: 0; }
+.ld-settings > .card, .ld-results > .card { margin-bottom: 10px; }
+.ld-settings h3, .ld-results h3 { margin: 0 0 8px; font-size: 14px; }
+.ld-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ld-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.ld-sub { margin: 10px 0 4px; font-weight: 600; font-size: 13px; }
+.ld-rule { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ld-chains { max-height: 180px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin: 4px 0; }
+.ld-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.ld-metric { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--bg-2); display: flex; flex-direction: column; gap: 4px; }
+.ld-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--bg-2); margin-top: 8px; }
+.ld-bar .b-exp { background: var(--orange); }
+.ld-bar .b-paid { background: var(--accent); }
+.ld-table td.ld-adj { white-space: nowrap; }
+.ld-table td.ld-adj input { width: 82px; margin-right: 3px; }
+.ld-table td.ld-adj input:last-child { width: 90px; }
+.ld-table tr.dim td { opacity: .6; }
+.ld-pos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
+.ld-table td.num { white-space: nowrap; }
+
+/* Calendar tab (ui/calendar.js) */
+.cal-top .cal-month { min-width: 150px; text-align: center; font-size: 15px; }
+.cal-filters { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 10px; }
+.cal-wrap { display: grid; grid-template-columns: 1fr minmax(280px, 360px); gap: 10px; align-items: start; }
+@media (max-width: 1000px) { .cal-wrap { grid-template-columns: 1fr; } }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; min-width: 0; }
+.cal-head { padding: 4px 6px; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--bg-3); border-bottom: 1px solid var(--line); text-transform: uppercase; }
+.cal-day { min-height: 96px; padding: 3px 4px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-day:nth-child(7n) { border-right: none; }
+.cal-day.out { background: color-mix(in srgb, var(--bg) 60%, var(--bg-2)); }
+.cal-day.out .cal-num { color: var(--muted); opacity: .6; }
+.cal-day:hover { background: var(--bg-3); }
+.cal-day.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal-day.today .cal-num { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 6px; display: inline-block; align-self: flex-start; }
+.cal-num { font-size: 12px; font-weight: 600; }
+.cal-chip { font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); border-left: 3px solid var(--c, var(--muted)); background: color-mix(in srgb, var(--c, var(--muted)) 22%, var(--bg-2)); }
+.cal-chip.going { box-shadow: inset 0 0 0 1px var(--c); font-weight: 600; }
+.cal-more { font-size: 11px; color: var(--muted); padding-left: 4px; }
+.cal-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; margin-top: 4px; }
+.cal-c-comp { --c: #b07ad8; } .cal-c-torn { --c: #3fb5a8; } .cal-c-war { --c: var(--red); }
+.cal-c-chain { --c: var(--orange); } .cal-c-training { --c: var(--green); } .cal-c-meeting { --c: var(--blue); } .cal-c-social { --c: #e07aa8; } .cal-c-other { --c: var(--muted); }
+.cal-side { min-width: 0; }
+.cal-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.cal-list li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.cal-list li:hover b { color: var(--accent); }
+.cal-desc { margin-top: 8px; padding: 8px; background: var(--bg-2); border-radius: 6px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.cal-rsvp { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.cal-form { display: flex; flex-direction: column; gap: 6px; }
+.cal-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.cal-form label.row { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.cal-form textarea { resize: vertical; font: inherit; }
+.cal-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+/* Leadership → Dibs/Queue Tracker (ui/tracker.js) */
+.tr-table tr[data-tr-row] { cursor: pointer; }
+.tr-table tr[data-tr-row]:hover td { background: var(--bg-3); }
+.tr-table tr.open td { background: var(--bg-3); }
+.tr-table td.num { white-space: nowrap; }
+.tr-detail td { background: var(--bg-2); }
+.tr-hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 16px; font-size: 12px; }
+.tr-hit { border-left: 3px solid var(--line); padding-left: 6px; }
+.tr-hit.good { border-left-color: var(--green); }
+.tr-hit.bad { border-left-color: var(--red); }

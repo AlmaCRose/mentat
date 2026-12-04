@@ -77,6 +77,23 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
   - Deal alerts (Deal finder): any item, one item or a category; thresholds % under value,
     price at or below, gain a unit, total gain, cheapest N% of the last 3/7/14/30 days'
     prices. Synced (`market.dealAlerts`), shared with the Deal finder userscript
+- Calendar (everyone): Torn's competitions and events (`/v2/torn/calendar`, your own start time for
+  personal-time events from `/v2/user/calendar`), the faction's ranked wars, and faction events
+  leadership adds (one-off or repeating daily/weekly/monthly, skip a date) with RSVPs per date
+  (going / maybe / can't), kept on the Mentat server (`server/calendar.js`). Reminders before
+  events you're going to, optional alerts when Torn's events start. Times in TCT
+- Leadership tab (only for faction leadership: Mentat admins plus the faction positions an admin
+  ticks under Leadership → Access; the server checks it on every change, `server/leadership.js`):
+  - War payouts: pick a finished ranked war, load its records with your own key (war report,
+    chains, every outgoing attack; needs faction API access), Percentage or Flat rate mode,
+    budget (or the rewards' estimated value), expenses, minimum hits, cutoff, outside-hit chains,
+    exclusions, bonus/penalty rules, per-member adjustments, shared presets; maths in
+    `src/ui/payout-math.js`. Publish to a read-only faction page `/payout/<war>-<sig>` with paid ticks
+  - Dibs/Queue Tracker: every member's war activity, hit-queue place and dibs etiquette per war hit
+    (own dib / online / online on someone else's dib = fine; sniped dib / offline without dib =
+    breach; unknown when no status check ran), from the war's attacks (your key) plus the server's
+    dibs history and enemy online-status history (`server/wartrack.js`, 60 days); maths in
+    `src/ui/tracker-math.js`
 - Userscripts for Torn PDA and browsers (`web/pda`): war board, Mugger, Deal finder (bubbles shelved in `shelved/`),
   each on its own or all in `mentat-all.user.js`. They share the Mentat hub button (on/off
   switch per tool), copied into each from `web/pda/hub.js` by `npm run pda`, which also builds
