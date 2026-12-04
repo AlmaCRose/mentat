@@ -33,6 +33,7 @@ const { UserFeature } = require('./features/user');
 const { ChainFeature } = require('./features/chain');
 const { TargetsFeature, herePlace } = require('./features/targets');
 const { MarketFeature } = require('./features/market');
+const { DealAlertsFeature } = require('./features/deals');
 const { TravelFeature } = require('./features/travel');
 const { BazaarFeature } = require('./features/bazaar');
 const { FFScouterFeature } = require('./features/ffscouter');
@@ -77,6 +78,8 @@ function createCore(host) {
   market.bazaar = bazaar;
   bazaar.on('summary', () => market.checkAllWatches());
   bazaar.on('listings', id => market.checkWatch(id));
+  // Deal alerts: any item, one item or a category hitting a deal threshold (Market → Deal finder).
+  const deals = new DealAlertsFeature({ store, notify, market, bazaar, history });
   const war = new WarFeature({ api, store, dataDir });
   // War members and points refresh while their tab is on show (see host.viewing).
   const viewing = host.viewing || (tab => String(store.get('ui.panel') || '').split(':')[0] === tab);
@@ -237,7 +240,7 @@ function createCore(host) {
       host.notify(title, body, 'https://ffscouter.com/premium', { ...urgentOpts(), repeat: 0 });
     },
   };
-  const features = { user, chain, research, scout, war, claims, warreport, targets, market, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
+  const features = { user, chain, research, scout, war, claims, warreport, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
 
   // Settings changed on another device (from the Mentat server).
   function applySynced(changed) {
@@ -248,7 +251,7 @@ function createCore(host) {
     const has = pre => Object.keys(changed).some(u => u.startsWith(pre));
     if (has('targets.')) targets.emit('state');
     if (has('alerts.')) alerts.emit('state');
-    if (has('market.')) { market.checkAllWatches(); market.emit('state'); }
+    if (has('market.')) { market.checkAllWatches(); market.emit('state'); deals.dirty = true; deals.emitSoon(); }
     if (has('war.')) war.emit('state');
     if (has('research.')) research.emit('state');
     if (has('scout.')) scout.emit('state');
@@ -277,7 +280,7 @@ function createCore(host) {
   // ---- Settings sent to the page (never a key) ----
   function publicSettings() {
     const { learned, capacityApi, lastMethod, ...travelSettings } = store.get('travel');
-    const { watch, ...marketSettings } = store.get('market');
+    const { watch, dealAlerts, dealAlerted, dealHits, ...marketSettings } = store.get('market');
     return {
       ui: store.get('ui'), api: { maxPerMinute: store.get('api.maxPerMinute') }, user: store.get('user'), chain: store.get('chain'),
       targets: { autoRefresh: store.get('targets.autoRefresh'), interval: store.get('targets.interval'), notify: store.get('targets.notify') },
@@ -305,7 +308,7 @@ function createCore(host) {
       const check = SETTABLE[p];
       if (!check || !check(value)) throw new Error(`Invalid setting ${p}`);
       store.set(p, value);
-      if (p === 'market.priceSource') market.checkAllWatches();
+      if (p === 'market.priceSource') { market.checkAllWatches(); deals.dirty = true; }
       // Picking a theme also makes it the dark or light pick, so "match light/dark mode" has both ready.
       if (p === 'ui.theme') store.set(LIGHT_THEMES.includes(value) ? 'ui.themeLight' : 'ui.themeDark', value);
       if (p.startsWith('scout.')) scout.emit('state');
@@ -426,6 +429,10 @@ function createCore(host) {
     'market.points.refresh': () => market.refreshPoints(),
     'market.scan.start': (type, minValue) => market.startScan(String(type), Math.max(0, Number(minValue) || 0)),
     'market.scan.stop': () => market.stopScan(),
+    'market.deal.add': rule => deals.add(rule),
+    'market.deal.update': (id, patch) => deals.update(String(id), patch || {}),
+    'market.deal.remove': id => deals.remove(String(id)),
+    'market.deal.hitsClear': () => deals.clearHits(),
     'market.history': id => history.item(Number(id)),
     'market.trends': ids => history.trends((Array.isArray(ids) ? ids : []).map(Number).slice(0, 2000)),
     'bazaar.summary': () => bazaar.summary,

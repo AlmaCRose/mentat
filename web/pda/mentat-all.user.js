@@ -1,0 +1,4482 @@
+// ==UserScript==
+// @name         Mentat (all tools)
+// @namespace    mentat.example.com
+// @version      1.0.0
+// @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
+// @author       Mentat
+// @match        https://www.torn.com/*
+// @run-at       document-end
+// @noframes
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_setClipboard
+// @grant        GM.xmlHttpRequest
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        GM.setClipboard
+// @grant        GM_notification
+// @grant        GM.notification
+// @connect      mentat.example.com
+// @connect      ffscouter.com
+// @connect      api.torn.com
+// @connect      weav3r.dev
+// @downloadURL  https://mentat.example.com/pda/mentat-all.user.js
+// @updateURL    https://mentat.example.com/pda/mentat-all.meta.js
+// ==/UserScript==
+
+// Built by scripts/pda-build.js from mentat-war.user.js, mentat-mugger.user.js, mentat-deals.user.js and hub.js; don't edit.
+// Each tool works and handles your data exactly as its own script does (see the notes at the top of
+// each part below). The shared Mentat button (the hub) switches each one on or off.
+const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)' };
+// ==MentatHub== (shared by every Mentat script: copied in from web/pda/hub.js by scripts/pda-build.js; edit it there)
+// The Mentat hub (the user's request, 2026-12-04): one small Mentat button (the Mentat mark) for every Mentat script on
+// the page, whichever ones you installed (one by one, or "Mentat (all tools)"), with an on/off
+// switch for each tool and a way to open it. Scripts can't see each other's variables (script
+// managers keep each in its own sandbox), so they talk through page events ('mentat-hub', JSON
+// text), and the switches live in torn.com's localStorage ('mentat.hub'), which they all share.
+// The first Mentat script to start on a page draws the button; the others only register.
+// A tool switched off doesn't start (it still shows in the list); switching one off removes it
+// from the page at once, switching one on starts it on the next page load.
+function mentatHub(tool) {
+  const D = document.documentElement;
+  const EV = 'mentat-hub';
+  const KEY = 'mentat.hub';
+  const read = () => { try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } };
+  const write = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* storage off: switches last this page */ } };
+  const send = (type, data) => document.dispatchEvent(new CustomEvent(EV, { detail: JSON.stringify({ ...(data || {}), type }) }));
+  const api = { on: false, dup: false, solo: !!read().solo, onOpen: null, onOff: null, onSolo: null };
+  // Another copy of this tool already runs here (say the all-in-one and the single script).
+  const flag = `data-mentat-${tool.id}`;
+  if (D.hasAttribute(flag)) { api.dup = true; return api; }
+  D.setAttribute(flag, tool.version);
+  api.on = !(read().off || {})[tool.id];
+  const info = () => ({ id: tool.id, name: tool.name, version: tool.version, guide: tool.guide || '', panel: !!tool.panel, on: api.on, order: tool.order || 9 });
+  document.addEventListener(EV, e => {
+    let m;
+    try { m = JSON.parse(e.detail); } catch (x) { return; }
+    if (!m) return;
+    if (m.type === 'hello') send('register', info());
+    else if (m.type === 'solo') { api.solo = !!m.solo; if (api.onSolo) api.onSolo(api.solo); }
+    else if (m.id === tool.id && m.type === 'open' && api.onOpen) api.onOpen();
+    else if (m.id === tool.id && m.type === 'off' && api.onOff) api.onOff();
+  });
+  if (!D.hasAttribute('data-mentat-hub')) { D.setAttribute('data-mentat-hub', tool.id); drawHub(); }
+  send('register', info());
+  return api;
+
+  function drawHub() {
+    const tools = new Map();
+    let reload = false;
+    const box = document.createElement('div');
+    box.id = 'mentat-hub';
+    box.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483002;';
+    const root = box.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>
+      :host { all: initial; }
+      * { box-sizing: border-box; }
+      .m { position: fixed; width: 36px; height: 36px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; pointer-events: auto; cursor: pointer;
+        display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+        box-shadow: 0 3px 10px rgba(0,0,0,.55); }
+      .m svg { width: 11px; height: 20px; pointer-events: none; }
+      .menu { position: fixed; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; pointer-events: auto;
+        background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
+        font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; padding: 10px 12px 12px; }
+      .menu[hidden] { display: none; }
+      .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+      .hd b { color: #e9cf9f; font-size: 15px; flex: 1; }
+      .x { width: 30px; height: 30px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 16px/1 inherit; cursor: pointer; }
+      .row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+      .nm { flex: 1; min-width: 0; }
+      .nm a { color: #f6f1e9; text-decoration: none; font-weight: 600; }
+      .v { color: #a99d8c; font-size: 12px; }
+      .btn { padding: 5px 9px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 12.5px inherit; font-family: inherit; cursor: pointer; }
+      .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+      .btn[disabled] { opacity: .45; cursor: default; }
+      .sw { position: relative; width: 42px; height: 24px; flex: none; }
+      .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+      .sw span { position: absolute; inset: 0; border-radius: 12px; background: #4a4339; transition: background .15s; cursor: pointer; }
+      .sw span::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #f6f1e9; transition: transform .15s; }
+      .sw input:checked + span { background: #57a64a; }
+      .sw input:checked + span::after { transform: translateX(18px); }
+      .opt { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13px; color: #ded4c6; }
+      .opt input { width: 18px; height: 18px; accent-color: #b07a22; flex: none; margin: 1px 0 0; }
+      .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #16263a; border: 1px solid #4ea1e8; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+      .muted { color: #a99d8c; font-size: 12.5px; margin-top: 8px; }
+    </style><div class="m" role="button" aria-label="Mentat tools" title="Mentat tools"><svg viewBox="0 0 15 27" aria-hidden="true" fill="none" stroke="#e9cf9f" stroke-width="2.6" stroke-linejoin="round"><path d="M7.5 9.2 12.6 14.3 7.5 19.4 2.4 14.3Z"/><path d="M7.5 9.2 12.9 3.8M7.5 19.4 2.1 24.8"/></svg></div><div class="menu" hidden></div>`;
+    const btn = root.querySelector('.m');
+    const menu = root.querySelector('.menu');
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const place = () => {
+      const p = read().pos;
+      btn.style.left = `${Math.max(4, Math.min(window.innerWidth - 40, p ? p.x * window.innerWidth : 6))}px`;
+      btn.style.top = `${Math.max(4, Math.min(window.innerHeight - 40, p ? p.y * window.innerHeight : window.innerHeight * 0.42))}px`;
+    };
+    const placeMenu = () => {
+      const r = btn.getBoundingClientRect();
+      const w = Math.min(300, window.innerWidth - 16);
+      menu.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left < window.innerWidth / 2 ? r.right + 8 : r.left - w - 8))}px`;
+      menu.style.top = `${Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, r.top - 20))}px`;
+    };
+    function render() {
+      const st = read();
+      const list = [...tools.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+      menu.innerHTML = `<div class="hd"><b>Mentat tools</b><button class="x" data-close aria-label="Close">&times;</button></div>
+        ${list.map(t => {
+          const on = !(st.off || {})[t.id];
+          return `<div class="row"><div class="nm">${t.guide ? `<a href="${esc(t.guide)}" target="_blank" rel="noopener">${esc(t.name)}</a>` : esc(t.name)} <span class="v">${esc(t.version)}</span></div>
+            ${t.panel ? `<button class="btn" data-open="${esc(t.id)}" ${on && t.on ? '' : 'disabled'}>Open</button>` : ''}
+            <label class="sw" title="${on ? 'On: tap to turn it off' : 'Off: tap to turn it on'}"><input type="checkbox" data-tool="${esc(t.id)}" ${on ? 'checked' : ''}><span></span></label></div>`;
+        }).join('')}
+        <label class="opt"><input type="checkbox" data-solo ${st.solo ? 'checked' : ''}><span>One button: hide each tool's own button and open them from here</span></label>
+        ${reload ? '<div class="note"><span style="flex:1">Reload the page to start what you turned on.</span><button class="btn primary" data-reload>Reload</button></div>' : ''}
+        <div class="muted">Install the tools one by one or all in one script; they share this button. Drag it anywhere.</div>`;
+    }
+    menu.addEventListener('click', e => {
+      const t = e.target.closest('[data-close],[data-open],[data-reload]');
+      if (!t) return;
+      if (t.dataset.close !== undefined) menu.hidden = true;
+      else if (t.dataset.reload !== undefined) location.reload();
+      else { menu.hidden = true; send('open', { id: t.dataset.open }); }
+    });
+    menu.addEventListener('change', e => {
+      const t = e.target;
+      const st = read();
+      if (t.dataset.solo !== undefined) { st.solo = t.checked; write(st); send('solo', { solo: t.checked }); return; }
+      const id = t.dataset.tool;
+      if (!id) return;
+      st.off = st.off || {};
+      if (t.checked) { delete st.off[id]; const x = tools.get(id); if (x && !x.on) reload = true; }
+      else { st.off[id] = true; send('off', { id }); const x = tools.get(id); if (x) x.on = false; }
+      write(st);
+      render();
+      placeMenu();
+    });
+    document.addEventListener(EV, e => {
+      let m;
+      try { m = JSON.parse(e.detail); } catch (x) { return; }
+      if (!m || m.type !== 'register' || !m.id) return;
+      tools.set(m.id, { id: m.id, name: String(m.name || m.id), version: String(m.version || ''), guide: String(m.guide || ''), panel: !!m.panel, on: !!m.on, order: Number(m.order) || 9 });
+      if (!menu.hidden) render();
+    });
+    // Drag to move; a tap opens the list.
+    let start = null;
+    btn.addEventListener('pointerdown', e => {
+      start = { x: e.clientX, y: e.clientY, left: parseFloat(btn.style.left), top: parseFloat(btn.style.top), moved: false };
+      try { btn.setPointerCapture(e.pointerId); } catch (x) { /* older browsers */ }
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!start.moved && Math.hypot(dx, dy) < 6) return;
+      start.moved = true;
+      btn.style.left = `${Math.max(4, Math.min(window.innerWidth - 40, start.left + dx))}px`;
+      btn.style.top = `${Math.max(4, Math.min(window.innerHeight - 40, start.top + dy))}px`;
+      if (!menu.hidden) placeMenu();
+    });
+    const end = () => {
+      if (!start) return;
+      const s = start;
+      start = null;
+      if (s.moved) { const st = read(); st.pos = { x: parseFloat(btn.style.left) / window.innerWidth, y: parseFloat(btn.style.top) / window.innerHeight }; write(st); return; }
+      menu.hidden = !menu.hidden;
+      if (!menu.hidden) { render(); placeMenu(); }
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', () => { start = null; });
+    window.addEventListener('resize', () => { place(); if (!menu.hidden) placeMenu(); });
+    place();
+    D.appendChild(box);
+    send('hello');
+  }
+}
+// ==/MentatHub==
+
+// ======== Mentat war board 1.1.0 ========
+// What it does: a button over Torn pages opens the war board: the enemy faction's members with
+// their status and dibs (claims), and the faction's hit queue with an estimated time for each
+// hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
+// Data:
+// - The board itself (enemy, chain, hit queue, dibs, who hit) comes from the Mentat server, which
+//   reads Torn with its own key.
+// - Torn's API with YOUR key (Torn PDA's key; in a browser, the key you signed in with, kept in the
+//   script's own storage until you sign out; inside Mentat, the app's key through its API queue),
+//   straight to api.torn.com and only for these:
+//     your battle stats (/v2/user/battlestats), about every 30 min while FFScouter is on;
+//     the enemy's or your faction's members (/v2/faction/.../members) every 3/5/10 s while Live
+//     is on (off by default);
+//     the status of FFScouter target search results (/v2/user/{id}/basic) while that tab is open;
+//     your energy and drug cooldown (/v2/user?selections=bars,cooldowns) about once a minute while
+//     energy sharing is on (opt-in, off by default); these readings are sent to the Mentat server.
+// - FFScouter (optional, off until turned on) with your FFScouter key, to ffscouter.com only.
+// To check you're a member, your key is sent once to the Mentat server, which asks Torn who you
+// are and then forgets it; the session it gives back is kept in the script's own storage.
+
+(async () => {
+  'use strict';
+  if (window.top !== window.self || window.__mentatWar) return;
+  window.__mentatWar = true;
+
+  const VERSION = '1.1.0';
+  const SERVER = 'https://mentat.example.com';
+  const GUIDE = `${SERVER}/pda/war.html`;
+  const PDA_KEY = '###PDA-APIKEY###';
+  const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
+  const SEC = 1000;
+  /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM_setClipboard, GM, GM_info */
+  // Script managers: Torn PDA (PDA_*), Tampermonkey and others (GM_*), and ones with only the
+  // newer GM.* functions, like Userscripts on iPad/iPhone Safari (the user's request, 2026-11-22).
+  const GM4 = typeof GM !== 'undefined' && GM ? GM : null;
+  const handler = (typeof GM_info !== 'undefined' && GM_info && GM_info.scriptHandler) || (GM4 && GM4.info && GM4.info.scriptHandler) || '';
+  const isPda = typeof PDA_httpGet === 'function';
+  // Inside Mentat's desktop app (its War board tab, the user's request 2026-11-26): the app sets
+  // window.__mentatWarEmbed before loading this script. Then the board sits in that tab (no button,
+  // no sign-in of its own): Mentat server calls go through the app's own sign-in, Torn calls through
+  // the app's API queue with the key saved in Mentat, FFScouter with the key in Mentat's Settings.
+  const EMBED = window.__mentatWarEmbed && typeof window.__mentatWarEmbed === 'object' ? window.__mentatWarEmbed : null;
+  // Not on show: the page is in the background, or (in Mentat) the War board tab isn't showing.
+  const away = () => (EMBED ? !EMBED.visible() : document.hidden);
+
+  // The Mentat hub (the shared Mentat button): this tool's on/off switch, shared with the other Mentat scripts.
+  // Not inside Mentat's own War board tab.
+  const HUB = EMBED ? { on: true, dup: false, solo: false } : mentatHub({ id: 'war', name: 'War board', version: VERSION, guide: GUIDE, panel: true, order: 2 });
+  if (HUB.dup || !HUB.on) return;
+
+  // ---- Storage: Torn PDA's script store, Tampermonkey's, or localStorage ----
+  const store = {
+    async get(k, d) {
+      try {
+        if (typeof PDA_storage !== 'undefined') return (await PDA_storage.get(`war.${k}`, d)) ?? d;
+        if (typeof GM_getValue === 'function') return GM_getValue(`war.${k}`, d) ?? d;
+        if (GM4 && typeof GM4.getValue === 'function') return (await GM4.getValue(`war.${k}`, d)) ?? d;
+        const v = localStorage.getItem(`mentat.war.${k}`);
+        return v === null ? d : JSON.parse(v);
+      } catch (e) { return d; }
+    },
+    async set(k, v) {
+      try {
+        if (typeof PDA_storage !== 'undefined') await PDA_storage.set(`war.${k}`, v);
+        else if (typeof GM_setValue === 'function') GM_setValue(`war.${k}`, v);
+        else if (GM4 && typeof GM4.setValue === 'function') await GM4.setValue(`war.${k}`, v);
+        else localStorage.setItem(`mentat.war.${k}`, JSON.stringify(v));
+      } catch (e) { /* keep going in memory */ }
+    },
+  };
+  const cfg = Object.assign({ pos: null, tab: 'queue', filter: 'all', vibrate: true, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
+  if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
+  const saveCfg = () => store.set('cfg', cfg);
+
+  // ---- HTTP to the Mentat server: Torn PDA's handler, Tampermonkey's, or fetch ----
+  function gmRequest(method, url, headers, data) {
+    return new Promise((resolve, reject) => GM_xmlhttpRequest({
+      method, url, headers, data, timeout: 15000,
+      onload: r => resolve({ status: r.status, text: r.responseText }),
+      onerror: () => reject(new Error('network')), ontimeout: () => reject(new Error('timeout')),
+    }));
+  }
+  async function xhr(method, url, headers, data) {
+    let r;
+    if (isPda) {
+      const x = method === 'POST' ? await PDA_httpPost(url, headers, data) : await PDA_httpGet(url, headers);
+      r = { status: Number(x.status), text: x.responseText };
+    } else if (typeof GM_xmlhttpRequest === 'function') r = await gmRequest(method, url, headers, data);
+    else if (GM4 && typeof GM4.xmlHttpRequest === 'function') {
+      const x = await GM4.xmlHttpRequest({ method, url, headers, data, timeout: 15000 });
+      r = { status: Number(x.status), text: x.responseText };
+    } else { const x = await fetch(url, { method, headers, body: data }); r = { status: x.status, text: await x.text() }; }
+    return r;
+  }
+  async function server(method, path, body, token) {
+    if (EMBED) return EMBED.server(method, path, method === 'POST' ? body || {} : null);
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const r = await xhr(method, `${SERVER}/api/v1/${path}`, headers, method === 'POST' ? JSON.stringify(body || {}) : undefined);
+    let json = null;
+    try { json = JSON.parse(r.text); } catch (e) { /* not JSON */ }
+    return { status: r.status, json };
+  }
+
+  // ---- Sign-in: the server checks the key's faction, then forgets the key ----
+  // In Mentat the app is signed in already ('app' stands for its sign-in).
+  let session = EMBED ? 'app' : await store.get('session', '');
+  let me = EMBED ? (EMBED.me && EMBED.me()) || null : await store.get('me', null);
+  let signError = '';
+  async function signIn(key) {
+    signError = '';
+    let r;
+    try { r = await server('POST', 'login', { key, device: isPda ? 'Torn PDA war board' : 'War board (browser)' }); } catch (e) { signError = "Couldn't reach the Mentat server."; return false; }
+    if (r.status === 200 && r.json && r.json.session) {
+      session = r.json.session;
+      me = { ...r.json.me, checkedAt: Date.now() };
+      await store.set('session', session);
+      await store.set('me', me);
+      await store.set('refusedAt', 0);
+      // Browsers: keep the key you signed in with on this device (the user's request, 2026-11-23),
+      // so Live, energy sharing and your stats need no second key. Only ever sent to api.torn.com.
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      return true;
+    }
+    if (r.status === 403) await store.set('refusedAt', Date.now());
+    signError = (r.json && r.json.error) || "Couldn't sign in. Try again.";
+    return false;
+  }
+  async function signOut() {
+    if (session) server('POST', 'logout', {}, session).catch(() => {});
+    session = '';
+    me = null;
+    board = null;
+    await store.set('session', '');
+    await store.set('me', null);
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); } // sign out also forgets the key
+    render();
+  }
+
+  // ---- FFScouter (optional): fair fight and estimated battle stats ----
+  // Uses YOUR FFScouter key (a Torn API key registered at ffscouter.com; in Torn PDA, the PDA key
+  // if it's registered), because FFScouter's fair fight is worked out against the key owner's own
+  // stats. Requests go straight to ffscouter.com, never to Torn or the Mentat server. Estimates
+  // change slowly: each player is refreshed every 6 hours, up to 205 per request.
+  const FFS = 'https://ffscouter.com/api/v1';
+  const FFS_KEY_ERRORS = { 2: 'invalid key format', 6: 'key not registered at ffscouter.com', 4010: 'your account is banned from FFScouter', 4011: 'your faction is banned from FFScouter' };
+  const ffs = Object.assign({ on: false, pda: false, premium: false, error: '' }, await store.get('ffs', {}));
+  let ffsKey = ffs.on ? (ffs.pda ? pdaKey : await store.get('ffsKey', '')) : '';
+  // In Mentat: FFScouter is on when Mentat has an FFScouter key (Settings → Integrations); the app
+  // adds the key to each request ('app' stands for it here).
+  function ffsFromApp() {
+    if (!EMBED) return;
+    const st = (EMBED.ffsState && EMBED.ffsState()) || {};
+    const on = !!st.on;
+    if (on !== ffs.on) { ffsStats = on ? ffsStats : {}; ffsLast = 0; if (on) ffs.error = ''; }
+    Object.assign(ffs, { on, pda: false, premium: !!st.premium });
+    ffsKey = on ? 'app' : '';
+  }
+  let ffsStats = await store.get('ffsStats', {}); // id -> { ff, bs, bsHuman, at }
+  let ffsBusy = false;
+  let ffsPausedUntil = 0;
+  let ffsLast = 0;
+  ffsFromApp();
+  async function ffsCall(path, params) {
+    let r, d = null;
+    if (EMBED) {
+      const { key, ...rest } = params; // the app adds its own key
+      const x = await EMBED.ffs(path, rest);
+      r = { status: x.status };
+      d = x.json;
+    } else {
+      r = await xhr('GET', `${FFS}/${path}?${new URLSearchParams(params)}`, { Accept: 'application/json' });
+      try { d = JSON.parse(r.text); } catch (e) { /* not JSON */ }
+    }
+    if (r.status !== 200 || (d && d.error)) throw Object.assign(new Error((d && d.error) || `FFScouter returned HTTP ${r.status}`), { code: d && d.code, retry: d && d.retry_after_seconds });
+    return d;
+  }
+  async function ffsEnable(key, viaPda) {
+    ffs.error = '';
+    let info;
+    try { info = await ffsCall('check-key', { key }); } catch (e) { ffs.error = `FFScouter: ${e.message}`; return false; }
+    if (!info.is_registered) { ffs.error = "That key isn't registered with FFScouter yet. Sign up at ffscouter.com first."; return false; }
+    Object.assign(ffs, { on: true, pda: !!viaPda, premium: !!info.is_premium, error: '', ackAt: Date.now() });
+    ffsKey = key;
+    await store.set('ffsKey', viaPda ? '' : key);
+    await store.set('ffs', ffs);
+    ffsLast = 0;
+    return true;
+  }
+  async function ffsOff(reason = '') {
+    if (EMBED) { ffs.error = reason; ffsPausedUntil = Date.now() + 10 * 60 * SEC; return; } // Mentat's own FFScouter handles its key
+    Object.assign(ffs, { on: false, pda: false, error: reason });
+    ffsKey = '';
+    ffsStats = {};
+    await store.set('ffsKey', '');
+    await store.set('ffs', ffs);
+    await store.set('ffsStats', {});
+  }
+  async function ffsTick() {
+    ffsFromApp();
+    const now = Date.now();
+    if (!ffs.on || !ffsKey || ffsBusy || now < ffsPausedUntil || now - ffsLast < 20 * SEC || !board) return;
+    const ids = new Set();
+    if (board.enemy && board.enemy.members) for (const m of board.enemy.members) ids.add(m.id);
+    if (board.me && board.me.id) ids.add(board.me.id); // FFScouter's estimate of you (for "Around your range")
+    if (board.ours && board.ours.members) for (const m of board.ours.members) ids.add(m.id);
+    for (const e of (board.queue && board.queue.entries) || []) if (e.target) ids.add(e.target);
+    const need = [...ids].filter(id => !ffsStats[id] || now - ffsStats[id].at > 6 * 3600 * SEC);
+    if (!need.length) return;
+    ffsBusy = true;
+    ffsLast = now;
+    try {
+      for (let i = 0; i < need.length; i += 205) {
+        const chunk = need.slice(i, i + 205);
+        const data = await ffsCall('get-stats', { key: ffsKey, targets: chunk.join(',') });
+        for (const p of data || []) ffsStats[p.player_id] = { ff: p.fair_fight ?? null, bs: p.bs_estimate ?? null, bsHuman: p.bs_estimate_human || '', at: Date.now() };
+        for (const id of chunk) if (!ffsStats[id]) ffsStats[id] = { ff: null, bs: null, at: Date.now() };
+      }
+      // Keep only players on the board now.
+      for (const id of Object.keys(ffsStats)) if (!ids.has(Number(id))) delete ffsStats[id];
+      await store.set('ffsStats', ffsStats);
+      ffs.error = '';
+    } catch (e) {
+      if (e.code in FFS_KEY_ERRORS) await ffsOff(`FFScouter turned off: ${FFS_KEY_ERRORS[e.code]}.`);
+      else { const wait = e.code === 21 ? Math.max(15, e.retry || 60) : 300; ffsPausedUntil = Date.now() + wait * SEC; ffs.error = `FFScouter: ${e.message}. Trying again in ${Math.ceil(wait / 60)} min.`; }
+    } finally {
+      ffsBusy = false;
+      render();
+    }
+  }
+  const ffOf = id => (ffs.on && ffsStats[id]) || null;
+  const FFS_WHERE = EMBED ? "Mentat's Settings → Integrations" : 'Settings (⚙)'; // where FFScouter is turned on
+
+  // Target search (Targets tab): FFScouter's target finder with your key, like Mentat's Targets tab
+  // (src/main/features/ffscouter.js findTargets): its "best respect" / "level hunting" lists, or
+  // level, fair fight, inactive-only and no-faction filters; up to 50 players. Results are kept in
+  // script storage, since the board reloads with every Torn page.
+  const finder = Object.assign({ results: [], at: 0, error: '' }, await store.get('ffsFinder', {}));
+  let finderBusy = false;
+  async function ffsFind() {
+    if (!ffs.on || !ffsKey || finderBusy) return;
+    const p = cfg.tf;
+    const params = { key: ffsKey, limit: 50 };
+    const int = (v, lo, hi) => { const n = Math.round(Number(v)); return v !== '' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+    if (p.preset === 'respect' || p.preset === 'level') params.preset = p.preset;
+    else {
+      const minlevel = int(p.minl, 1, 100), maxlevel = int(p.maxl, 1, 100);
+      if (minlevel) params.minlevel = minlevel;
+      if (maxlevel) params.maxlevel = maxlevel;
+      const minff = Number(p.minff), maxff = Number(p.maxff);
+      if (minff >= 1) params.minff = minff;
+      if (maxff >= 1) params.maxff = maxff;
+      params.inactiveonly = p.inactive ? 1 : 0;
+      params.factionless = p.fless ? 1 : 0;
+    }
+    finderBusy = true;
+    finder.error = '';
+    render(true);
+    try {
+      const data = await ffsCall('get-targets', params);
+      finder.results = ((data && data.targets) || []).map(t => ({
+        id: Number(t.player_id), name: t.name || '', level: t.level || 0, ff: t.fair_fight ?? null, bs: t.bs_estimate ?? null,
+        bsHuman: t.bs_estimate_human || '', lastAction: (t.last_action || 0) * 1000,
+      })).filter(r => r.id);
+    } catch (e) {
+      finder.results = [];
+      finder.error = e.code === 17 ? 'No targets matched those filters.' : `FFScouter: ${e.message}`;
+      if (e.code in FFS_KEY_ERRORS) await ffsOff(`FFScouter turned off: ${FFS_KEY_ERRORS[e.code]}.`);
+    } finally {
+      finderBusy = false;
+      finder.at = Date.now();
+      await store.set('ffsFinder', { results: finder.results, at: finder.at, error: finder.error });
+      render(true);
+      statusTick();
+    }
+  }
+
+  // Your own battle stats, for "Around your range": the real total from Torn when the board has
+  // your key (Torn PDA; needs a Limited key), refreshed every 30 min; otherwise FFScouter's
+  // estimate of you.
+  // A Torn API read with your own key. In Mentat it goes through the app's API queue (so it counts
+  // towards Mentat's per-minute limit) with the key saved in Mentat; the answer has the same shape,
+  // Torn's errors included ({ error: { code, error } }).
+  async function tornGet(path, key) {
+    if (EMBED) return EMBED.torn(path);
+    const r = await fetch(`https://api.torn.com${path}${path.includes('?') ? '&' : '?'}key=${key}&comment=Mentat`);
+    return r.json();
+  }
+  let myStats = await store.get('myStats', null); // { total, at } or { denied, at }
+  let myStatsBusy = false;
+  async function myStatsTick() {
+    const statsKey = pdaKey || liveKey;
+    if (!statsKey || myStatsBusy || !ffs.on) return;
+    const age = myStats ? Date.now() - myStats.at : Infinity;
+    if (age < (myStats && myStats.denied ? 6 * 3600 * SEC : 30 * 60 * SEC)) return;
+    myStatsBusy = true;
+    try {
+      const d = await tornGet('/v2/user/battlestats', statsKey);
+      if (d && d.error) myStats = { denied: [2, 16].includes(d.error.code), at: Date.now() }; // 16: Public key, 2: wrong key; else try again later
+      else if (d && d.battlestats && d.battlestats.total) myStats = { total: Number(d.battlestats.total), at: Date.now() };
+      await store.set('myStats', myStats);
+      render();
+    } catch (e) { /* try again next time */ } finally { myStatsBusy = false; }
+  }
+  function myTotal() {
+    if (myStats && myStats.total) return { total: myStats.total, from: 'your stats from Torn' };
+    const x = board && board.me && ffOf(board.me.id);
+    if (x && x.bs) return { total: x.bs, from: "FFScouter's estimate of you" };
+    return null;
+  }
+  // FF 3.00 or more, and estimated stats no more than 1.75x yours (the user's rule, 2026-11-22).
+  const RANGE_FF = 3;
+  const RANGE_MAX = 1.75;
+  function inRange(id) {
+    const x = ffOf(id);
+    const mine = myTotal();
+    if (!x || x.ff === null || !x.bs || !mine) return false;
+    return Math.round(Number(x.ff) * 100) / 100 >= RANGE_FF && x.bs <= mine.total * RANGE_MAX;
+  }
+  const compact = n => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+  const ffText = id => ffHtml(ffOf(id));
+  function ffHtml(x) {
+    if (!x) return '';
+    if (x.ff === null && x.bs === null) return ' · <span class="small">FF ?</span>';
+    // Colours as in Mentat's Targets tab (src/ui/app.js): under 2 green, under 2.75 amber, else red.
+    // Kept this way on purpose to match Wtfight, so players aren't confused (the user's call, 2026-11-24).
+    const ff = x.ff !== null ? Number(x.ff) : null;
+    const cls = ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
+    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.${x.bsHuman ? ` Estimated battle stats ${x.bsHuman}.` : ''}`;
+    return ` <span class="ffs ${cls}" title="${esc(tip)}">FF ${ff !== null ? ff.toFixed(2) : '?'}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`;
+  }
+
+  // Where each search result is, from Torn with your own key (FFScouter has no hospital data, and
+  // its premium flight data only covers trips in progress): /v2/user/{id}/basic (any key, even
+  // Public) gives status.state (Okay, Hospital, Jail, Federal, Traveling, Abroad, …), its
+  // description and, in hospital or jail, when they're out. Players abroad or flying are left out
+  // of the list (the user's rule, 2026-11-23); hospital shows the time left. Checked only while the
+  // FFScouter tab is open, one request every 1.5 s (at most 40 a minute of Torn's 100), each
+  // player again after 3 minutes, a hospital or jail stay once it should be over, and people away
+  // every 10 minutes (in case they came back).
+  const tStatus = await store.get('tStatus', {}); // id -> { state, desc, until, at }
+  const T_GAP = 1500;
+  let tBusy = false;
+  let tPausedUntil = 0;
+  let tError = '';
+  const AWAY = new Set(['Abroad', 'Traveling']);
+  function tNeedsCheck(id, now) {
+    const x = tStatus[id];
+    if (!x) return true;
+    if (x.until && x.until * 1000 <= now - 5 * SEC) return true;
+    return now - x.at > (AWAY.has(x.state) ? 10 : 3) * 60 * SEC;
+  }
+  async function statusTick() {
+    if (tBusy || panel.hidden || view !== 'main' || cfg.tab !== 'targets' || !ffs.on || !liveKey) return;
+    tBusy = true;
+    try {
+      while (!panel.hidden && view === 'main' && cfg.tab === 'targets' && liveKey && Date.now() >= tPausedUntil && !away()) {
+        const now = Date.now();
+        const next = finder.results.find(r => tNeedsCheck(r.id, now));
+        if (!next) break;
+        const d = await tornGet(`/v2/user/${next.id}/basic?striptags=true`, liveKey);
+        if (d && d.error) {
+          const code = d.error.code;
+          tError = `Torn says: ${d.error.error || 'error'}.`;
+          if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); tError = 'Torn rejected your API key: enter it again in Settings (⚙).'; }
+          if (code === 6) { tStatus[next.id] = { state: 'Unknown', desc: 'Not found on Torn', until: 0, at: Date.now() }; tError = ''; }
+          else { tPausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; break; } // 5: too many requests
+        } else {
+          const st = (d && d.profile && d.profile.status) || {};
+          tStatus[next.id] = { state: st.state || 'Unknown', desc: st.description || '', until: Number(st.until) || 0, at: Date.now() };
+          tError = '';
+        }
+        // Keep only the players in the current results.
+        const keep = new Set(finder.results.map(x => String(x.id)));
+        for (const id of Object.keys(tStatus)) if (!keep.has(id)) delete tStatus[id];
+        await store.set('tStatus', tStatus);
+        render();
+        await new Promise(res => setTimeout(res, T_GAP));
+      }
+    } catch (e) {
+      tError = 'Could not reach Torn to check statuses; trying again shortly.';
+      tPausedUntil = Date.now() + 15 * SEC;
+    } finally {
+      tBusy = false;
+    }
+  }
+
+  // ---- Shadow root, styles ----
+  const host = document.createElement('div');
+  host.id = 'mentat-war';
+  host.style.cssText = EMBED ? 'display:block;position:relative;' : 'position:fixed;inset:0;pointer-events:none;z-index:2147483001;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .fab { position: fixed; width: 46px; height: 46px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; pointer-events: auto;
+      display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,.55); -webkit-tap-highlight-color: transparent; font: 600 11px/1 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .fab svg { width: 22px; height: 22px; fill: #e9cf9f; pointer-events: none; }
+    .fab .t { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); padding: 2px 6px; border-radius: 9px; white-space: nowrap;
+      background: #2c2924; border: 1.5px solid #4a4339; color: #f6f1e9; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+    .fab .t:empty { display: none; }
+    .fab.ok .t { border-color: #57a64a; color: #9fde8e; }
+    .fab.warn .t { border-color: #e0912d; color: #ffcf8f; }
+    .fab.bad { border-color: #e5534b; animation: p 1.2s ease-in-out infinite; }
+    .fab.upd::after { content: ''; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: #4ea1e8; border: 2px solid #1a1714; }
+    .note.update { border-color: #4ea1e8; background: #16263a; }
+    .note.update .join { margin-top: 6px; }
+    .fab.bad .t { border-color: #e5534b; background: #e5534b; color: #fff; }
+    @keyframes p { 50% { box-shadow: 0 3px 10px rgba(0,0,0,.55), 0 0 0 8px rgba(229,83,75,0); } 0%,100% { box-shadow: 0 3px 10px rgba(0,0,0,.55), 0 0 0 0 rgba(229,83,75,.55); } }
+    @media (prefers-reduced-motion: reduce) { .fab.bad { animation: none; } }
+
+    .panel { position: fixed; right: 12px; top: 56px; width: 430px; max-height: calc(100vh - 72px); display: flex; flex-direction: column; pointer-events: auto;
+      background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
+      font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    @media (max-width: 640px) { .panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; } }
+    .panel[hidden] { display: none; }
+    .head { padding: 10px 12px 8px; border-bottom: 1px solid #3a342c; background: #23201c; }
+    .row1 { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .row1 .iconbtn { cursor: pointer; }
+    .grip { color: #a99d8c; font-size: 16px; line-height: 1; flex: none; }
+    .panel.dragging { opacity: .92; box-shadow: 0 16px 48px rgba(0,0,0,.7); }
+    .title { font-weight: 700; color: #e9cf9f; font-size: 15px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .iconbtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 16px/1 inherit; cursor: pointer; flex: none; }
+    .chain { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+    .chain .big { font-size: 22px; font-weight: 700; }
+    .chain .count { color: #c4b8a8; }
+    .chain .score { margin-left: auto; font-size: 22px; font-weight: 700; white-space: nowrap; color: #f6f1e9; }
+    .chain .score .lead { font-size: 15px; margin-left: 4px; }
+    .warline { margin-top: 4px; color: #c4b8a8; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .ok { color: #9fde8e; } .warn { color: #ffcf8f; } .bad { color: #ff8a84; } .info { color: #9cc9f5; } .muted { color: #c4b8a8; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+    .tabs button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 14px inherit; font-family: inherit; cursor: pointer; }
+    .tabs button[aria-selected="true"] { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+    .body { overflow-y: auto; padding: 10px 12px 14px; -webkit-overflow-scrolling: touch; }
+    .note { padding: 8px 10px; border-radius: 8px; background: #2c2924; border: 1px solid #5a5145; margin: 0 0 10px; }
+    .note.turn { border-color: #e0912d; }
+    .note.go { border-color: #e5534b; background: #4a1f1c; font-weight: 700; }
+    .pace { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+    select, input { padding: 7px 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; color: #f6f1e9; font: 14px inherit; font-family: inherit; }
+    input { flex: 1; min-width: 0; }
+    .small { font-size: 12.5px; color: #c4b8a8; }
+    .btn { padding: 7px 10px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 13px inherit; font-family: inherit; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+    .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+    .btn.on { background: #2f5a2a; border-color: #6fbf5f; color: #fff; }
+    .btn.danger { border-color: #c4554e; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    ol.q { list-style: none; margin: 8px 0; padding: 0; }
+    .q li { display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 8px; align-items: start; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    .q li.mine { background: rgba(201,154,74,.12); border-radius: 8px; padding: 8px 6px; }
+    .pos { font-weight: 700; color: #e9cf9f; font-variant-numeric: tabular-nums; padding-top: 1px; }
+    .who { min-width: 0; }
+    .who b { font-weight: 600; }
+    .who .tgt { font-size: 13px; color: #c4b8a8; overflow-wrap: anywhere; }
+    .who .tgt a { color: #e9cf9f; }
+    .eta { text-align: right; font-variant-numeric: tabular-nums; }
+    .eta .in { font-weight: 700; font-size: 15px; }
+    .eta .at, .eta .drift { font-size: 12px; color: #c4b8a8; }
+    .acts { grid-column: 2 / 4; display: flex; gap: 6px; flex-wrap: wrap; }
+    .join { display: flex; gap: 8px; margin-top: 6px; }
+    h3 { font-size: 13px; color: #e9cf9f; margin: 14px 0 4px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    ul.recent { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+    ul.recent li { padding: 3px 0; color: #ded4c6; }
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .filters button { padding: 6px 10px; border-radius: 16px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 13px inherit; font-family: inherit; cursor: pointer; }
+    .filters button[aria-pressed="true"] { background: #e9cf9f; color: #1a1714; border-color: #e9cf9f; font-weight: 600; }
+    .enemy { list-style: none; margin: 0; padding: 0; }
+    .enemy li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    .enemy li.claimed { border-left: 3px solid #c99a4a; padding-left: 8px; }
+    .enemy .nm a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
+    .enemy .st { font-size: 13px; font-variant-numeric: tabular-nums; }
+    .enemy .dibs { grid-column: 1 / 3; font-size: 12.5px; color: #ffcf8f; }
+    .enemy .side { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: #8a8178; }
+    .dot.Online { background: #6fdc5f; } .dot.Idle { background: #f0b44c; }
+    .err { color: #ff8a84; margin: 6px 0; }
+    .sign p { margin: 6px 0; }
+    .sign .join input { font-family: ui-monospace, Consolas, monospace; }
+    .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); max-width: calc(100vw - 32px); pointer-events: auto; padding: 10px 14px; border-radius: 10px;
+      background: #2c2924; border: 1px solid #c99a4a; color: #f6f1e9; font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+    .light { position: fixed; z-index: 3; left: 50%; top: 8px; transform: translateX(-50%); width: min(460px, calc(100vw - 16px)); pointer-events: auto; cursor: pointer;
+      display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; border: 2px solid #e5534b; background: #3a1512; color: #fff;
+      box-shadow: 0 8px 28px rgba(0,0,0,.6); font: 14px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    .light[hidden] { display: none; }
+    .light .lamp { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 14px 4px rgba(255,59,48,.75); animation: lamp 1s ease-in-out infinite; }
+    .light b { display: block; font-size: 17px; letter-spacing: .01em; }
+    .light .sub { color: #ffd9d6; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .light.wait { border-color: #e0912d; background: #3a2a10; }
+    .light.wait .lamp { background: #ffb020; box-shadow: 0 0 14px 4px rgba(255,176,32,.6); }
+    .light.wait .sub { color: #ffe3b5; }
+    .light.go { border-color: #4fb543; background: #143316; }
+    .light.go .lamp { background: #3ddc4a; box-shadow: 0 0 14px 4px rgba(61,220,74,.65); }
+    .light.go .sub { color: #ccf3c6; }
+    .light.small { width: auto; padding: 6px; border-radius: 50%; }
+    .light.small .txt { display: none; }
+    @keyframes lamp { 50% { opacity: .45; } }
+    @media (prefers-reduced-motion: reduce) { .light .lamp { animation: none; } }
+    .bonus { position: fixed; z-index: 3; left: 50%; top: 84px; transform: translateX(-50%); width: min(460px, calc(100vw - 16px)); pointer-events: none;
+      padding: 12px 14px; border-radius: 12px; border: 3px solid #ffcc00; color: #fff; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,.6);
+      background: repeating-linear-gradient(-45deg, #5a0d0a 0 14px, #3a0806 14px 28px); font: 800 20px/1.25 -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .02em; }
+    .bonus[hidden] { display: none; }
+    .bonus .sub { display: block; font-weight: 600; font-size: 13px; color: #ffe9a8; letter-spacing: 0; margin-top: 3px; }
+    .light.small ~ .bonus { top: 54px; }
+    .light[hidden] ~ .bonus { top: 8px; }
+    .ffs { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; background: #3a352e; color: #f6f1e9; }
+    .ffs.ok { background: #233a1f; color: #a8e39a; }
+    .ffs.warn { background: #3f2f14; color: #ffcf8f; }
+    .ffs.bad { background: #45201d; color: #ff9d96; }
+    .sortrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
+    .sortrow select { padding: 5px 6px; font-size: 13px; }
+    .tf input[type="number"] { width: 64px; padding: 5px 6px; font-size: 13px; }
+    .tf label { display: inline-flex; align-items: center; gap: 4px; }
+    .actrow { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: -2px 0 8px; font-size: 13px; }
+    .actrow label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .actrow input { width: 18px; height: 18px; accent-color: #b07a22; margin: 0; }
+    .tgtform input { min-width: 0; flex: 1 1 160px; }
+    .copybox { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; width: min(520px, calc(100vw - 24px)); pointer-events: auto;
+      background: #1e1c19; color: #f6f1e9; border: 1px solid #c99a4a; border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.7); font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .eng { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; background: #233a1f; color: #a8e39a; font-variant-numeric: tabular-nums; }
+    .eng.old { background: #2c2924; color: #a99d8c; }
+    .etotal { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #1d2a1b; border: 1px solid #4f8f45; }
+    .etotal b { font-size: 20px; color: #a8e39a; font-variant-numeric: tabular-nums; }
+    .tos { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 8px 0; }
+    .tos th, .tos td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #3a342c; }
+    .tos th { color: #e9cf9f; width: 38%; font-weight: 600; }
+    .modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; pointer-events: auto;
+      background: #1e1c19; color: #f6f1e9; border: 1px solid #c99a4a; border-radius: 12px; padding: 14px 16px; box-shadow: 0 16px 48px rgba(0,0,0,.75); font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .enote { margin: 0 0 8px; color: #f6f1e9; }
+    .modal h2 { margin: 0 0 6px; font-size: 17px; color: #e9cf9f; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; display: flex; align-items: center; gap: 8px; }
+    .modal h2 .grip { color: #a99d8c; font-size: 16px; }
+    .modal.dragging { opacity: .94; }
+    .modal label.agree { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+    .modal label.agree input { width: 20px; height: 20px; flex: none; accent-color: #b07a22; margin: 1px 0 0; }
+    .copybox textarea { width: 100%; min-height: 90px; margin: 8px 0; padding: 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; color: #f6f1e9; font: 13px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
+    .tag { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+    .tag.rev { background: #233a1f; color: #a8e39a; border: 1px solid #4f8f45; }
+    .tag.pos { background: #2c2924; color: #ded4c6; }
+    .bs { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; background: #2b3440; color: #cfe2f7; font-variant-numeric: tabular-nums; }
+    .bwarn { color: #ffcf8f; font-weight: 700; }
+    .settings label { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    .settings input[type=checkbox] { flex: none; width: 20px; height: 20px; accent-color: #b07a22; }
+    a { color: #e9cf9f; }
+  </style>`;
+  if (EMBED) {
+    // In Mentat's tab: the board fills the tab and takes the app's colour theme (its CSS variables
+    // reach into this shadow root), so light themes and the contrast settings apply here too.
+    host.classList.add('embed');
+    const embedCss = document.createElement('style');
+    embedCss.textContent = `
+    :host(.embed) { color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+    :host(.embed) .panel { position: static; width: auto; max-height: none; overflow: visible; box-shadow: none; border-radius: 8px;
+      background: var(--bg-2); color: var(--text); border-color: var(--line); font: inherit; }
+    :host(.embed) .head { position: sticky; top: 0; z-index: 1; background: var(--bg-3); border-bottom-color: var(--line); border-radius: 8px 8px 0 0; }
+    :host(.embed) .row1 { cursor: default; }
+    :host(.embed) .grip, :host(.embed) [data-act="close"] { display: none; }
+    :host(.embed) .tabs { grid-template-columns: repeat(4, 1fr); }
+    @media (max-width: 620px) { :host(.embed) .tabs { grid-template-columns: 1fr 1fr; } } /* a narrow pop-out window */
+    :host(.embed) .body { overflow: visible; padding: 12px 14px 16px; }
+    :host(.embed) .title { color: var(--accent); }
+    :host(.embed) h3, :host(.embed) .pos, :host(.embed) .tos th { color: var(--accent); }
+    :host(.embed) a, :host(.embed) .who .tgt a { color: var(--blue); }
+    :host(.embed) .enemy .nm a { color: var(--text); }
+    :host(.embed) .iconbtn, :host(.embed) .tabs button, :host(.embed) .btn, :host(.embed) .filters button { background: var(--bg-3); border-color: var(--control-line); color: var(--text); }
+    :host(.embed) .iconbtn:hover, :host(.embed) .tabs button:hover, :host(.embed) .btn:hover, :host(.embed) .filters button:hover { background: var(--bg-4); }
+    :host(.embed) .tabs button[aria-selected="true"], :host(.embed) .btn.primary { background: var(--accent-2); border-color: var(--accent); color: var(--on-accent); }
+    :host(.embed) .filters button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    :host(.embed) .btn.on { background: var(--pill-ok-bg); border-color: var(--green); color: var(--pill-ok); }
+    :host(.embed) .btn.danger { border-color: var(--red); }
+    :host(.embed) select, :host(.embed) input { background: var(--bg); border-color: var(--control-line); color: var(--text); }
+    :host(.embed) input[type=checkbox] { accent-color: var(--accent); }
+    :host(.embed) .note { background: var(--bg-3); border-color: var(--line); }
+    :host(.embed) .note.turn { border-color: var(--orange); }
+    :host(.embed) .note.go { border-color: var(--red); background: var(--pill-bad-bg); }
+    :host(.embed) .small, :host(.embed) .muted, :host(.embed) .chain .count, :host(.embed) .warline, :host(.embed) .eta .at, :host(.embed) .eta .drift, :host(.embed) .who .tgt { color: var(--muted); }
+    :host(.embed) .chain .score, :host(.embed) ul.recent li, :host(.embed) .enote { color: var(--text); }
+    :host(.embed) .ok { color: var(--pill-ok); } :host(.embed) .warn, :host(.embed) .bwarn, :host(.embed) .enemy .dibs { color: var(--pill-warn); }
+    :host(.embed) .bad, :host(.embed) .err { color: var(--pill-bad); } :host(.embed) .info { color: var(--pill-info); }
+    :host(.embed) .q li, :host(.embed) .enemy li, :host(.embed) .settings label, :host(.embed) .tos th, :host(.embed) .tos td { border-bottom-color: var(--row-line); }
+    :host(.embed) .q li.mine { background: var(--row-me); }
+    :host(.embed) .enemy li.claimed { border-left-color: var(--accent); }
+    :host(.embed) .dot { background: var(--muted); }
+    :host(.embed) .ffs, :host(.embed) .tag.pos { background: var(--bg-4); color: var(--text); }
+    :host(.embed) .ffs.ok, :host(.embed) .eng, :host(.embed) .tag.rev { background: var(--pill-ok-bg); color: var(--pill-ok); border-color: var(--green); }
+    :host(.embed) .ffs.warn { background: var(--pill-warn-bg); color: var(--pill-warn); }
+    :host(.embed) .ffs.bad { background: var(--pill-bad-bg); color: var(--pill-bad); }
+    :host(.embed) .bs { background: var(--pill-info-bg); color: var(--pill-info); }
+    :host(.embed) .eng.old { background: var(--bg-3); color: var(--muted); }
+    :host(.embed) .etotal { background: var(--pill-ok-bg); border-color: var(--green); }
+    :host(.embed) .etotal b { color: var(--pill-ok); }
+    :host(.embed) .toast, :host(.embed) .copybox, :host(.embed) .modal { background: var(--bg-2); border-color: var(--accent); color: var(--text); font-family: inherit; }
+    :host(.embed) .modal h2 { color: var(--accent); }
+    :host(.embed) .copybox textarea { background: var(--bg); border-color: var(--control-line); color: var(--text); }
+    :host(.embed) .actrow input, :host(.embed) .settings input[type=checkbox], :host(.embed) .modal label.agree input { accent-color: var(--accent); }
+    `;
+    root.appendChild(embedCss);
+    EMBED.mount.appendChild(host);
+  } else document.documentElement.appendChild(host);
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function toast(text, ms = 5000) {
+    const n = document.createElement('div');
+    n.className = 'toast';
+    n.setAttribute('role', 'status');
+    n.textContent = text;
+    root.appendChild(n);
+    setTimeout(() => n.remove(), ms);
+  }
+
+  // ---- Times ----
+  const mmss = s => {
+    s = Math.max(0, Math.round(s));
+    if (s >= 3600) return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const tct = ms => new Date(ms).toISOString().slice(11, 19); // Torn City Time is UTC
+  const ago = ms => { const s = Math.max(0, (Date.now() - ms) / SEC); return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
+  const num = n => Number(n || 0).toLocaleString('en-US');
+
+  // Same as server/hitqueue.js estimate(): when each place in the queue hits.
+  function estimate(chain, hitAt, refill, count, now = Date.now()) {
+    const step = Math.max(1, refill - hitAt);
+    const left = chain && chain.current > 0 && chain.timeout > 0 && !(chain.cooldownUntil > now)
+      ? chain.timeout - (now - chain.fetchedAt) / SEC : 0;
+    const running = left > 0;
+    const firstIn = running ? Math.max(0, left - hitAt) : 0;
+    const times = [];
+    const after = [];
+    for (let i = 0; i < count; i++) { after.push(i * step); times.push(running ? now + (firstIn + i * step) * SEC : null); }
+    return { running, left: Math.max(0, left), times, after, step, firstIn };
+  }
+
+  // ---- Board data ----
+  let board = null; // last /war/board answer, server times turned into this device's clock
+  let lastOk = 0;
+  let netError = '';
+  const drift = new Map(); // queue entry id -> its first estimated time (to show how far it moved)
+  const buzzed = new Set();
+
+  async function load() {
+    if (!session) return;
+    const open = !panel.hidden || onAttackPage(); // the bonus warning needs the enemy's members
+    const have = board && board.enemy && board.enemy.members ? board.enemy.serverFetchedAt : 0;
+    let r;
+    const ours = !panel.hidden && cfg.tab === 'faction' ? `&ours=${board && board.ours && board.ours.members ? board.ours.serverFetchedAt : 0}` : '';
+    try { r = await server('GET', `war/board?${open ? `members=${have}${ours}` : 'lite=1'}`, null, session); } catch (e) { netError = "Can't reach the Mentat server."; render(); return; }
+    if (r.status === 401 && EMBED) { board = null; netError = (r.json && r.json.error) || 'Sign in to your Mentat server first.'; render(); return; } // the app's sign-in
+    if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; if (pdaKey) await signIn(pdaKey); render(); return; }
+    if (r.status !== 200 || !r.json) { netError = (r.json && r.json.error) || `Mentat server error ${r.status}`; render(); return; }
+    take(r.json);
+  }
+
+  // Server timestamps to this device's clock, one part at a time.
+  function localQueue(q, skew) {
+    const L = t => (t ? t + skew : t);
+    if (q.chain) { q.chain.fetchedAt = L(q.chain.fetchedAt); q.chain.cooldownUntil = L(q.chain.cooldownUntil); }
+    for (const e of q.entries) {
+      if (e.targetInfo && e.targetInfo.until) e.targetInfo.until = L(e.targetInfo.until);
+      if (e.bumped) e.bumped.out = L(e.bumped.out);
+    }
+    for (const h of q.recent || []) h.at = L(h.at);
+    return q;
+  }
+  function localClaims(c, skew) {
+    for (const list of Object.values(c.claims || {})) for (const x of list) x.at += skew;
+    return c;
+  }
+
+  function take(b) {
+    const skew = Date.now() - b.now;
+    b.skew = skew;
+    const L = t => (t ? t + skew : t);
+    if (b.queue) localQueue(b.queue, skew);
+    if (b.enemy) {
+      b.enemy.fetchedAt = L(b.enemy.fetchedAt);
+      b.enemy.serverFetchedAt = b.enemy.fetchedAt - skew; // what to send back as ?members=
+      if (b.enemy.members) {
+        for (const m of b.enemy.members) {
+          m.until = L(m.until);
+          m.lastAt = L(m.lastAt);
+          if (m.trip) { m.trip.landLo = L(m.trip.landLo); m.trip.landHi = L(m.trip.landHi); m.trip.expected = L(m.trip.expected); }
+        }
+        serverMembers.enemy = new Map(b.enemy.members.map(m => [m.id, m]));
+      } else if (board && board.enemy && board.enemy.id === b.enemy.id && board.enemy.members) {
+        b.enemy.members = board.enemy.members;
+        if (board.enemy.live) { b.enemy.fetchedAt = board.enemy.fetchedAt; b.enemy.live = true; b.enemy.counts = board.enemy.counts; }
+      }
+    }
+    if (b.ours) {
+      b.ours.fetchedAt = L(b.ours.fetchedAt);
+      b.ours.serverFetchedAt = b.ours.fetchedAt - skew;
+      if (b.ours.members) {
+        for (const m of b.ours.members) {
+          m.until = L(m.until);
+          m.lastAt = L(m.lastAt);
+          if (m.trip) { m.trip.landLo = L(m.trip.landLo); m.trip.landHi = L(m.trip.landHi); m.trip.expected = L(m.trip.expected); }
+        }
+        serverMembers.ours = new Map(b.ours.members.map(m => [m.id, m]));
+      } else if (board && board.ours && board.ours.members) {
+        b.ours.members = board.ours.members;
+        if (board.ours.live) { b.ours.fetchedAt = board.ours.fetchedAt; b.ours.live = true; b.ours.counts = board.ours.counts; }
+      }
+    } else if (board && board.ours) b.ours = board.ours; // not asked for this time: keep what we have
+    if (b.energy && b.energy.members) for (const r of Object.values(b.energy.members)) r.at = L(r.at);
+    else if (board && board.energy) b.energy = board.energy;
+    if (b.claims) localClaims(b.claims, skew);
+    else if (board && board.claims) b.claims = board.claims;
+    if (b.war && b.war.ranked) { b.war.ranked.start = L(b.war.ranked.start); b.war.ranked.end = L(b.war.ranked.end); }
+    board = b;
+    applyLive('enemy');
+    applyLive('ours');
+    lastOk = Date.now();
+    netError = '';
+    render();
+    showNotices(b.notices || []);
+  }
+
+  // Notices for you from the server (the user's rule, 2026-11-26): your queued target landed in
+  // hospital, so your entry came off the queue. Shown as a popup until you dismiss it, which
+  // dismisses it on your other devices too. Phones vibrate (Settings).
+  const noticeShown = new Set();
+  function showNotices(list) {
+    if (EMBED && !EMBED.visible()) return; // Mentat: when the War board tab is on show
+    for (const n of list) {
+      if (n.kind !== 'targetHospital' || noticeShown.has(n.id)) continue;
+      noticeShown.add(n.id);
+      const m = document.createElement('div');
+      m.className = 'modal notice';
+      m.setAttribute('role', 'alertdialog');
+      m.setAttribute('aria-label', 'Taken off the hit queue');
+      const who = n.targetName ? `${esc(n.targetName)} [${n.target}]` : `[${n.target}]`;
+      m.innerHTML = `<h2>Taken off the hit queue</h2>
+        <p style="margin:0 0 8px">Your target <a href="https://www.torn.com/profiles.php?XID=${n.target}">${who}</a> landed in hospital${n.details ? ` <span class="muted">(${esc(n.details)})</span>` : ''}, so your place in the queue was removed${n.addedBy ? ` <span class="muted">(${esc(n.addedBy)} had added you)</span>` : ''}.</p>
+        <p class="small" style="margin:0 0 10px">Join the queue again with a new target to get back in line. <span class="muted">${tct(n.at).slice(0, 5)} TCT</span></p>
+        <div class="join"><button class="btn primary" data-n="queue">Show the queue</button><button class="btn" data-n="ok">OK</button></div>`;
+      m.addEventListener('click', e => {
+        const l = e.target.closest('a[href]');
+        if (l && EMBED) { e.preventDefault(); EMBED.open(l.href); return; }
+        const b = e.target.closest('[data-n]');
+        if (!b) return;
+        m.remove();
+        server('POST', 'war/queue', { act: 'ack', notice: n.id }, session).catch(() => {});
+        if (b.dataset.n === 'queue') { cfg.tab = 'queue'; view = 'main'; saveCfg(); if (panel.hidden) togglePanel(true); else render(true); }
+      });
+      root.appendChild(m);
+      if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* not allowed */ } }
+    }
+  }
+
+  async function act(path, body) {
+    let r;
+    try { r = await server('POST', path, body, session); } catch (e) { toast("Can't reach the Mentat server."); return; }
+    if (r.status !== 200) { toast((r.json && r.json.error) || `Failed (${r.status}).`); return; }
+    // Show the answer straight away, then read the whole board again.
+    if (board && r.json) {
+      const skew = r.json.now ? Date.now() - r.json.now : board.skew;
+      if (path === 'war/claims') board.claims = localClaims(r.json, skew);
+      else if (r.json.queue) board.queue = localQueue(r.json.queue, skew);
+      // The action is done: let go of the field it came from (phones keep focus in it after a
+      // tap on a button), so the board redraws with the change instead of waiting for typing.
+      const ae = root.activeElement;
+      if (ae && panel.contains(ae) && typeof ae.blur === 'function') ae.blur();
+      render(true);
+    }
+    load();
+  }
+
+  // ---- Live: the enemy from Torn with YOUR key (the user's rule, 2026-11-22) ----
+  // With Live on and the Enemy tab open, this device reads the enemy's members from Torn every
+  // 3/5/10 s with its own key (Torn PDA's key, or one entered for Live in a browser), so Live
+  // never uses the server owner's key. The server's once-a-minute copy still supplies landing
+  // estimates (it watches flights); the live read supplies everything else.
+  let liveKey = EMBED ? 'app' : pdaKey || await store.get('liveKey', ''); // in Mentat: the app's key
+  const liveData = { enemy: null, ours: null }; // { factionId, at, members } per tab
+  const serverMembers = { enemy: new Map(), ours: new Map() }; // the server's latest copies (for landing estimates)
+  let liveBusy = false;
+  let liveLast = 0;
+  let livePausedUntil = 0;
+  let liveError = '';
+  // Which list Live is reading now: the Enemy tab's or the Faction tab's (or none).
+  const liveKind = () => {
+    if (panel.hidden || view !== 'main' || !(cfg.live > 0) || !board) return '';
+    if (cfg.tab === 'enemy' && board.enemy && board.enemy.id) return 'enemy';
+    if (cfg.tab === 'faction' && board.own && board.own.id) return 'ours';
+    return '';
+  };
+  function liveMember(m) {
+    const st = m.status || {};
+    const la = m.last_action || {};
+    return {
+      id: m.id, name: m.name || `#${m.id}`, level: m.level || 0, position: m.position || '', state: st.state || '', description: st.description || '',
+      until: (st.until || 0) * SEC, last: la.status || 'Offline', lastAt: (la.timestamp || 0) * SEC,
+      revivable: !!m.is_revivable, reviveSetting: m.revive_setting && m.revive_setting !== 'Unknown' ? m.revive_setting : '', earlyDischarge: !!m.has_early_discharge,
+      onWall: !!m.is_on_wall, trip: null, abroadSince: 0,
+    };
+  }
+  function countsOf(list) {
+    const c = { okay: 0, hospital: 0, jail: 0, travel: 0, abroad: 0, online: 0, idle: 0 };
+    for (const m of list) {
+      if (m.state === 'Okay') c.okay++;
+      else if (m.state === 'Hospital') c.hospital++;
+      else if (m.state === 'Jail') c.jail++;
+      else if (m.state === 'Traveling') c.travel++;
+      else if (m.state === 'Abroad') c.abroad++;
+      if (m.last === 'Online') c.online++;
+      else if (m.last === 'Idle') c.idle++;
+    }
+    return c;
+  }
+  // Put a live read over the server's copy when it's newer (keeping the server's flight info).
+  function applyLive(kind) {
+    const e = board && (kind === 'enemy' ? board.enemy : board.ours);
+    const ld = liveData[kind];
+    const fid = kind === 'enemy' ? e && e.id : board && board.own && board.own.id;
+    if (!e || !ld || ld.factionId !== fid || ld.at <= (e.fetchedAt || 0) || Date.now() - ld.at > 60 * SEC) return;
+    e.members = ld.members.map(m => {
+      const s = serverMembers[kind].get(m.id);
+      return s && s.state === m.state && s.description === m.description ? { ...m, trip: s.trip, abroadSince: s.abroadSince } : m;
+    });
+    e.fetchedAt = ld.at;
+    e.counts = { ...(e.counts || {}), ...countsOf(e.members) };
+    e.live = true;
+  }
+  async function liveTick() {
+    const now = Date.now();
+    const kind = liveKind();
+    if (!kind || !liveKey || liveBusy || now < livePausedUntil || now - liveLast < cfg.live * SEC - 150) return;
+    liveBusy = true;
+    liveLast = now;
+    const fid = kind === 'enemy' ? board.enemy.id : board.own.id;
+    // Your own faction: /v2/faction/members (the key's faction); the enemy: /v2/faction/{id}/members.
+    const path = kind === 'enemy' ? `/v2/faction/${fid}/members` : '/v2/faction/members';
+    try {
+      const d = await tornGet(`${path}?striptags=true&timestamp=${Math.floor(now / 1000)}`, liveKey);
+      if (d && d.error) {
+        const code = d.error.code;
+        liveError = `Torn says: ${d.error.error || 'error'}.`;
+        if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); liveError = 'Torn rejected that key: enter it again to use Live.'; }
+        livePausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; // 5: too many requests
+      } else {
+        if (kind === 'ours' && !board.ours) board.ours = { fetchedAt: 0, counts: null };
+        liveData[kind] = { factionId: fid, at: Date.now(), members: (d.members || []).map(liveMember) };
+        liveError = '';
+        applyLive(kind);
+      }
+    } catch (e) {
+      liveError = "Can't reach Torn.";
+      livePausedUntil = Date.now() + 10 * SEC;
+    } finally {
+      liveBusy = false;
+      render();
+    }
+  }
+
+  // ---- Energy sharing (the user's request, 2026-11-23) ----
+  // Opt-in only: Torn's API rules keep a key's data confidential "unless permitted by the key
+  // owner" and want the ToS table shown where the key is used. When on, this device reads your
+  // energy bar and drug cooldown from Torn (/v2/user bars + cooldowns: a Minimal key or higher)
+  // about once a minute while Torn is open and sends them to the Mentat server for the Faction
+  // tab. Turning it off deletes them there.
+  const HIT_E = 25; // energy per attack (Torn wiki, Attack: 25, or 15 under Love Juice at Valentine's)
+  const E_FRESH = 15 * 60 * SEC; // readings older than this don't count towards the total
+  const E_EVERY = 60 * SEC;
+  const energyKey = () => pdaKey || liveKey;
+  let eLast = 0;
+  let eBusy = false;
+  let ePausedUntil = 0;
+  let eStatus = { at: 0, error: '' };
+  const TOS_ROWS = [
+    ['Data Storage', 'Temporary, less than a day (deleted at once if you turn sharing off)'],
+    ['Data Sharing', 'Faction (members signed in to your faction\'s Mentat server)'],
+    ['Purpose of Use', 'Public community tools: faction chain and war planning'],
+    ['Key Storage & Sharing', EMBED ? 'Not stored or shared by the server. Mentat app: the key saved in Mentat, kept encrypted on this PC and sent only to Torn.' : 'Not stored or shared by the server. Torn PDA: PDA\'s key. Browser: the key you signed in with, kept only on this device and sent only to Torn.'],
+    ['Key Access Level', 'Minimal (selections: bars, cooldowns)'],
+  ];
+  const tosHtml = () => `<table class="tos" aria-label="Torn API terms for energy sharing">${TOS_ROWS.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+  async function energyTick(force = false) {
+    const now = Date.now();
+    // In Mentat: while the app runs (one window shares: the tools window), tab open or not.
+    if (!cfg.shareE || !session || eBusy || (EMBED ? !EMBED.energyHere() : document.hidden) || now < ePausedUntil) return;
+    if (!force && now - eLast < E_EVERY) return;
+    const key = energyKey();
+    if (!key) { eStatus = { at: eStatus.at, error: 'Sharing needs your API key on this device (Settings).' }; return; }
+    eBusy = true;
+    eLast = now;
+    try {
+      const d = await tornGet('/v2/user?selections=bars,cooldowns', key);
+      if (d && d.error) {
+        const code = d.error.code;
+        eStatus = { at: eStatus.at, error: code === 16 ? "Your key is a Public key: sharing energy needs a Minimal key or higher." : code === 2 ? 'Torn rejected the key.' : `Torn says: ${d.error.error || 'error'}.` };
+        ePausedUntil = Date.now() + ([2, 16].includes(code) ? 10 * 60 : 60) * SEC;
+        return;
+      }
+      const res = await server('POST', 'war/energy', { energy: d.bars && d.bars.energy, drug: d.cooldowns && d.cooldowns.drug }, session);
+      eStatus = res.status === 200 ? { at: Date.now(), error: '' } : { at: eStatus.at, error: (res.json && res.json.error) || `Mentat server error ${res.status}` };
+    } catch (e) {
+      eStatus = { at: eStatus.at, error: "Can't reach Torn or the Mentat server." };
+      ePausedUntil = Date.now() + 60 * SEC;
+    } finally {
+      eBusy = false;
+      render();
+    }
+  }
+  async function setSharing(on) {
+    cfg.shareE = on;
+    cfg.energyAsked = true;
+    saveCfg();
+    if (on) { eLast = 0; ePausedUntil = 0; eStatus = { at: 0, error: '' }; await energyTick(true); }
+    else {
+      eStatus = { at: 0, error: '' };
+      try { await server('POST', 'war/energy', { off: true }, session); } catch (e) { /* the server drops it within a day anyway */ }
+    }
+    render(true);
+    load();
+  }
+  // A reading's energy now: Torn's bar regenerates `increment` every `interval` s (the first tick
+  // `tick` s after the reading) up to the maximum; nothing regenerates above it.
+  function energyNow(r, now = Date.now()) {
+    const e = r.energy;
+    let cur = e.current;
+    if (cur < e.maximum && e.increment && e.interval) {
+      const el = (now - r.at) / SEC;
+      if (el >= e.tick) cur = Math.min(e.maximum, cur + e.increment * (1 + Math.floor((el - e.tick) / e.interval)));
+    }
+    return cur;
+  }
+  // The popup can be dragged by its title (the user's request, 2026-11-23), e.g. to see the page
+  // while entering a key. Its place is kept as a share of the screen and it always stays on screen.
+  function placeModal(m) {
+    const p = cfg.modalPos;
+    if (!p) { Object.assign(m.style, { left: '', top: '', transform: '' }); return; }
+    const r = m.getBoundingClientRect();
+    const left = Math.max(4, Math.min(window.innerWidth - r.width - 4, p.x * window.innerWidth));
+    // Keep all of it on screen when it fits (e.g. the key box above a phone's keyboard).
+    const top = Math.max(4, Math.min(window.innerHeight - Math.min(r.height, window.innerHeight - 8) - 4, p.y * window.innerHeight));
+    Object.assign(m.style, { left: `${left}px`, top: `${top}px`, transform: 'none' });
+  }
+  function dragModal(m) {
+    const handle = m.querySelector('h2');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      const r = m.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, moved: false };
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
+      start.moved = true;
+      m.classList.add('dragging');
+      cfg.modalPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight };
+      placeModal(m);
+    });
+    const end = () => {
+      if (!start) return;
+      m.classList.remove('dragging');
+      if (start.moved) {
+        const r = m.getBoundingClientRect();
+        cfg.modalPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight };
+        saveCfg();
+      }
+      start = null;
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    window.addEventListener('resize', () => { if (m.isConnected) placeModal(m); });
+  }
+  // The faction's own note at the top of the energy opt-in (popup and Settings), at the owner's request.
+  const ENERGY_NOTE = `<p class="enote"><b>While this is optional, if you don't do it Disco will trout you and Alma will run her fingers across chalk boards while you try to sleep forever and eternity &lt;3</b></p>`;
+  // The first-time popup (also shown once after the update that added this).
+  function energyPopup() {
+    if (cfg.energyAsked || !session || !board || root.querySelector('.modal')) return;
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.setAttribute('role', 'dialog');
+    m.setAttribute('aria-label', 'Energy tracker');
+    m.innerHTML = `<h2 title="Drag to move"><span class="grip" aria-hidden="true">⠿</span>New: energy tracker</h2>
+      ${ENERGY_NOTE}
+      <p style="margin:0 0 6px">Share your <b>energy</b> and <b>drug cooldown</b> with your faction, so the Faction tab can show how much energy (and how many hits) online members have ready. It's off unless you turn it on.</p>
+      <p class="small" style="margin:0">While it's on, this device reads them from Torn with your own key about once a minute while you have ${EMBED ? 'Mentat running' : 'Torn open'}, and sends them to your faction's Mentat server. Turn it off any time in Settings: your readings are deleted at once.</p>
+      ${tosHtml()}
+      ${me && me.keyLevel === 1 ? `<p class="err" style="margin:6px 0">Your API key is a <b>Public</b> key, which can't read energy. To share, sign out and sign in again with a Minimal or Limited key${pdaKey ? " (in Torn PDA: change the key in PDA's settings)" : ''}.</p>` : ''}
+      ${energyKey() ? '' : `<div class="join"><input id="ekey" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Your API key (Minimal or higher)" aria-label="Your API key for energy sharing"></div><p class="small" style="margin:4px 0 0">Kept only on this device, used only to read your energy and cooldowns from Torn.</p>`}
+      <label class="agree"><input type="checkbox" id="eagree"> <span>I agree to share my energy and drug cooldown with my faction as described above.</span></label>
+      <div class="join"><button class="btn primary" data-e="on">Share my energy</button><button class="btn" data-e="later">Not now</button></div>
+      <p class="small err" id="emsg" style="margin:6px 0 0"></p>`;
+    m.addEventListener('click', async e => {
+      const b = e.target.closest('[data-e]');
+      if (!b) return;
+      if (b.dataset.e === 'later') { cfg.energyAsked = true; saveCfg(); m.remove(); toast('You can turn on energy sharing any time in Settings (⚙).'); return; }
+      if (me && me.keyLevel === 1) { m.querySelector('#emsg').textContent = 'A Public key can\'t share energy: use a Minimal or Limited key.'; return; }
+      if (!m.querySelector('#eagree').checked) { m.querySelector('#emsg').textContent = 'Tick the box to agree first.'; return; }
+      const k = m.querySelector('#ekey');
+      if (k) {
+        const v = String(k.value || '').replace(/[^A-Za-z0-9]/g, '');
+        if (!/^[A-Za-z0-9]{16}$/.test(v)) { m.querySelector('#emsg').textContent = 'A Torn API key is 16 letters and numbers.'; return; }
+        liveKey = v;
+        await store.set('liveKey', v);
+      }
+      m.remove();
+      await setSharing(true);
+      toast(eStatus.error ? `Energy sharing: ${eStatus.error}` : 'Thanks: your energy is now shared with the faction.', 6000);
+    });
+    root.appendChild(m);
+    placeModal(m);
+    dragModal(m);
+  }
+  function energySettingsHtml() {
+    const st = cfg.shareE
+      ? (eStatus.error ? `<span class="err">${esc(eStatus.error)}</span>` : eStatus.at ? `<span class="ok">Shared ${ago(eStatus.at)}.</span>` : 'Starting…')
+      : 'Off.';
+    return `<h3>Energy sharing</h3>
+      ${ENERGY_NOTE}
+      <label><input type="checkbox" data-share ${cfg.shareE ? 'checked' : ''}> Share my energy and drug cooldown with the faction</label>
+      <p class="small" style="margin:4px 0">${st} ${cfg.shareE ? 'Turning it off deletes your readings from the server at once.' : 'Turning it on asks you to agree to the terms below first.'}</p>
+      ${tosHtml()}`;
+  }
+
+  // ---- The button ----
+  const MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.9 3 3 6.9l4.6 4.6-1.9 1.9 1.4 1.4 1.4-1.4 2.1 2.1-3.2 3.2a1.5 1.5 0 0 0 2.1 2.1l3.2-3.2 2.1 2.1-1.4 1.4 1.4 1.4 1.9-1.9 4.6 4.6L21 17.1 6.9 3zm10.2 0-5.3 5.3 3.9 3.9L21 6.9V3h-3.9z"/></svg>';
+  const fab = document.createElement('div');
+  fab.className = 'fab';
+  fab.setAttribute('role', 'button');
+  fab.setAttribute('aria-label', 'Mentat war board');
+  fab.innerHTML = `${MARK_SVG}<span class="t"></span>`;
+  if (!EMBED) root.appendChild(fab); // in Mentat the tab (and its pop-out bubble) stands in for the button
+  const clampX = x => Math.max(4, Math.min(window.innerWidth - 50, x));
+  const clampY = y => Math.max(4, Math.min(window.innerHeight - 66, y));
+  function placeFab() {
+    const p = cfg.pos;
+    fab.style.left = `${clampX(p ? p.x * window.innerWidth : window.innerWidth - 54)}px`;
+    fab.style.top = `${clampY(p ? p.y * window.innerHeight : (isPda ? 170 : 110))}px`;
+  }
+  placeFab();
+  window.addEventListener('resize', placeFab);
+  (function drag() {
+    let start = null;
+    fab.addEventListener('pointerdown', e => {
+      fab.setPointerCapture(e.pointerId);
+      const r = fab.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+    });
+    fab.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 8) start.moved = true;
+      if (start.moved) { fab.style.left = `${clampX(e.clientX - start.dx)}px`; fab.style.top = `${clampY(e.clientY - start.dy)}px`; }
+    });
+    fab.addEventListener('pointerup', () => {
+      if (!start) return;
+      if (start.moved) { cfg.pos = { x: parseFloat(fab.style.left) / window.innerWidth, y: parseFloat(fab.style.top) / window.innerHeight }; saveCfg(); } else togglePanel();
+      start = null;
+    });
+    fab.addEventListener('pointercancel', () => { start = null; });
+    // On touch screens the browser follows a tap with a "click" where the finger was. The board
+    // opens over the button on wider screens (iPad), so that click would land on a tab or button
+    // in the board: cancel it.
+    fab.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    fab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); } });
+    fab.tabIndex = 0;
+  })();
+
+  // ---- The light on attack pages (the user's request, 2026-11-22) ----
+  // Red "Warning: Not your turn" while someone else is next in the hit queue, amber when you're
+  // next but it's too early, green when it's your turn. Only the page address is looked at
+  // (page.php?sid=attack); nothing on the page is read. Tap it to shrink it to the lamp.
+  const light = document.createElement('div');
+  light.className = 'light';
+  light.hidden = true;
+  light.setAttribute('role', 'status');
+  light.innerHTML = '<span class="lamp" aria-hidden="true"></span><span class="txt"><b></b><span class="sub"></span></span>';
+  root.appendChild(light);
+  light.addEventListener('click', () => { cfg.lightSmall = !cfg.lightSmall; saveCfg(); renderLight(); });
+  const onAttackPage = () => {
+    const u = new URL(location.href);
+    return u.searchParams.get('sid') === 'attack' && /^\/(page|loader)\.php$/.test(u.pathname);
+  };
+  // Chain bonus hits, from the Torn wiki (wiki.torn.com/wiki/Chain): 10, 25, 50, 100, 250, 500,
+  // 1000, 2500, 5000, 10000, 25000, 50000 and 100000.
+  const BONUS = new Set([10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000]);
+  // During a war (ranked, raid or territory) only: the chain number that would be a bonus hit.
+  function bonusAt(n) {
+    if (!board || !board.live || !board.live.inWar) return 0;
+    return BONUS.has(n) ? n : 0;
+  }
+  const enemyHas = id => !!(board && board.enemy && board.enemy.members && board.enemy.members.some(m => m.id === id));
+  const enemyKnown = () => !!(board && board.enemy && board.enemy.members && board.enemy.members.length);
+  const bonusBox = document.createElement('div');
+  bonusBox.className = 'bonus';
+  bonusBox.hidden = true;
+  bonusBox.setAttribute('role', 'alert');
+  root.appendChild(bonusBox);
+  // "BONUS HIT: DO NOT HIT OUTSIDE" (the user's request, 2026-11-22): on an attack page during a
+  // war, when the next hit is a bonus and the player in the address (user2ID) isn't in the faction
+  // we're at war with. Only the address is read.
+  function renderBonus() {
+    const q = board && board.queue;
+    const est = q && chainInfo();
+    const target = onAttackPage() ? Number(new URL(location.href).searchParams.get('user2ID')) || 0 : 0;
+    const n = est && est.running ? bonusAt(q.chain.current + 1) : 0;
+    if (!cfg.attackLight || !session || !n || !target || !enemyKnown() || enemyHas(target)) { bonusBox.hidden = true; return; }
+    bonusBox.hidden = false;
+    const text = `BONUS HIT: DO NOT HIT OUTSIDE`;
+    const sub = `The next hit is bonus #${num(n)}. This player isn't in ${board.enemy.name}: hit a war target.`;
+    if (bonusBox.dataset.n !== String(n)) bonusBox.innerHTML = `${text}<span class="sub">${esc(sub)}</span>`;
+    bonusBox.dataset.n = String(n);
+  }
+
+  function renderLight() {
+    renderBonus();
+    const show = (cls, title, sub) => {
+      light.hidden = false;
+      light.className = `light ${cls}${cfg.lightSmall ? ' small' : ''}`;
+      light.querySelector('b').textContent = title;
+      light.querySelector('.sub').textContent = sub;
+      light.title = `${title}. ${sub}`;
+      light.setAttribute('aria-label', light.title);
+    };
+    const q = board && board.queue;
+    if (!cfg.attackLight || !session || !q || !q.entries.length || !onAttackPage()) { light.hidden = true; return; }
+    const est = chainInfo();
+    const now = Date.now();
+    const myId = board.me.id;
+    const i = q.entries.findIndex(e => e.by === myId);
+    const head = q.entries[0];
+    const timer = est.running ? ` · timer ${mmss(est.left)}` : '';
+    if (i === 0) {
+      if (!est.running) return show('go', 'Your turn', `You're first in the queue: your hit starts the timing.`);
+      const s = (est.times[0] - now) / SEC;
+      if (s <= 1) return show('go', 'Your turn: hit now', `Everyone hits at ${mmss(q.hitAt)}${timer}`);
+      return show('wait', `Your turn in ${mmss(s)}`, `Wait until the timer shows ${mmss(q.hitAt)}${timer}`);
+    }
+    const next = est.running ? (est.times[0] - now) / SEC : null;
+    const who = `${head.name} is next${next !== null ? (next <= 1 ? ' (now)' : ` (in ${mmss(next)})`) : ' (starts the chain)'}`;
+    const mine = i > 0 ? ` · you're #${i + 1}${est.running ? ` in ${mmss((est.times[i] - now) / SEC)}` : ''}` : " · you're not in the queue";
+    show('', 'Warning: Not your turn', `${who}${mine}${timer}`);
+  }
+
+  // ---- The panel ----
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'War board');
+  panel.innerHTML = `<div class="head">
+      <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">War board</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
+      <div class="chain" id="chain"></div><div class="warline" id="warline"></div>
+      <div class="tabs" role="tablist"><button role="tab" data-tab="queue">Queue</button><button role="tab" data-tab="enemy">Enemy</button><button role="tab" data-tab="faction">Faction</button><button role="tab" data-tab="targets">FFScouter</button></div>
+    </div><div class="body" id="body"></div>`;
+  root.appendChild(panel);
+  const $ = id => panel.querySelector(`#${id}`);
+  let view = 'main'; // 'main' | 'settings'
+
+  // Drag the title bar to move the board (the user's request, 2026-11-22). The place is kept as a
+  // share of the screen (so it survives rotating and resizing) and always keeps the whole board
+  // on screen; Settings → Reset places puts it back.
+  function placePanel() {
+    if (EMBED) return; // fills Mentat's tab
+    const p = cfg.panelPos;
+    const st = panel.style;
+    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = ''; return; }
+    const w = Math.min(p.w || 430, window.innerWidth - 8);
+    const left = Math.max(4, Math.min(window.innerWidth - w - 4, p.x * window.innerWidth));
+    const top = Math.max(4, Math.min(window.innerHeight - 120, p.y * window.innerHeight));
+    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${Math.max(160, window.innerHeight - top - 8)}px` });
+  }
+  window.addEventListener('resize', placePanel);
+  (function dragPanel() {
+    if (EMBED) return;
+    const handle = panel.querySelector('.row1');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || e.button > 0) return;
+      const r = panel.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, x: e.clientX, y: e.clientY, moved: false };
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
+      start.moved = true;
+      panel.classList.add('dragging');
+      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w) };
+      placePanel();
+    });
+    const end = () => {
+      if (!start) return;
+      panel.classList.remove('dragging');
+      if (start.moved) {
+        // Save where it really ended up (after keeping it on screen).
+        const r = panel.getBoundingClientRect();
+        cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width) };
+        saveCfg();
+      }
+      start = null;
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  })();
+  placePanel();
+
+  HUB.onOpen = () => togglePanel(true);
+  HUB.onOff = () => host.remove(); // its timers stop with the next page
+  HUB.onSolo = solo => { fab.style.display = solo ? 'none' : ''; };
+  if (HUB.solo) fab.style.display = 'none';
+  function togglePanel(open = panel.hidden) {
+    if (EMBED && open === !panel.hidden) return; // Mentat's tab shown or hidden again: nothing changed
+    panel.hidden = !open;
+    if (!EMBED) { cfg.open = open; saveCfg(); view = 'main'; } // in Mentat, keep Settings open across tab switches
+    render(true);
+    if (open) load();
+  }
+
+  // ---- Updates (the user's request, 2026-11-22) ----
+  // Every board read from the server carries the newest script version. A userscript can't
+  // replace itself: in Tampermonkey the Update button opens its update screen for the new
+  // version; Torn PDA updates scripts itself, so there it says where to do it now.
+  const newer = (a, b) => {
+    const x = String(a || '').split('.').map(Number);
+    const y = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+    return false;
+  };
+  const latestVersion = () => (board && board.script && board.script.version) || '';
+  const updateReady = () => !EMBED && newer(latestVersion(), VERSION); // Mentat's copy updates with the app
+  // In "Mentat (all tools)" updates come with that script.
+  const SCRIPT_URL = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.url : `${SERVER}/pda/mentat-war.user.js`;
+  const SCRIPT_NAME = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.name : 'Mentat war board';
+  let updateHelp = false;
+  function updateHtml() {
+    if (!updateReady()) return '';
+    const how = isPda
+      ? "Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page."
+      : /userscripts/i.test(handler)
+        ? "Userscripts (Safari): Update now opens the script's address. Open the Userscripts extension from Safari's address bar and install the update it offers, then reload Torn. Userscripts also checks for updates by itself."
+        : "Tampermonkey opens its update screen: click <b>Update</b> there, then reload this page. If it only shows the script's text: Tampermonkey → Dashboard → Utilities → Install from URL, paste the address below.";
+    return `<div class="note update"><b>Update available: ${esc(latestVersion())}</b> <span class="small">(you have ${VERSION})</span>
+      <div class="join">${isPda ? '' : '<button class="btn primary" data-act="update">Update now</button>'}<button class="btn" data-act="updatehow">${updateHelp ? 'Hide how' : 'How'}</button></div>
+      ${updateHelp || isPda ? `<p class="small" style="margin:6px 0 0">${how}</p><div class="join"><input readonly data-selectall value="${SCRIPT_URL}" aria-label="Script address"></div>` : ''}</div>`;
+  }
+
+  // ---- Drawing ----
+  let lastBodyKey = '';
+  function render(force = false) {
+    renderFab();
+    embedBadge();
+    renderLight();
+    if (panel.hidden) return;
+    renderHead();
+    const body = $('body');
+    let html;
+    if (!session) html = signInHtml();
+    else if (view === 'settings') html = settingsHtml();
+    else if (!board) html = `<p class="muted">${netError ? `<span class="err">${esc(netError)}</span>` : 'Loading…'}</p>`;
+    else html = updateHtml() + (cfg.tab === 'enemy' ? enemyHtml() : cfg.tab === 'faction' ? factionHtml() : cfg.tab === 'targets' ? targetsHtml() : queueHtml());
+    // Redraw only when something changed, so a tap isn't lost to a redraw (times tick in place).
+    const key = html;
+    if (!force && key === lastBodyKey) return tickTimes();
+    const focus = root.activeElement && root.activeElement.id;
+    const val = focus && root.activeElement.value;
+    const scroll = body.scrollTop;
+    if (focus && body.contains(root.activeElement) && !force) return tickTimes(); // don't redraw under someone typing
+    body.innerHTML = html;
+    body.scrollTop = scroll;
+    if (focus) { const el = body.querySelector(`#${focus}`); if (el) { el.focus(); if (val !== undefined && el.value !== undefined) el.value = val; } }
+    lastBodyKey = key;
+    tickTimes();
+  }
+
+  function chainInfo() {
+    const q = board && board.queue;
+    if (!q) return null;
+    return estimate(q.chain, q.hitAt, q.refill, q.entries.length);
+  }
+  const toneFor = s => (s < 60 ? 'bad' : s < 120 ? 'warn' : 'ok');
+
+  function renderHead() {
+    const tabs = panel.querySelectorAll('[data-tab]');
+    tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === cfg.tab && view === 'main')));
+    const q = board && board.queue;
+    const own = board && board.own;
+    $('chain').innerHTML = '';
+    $('warline').textContent = '';
+    if (!board) return;
+    const dibCount = Object.keys((board.claims && board.claims.claims) || {}).length;
+    tabs[0].textContent = willMode() ? `Dibs${dibCount ? ` (${dibCount})` : ''}` : `Queue${q && q.entries.length ? ` (${q.entries.length})` : ''}`;
+    const e = board.enemy;
+    tabs[1].textContent = e && e.counts ? `Enemy (${e.counts.okay} okay)` : 'Enemy';
+    const oc = board.ours && board.ours.members ? countsOf(board.ours.members) : null;
+    tabs[2].textContent = oc ? `Faction (${oc.online} online)` : 'Faction';
+    const tShown = finder.results.filter(r => !(tStatus[r.id] && AWAY.has(tStatus[r.id].state))).length;
+    tabs[3].textContent = finder.results.length ? `FFScouter (${tShown})` : 'FFScouter';
+    panel.querySelector('.title').textContent = own ? `War board · ${own.name}` : 'War board';
+    const c = q && q.chain;
+    const est = chainInfo();
+    if (q && q.noFaction) $('chain').innerHTML = '<span class="muted">The server\'s key can\'t see a faction chain.</span>';
+    else if (est && est.running) $('chain').innerHTML = `<span class="big ${toneFor(est.left)}" data-chain>${mmss(est.left)}</span><span class="count">Chain ${num(c.current)}${c.max ? ` / ${num(c.max)}` : ''}</span>`;
+    else if (c && c.cooldownUntil > Date.now()) $('chain').innerHTML = `<span class="muted">Chain cooldown</span> <span data-until="${c.cooldownUntil}"></span>`;
+    else $('chain').innerHTML = `<span class="muted">${c ? 'No chain running' : 'Reading the chain…'}</span>`;
+    if (netError) $('chain').insertAdjacentHTML('beforeend', `<span class="err">${esc(netError)}</span>`);
+    const r = board.war && board.war.ranked;
+    if (r && r.factions && r.factions.length === 2) {
+      const us = r.factions.find(f => own && f.id === own.id) || r.factions[0];
+      const them = r.factions.find(f => f !== us);
+      if (r.start > Date.now()) $('warline').innerHTML = `Ranked war vs ${esc(them.name)} starts in <span data-until="${r.start}"></span>`;
+      else if (!r.end || r.end > Date.now()) {
+        // The score, large, at the right end of the chain line (the user's request, 2026-11-22).
+        const lead = us.score - them.score;
+        const tip = `${us.name} ${num(us.score)} – ${num(them.score)} ${them.name}`;
+        $('chain').insertAdjacentHTML('beforeend', `<span class="score" title="${esc(tip)}">${num(us.score)} – ${num(them.score)}<span class="lead ${lead >= 0 ? 'ok' : 'bad'}">${lead >= 0 ? '+' : '−'}${num(Math.abs(lead))}</span></span>`);
+        $('warline').innerHTML = `${esc(us.name)} vs ${esc(them.name)}${r.target ? ` · target ${num(r.target)}` : ''}`;
+      }
+    }
+  }
+
+  // Countdowns between redraws.
+  function tickTimes() {
+    if (panel.hidden) return;
+    const now = Date.now();
+    panel.querySelectorAll('[data-until]').forEach(el => { el.textContent = mmss((Number(el.dataset.until) - now) / SEC); });
+    const est = chainInfo();
+    const ch = panel.querySelector('[data-chain]');
+    if (ch && est) { ch.textContent = mmss(est.left); ch.className = `big ${toneFor(est.left)}`; }
+    if (!est || !board) return;
+    const q = board.queue;
+    panel.querySelectorAll('[data-eta]').forEach(el => {
+      const i = Number(el.dataset.eta);
+      const e = q.entries[i];
+      if (!e) return;
+      el.innerHTML = etaHtml(e, i, est, now);
+    });
+    const banner = panel.querySelector('[data-turn]');
+    if (banner) { const t = turnHtml(est, now); banner.className = t.cls; banner.innerHTML = t.html; }
+  }
+
+  function etaHtml(e, i, est, now) {
+    if (!est.running) return `<div class="in">${i === 0 ? 'first' : `+${mmss(est.after[i])}`}</div><div class="at">${i === 0 ? 'starts the timing' : 'after the first hit'}</div>`;
+    const t = est.times[i];
+    if (!drift.has(e.id)) drift.set(e.id, t);
+    const d = Math.round((t - drift.get(e.id)) / SEC);
+    const s = (t - now) / SEC;
+    const inTxt = s <= 1 ? (i === 0 ? 'now' : 'next') : mmss(s);
+    const cls = i === 0 && s <= 1 ? (est.left < 60 ? 'bad' : 'warn') : s < 60 ? 'warn' : '';
+    return `<div class="in ${cls}">${inTxt}</div><div class="at">${tct(t)} TCT</div>${Math.abs(d) >= 5 ? `<div class="drift">${d > 0 ? `${mmss(d)} later` : `${mmss(-d)} sooner`}</div>` : ''}`;
+  }
+
+  // The note at the top of the queue when it's your turn, or nearly.
+  function turnHtml(est, now) {
+    const q = board.queue;
+    const myId = board.me.id;
+    const i = q.entries.findIndex(e => e.by === myId);
+    if (i < 0) return { cls: 'note', html: `${q.entries.length ? `${q.entries.length} in the queue.` : 'Nobody is queued.'} Everyone hits at <b>${mmss(q.hitAt)}</b> left.` };
+    if (!est.running) return { cls: 'note turn', html: i === 0 ? 'You\'re <b>first</b>: your hit starts the timing.' : `You're <b>#${i + 1}</b>: ${mmss(est.after[i])} after the first hit.` };
+    const s = (est.times[i] - now) / SEC;
+    if (i === 0 && s <= 1) {
+      if (cfg.vibrate && !buzzed.has(q.entries[i].id) && navigator.vibrate) { buzzed.add(q.entries[i].id); try { navigator.vibrate([200, 100, 200]); } catch (e) { /* not allowed */ } }
+      return { cls: 'note go', html: `Your turn: <b>hit now</b> (timer ${mmss(est.left)}).` };
+    }
+    return { cls: `note turn`, html: `You're <b>#${i + 1}</b>: hit in <b>${mmss(s)}</b>, at ${tct(est.times[i])} TCT.` };
+  }
+
+  function targetHtml(e, i) {
+    const q = board.queue;
+    const est = chainInfo();
+    const n = est && est.running ? bonusAt(q.chain.current + 1 + i) : 0;
+    const bonus = n ? ` <div class="bwarn">Bonus hit #${num(n)}${e.target && enemyKnown() && !enemyHas(e.target) ? `: this target isn't in ${esc(board.enemy.name)}, pick a war target` : ': hit a war target'}</div>` : '';
+    if (!e.target) return bonus;
+    const t = e.targetInfo;
+    const name = t && t.name ? `${esc(t.name)} [${e.target}]` : `[${e.target}]`;
+    let st = '';
+    if (t && t.missing) st = ' · <span class="bad">no such player</span>';
+    else if (t && t.state) {
+      const left = t.until ? (t.until - Date.now()) / SEC : 0;
+      const tone = t.state === 'Okay' ? 'ok' : t.state === 'Hospital' ? 'bad' : t.state === 'Traveling' || t.state === 'Abroad' ? 'info' : 'warn';
+      st = ` · <span class="${tone}">${esc(t.state === 'Okay' ? 'Okay' : t.description || t.state)}${left > 0 ? ` <span data-until="${t.until}"></span>` : ''}</span>`;
+    }
+    return `<div class="tgt">→ <a href="https://www.torn.com/profiles.php?XID=${e.target}">${name}</a>${st}${ffText(e.target)} · <a href="https://www.torn.com/page.php?sid=attack&user2ID=${e.target}">Attack</a></div>${bonus}`;
+  }
+
+  let editingTarget = 0; // queue entry whose target is being edited
+
+  // The queue as one line for Torn chat (the user's request, 2026-11-22): order, names, targets
+  // and the estimated TCT time of each hit (or "+3:00" after the first hit when no chain runs).
+  // Format from the user: "Current Queue: Name : Target > Name : Target > Name : Target >".
+  function queueLine() {
+    const parts = board.queue.entries.map(e => {
+      const t = !e.target ? 'no target' : e.targetInfo && e.targetInfo.name ? e.targetInfo.name : String(e.target);
+      return `${e.name} : ${t} >`;
+    });
+    return `Current Queue: ${parts.join(' ')}`;
+  }
+  async function copyText(text) {
+    try { if (typeof GM_setClipboard === 'function') { GM_setClipboard(text, 'text'); return true; } } catch (e) { /* next way */ }
+    try { if (GM4 && typeof GM4.setClipboard === 'function') { await GM4.setClipboard(text, 'text/plain'); return true; } } catch (e) { /* next way */ }
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* next way */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) return true;
+    } catch (e) { /* show it instead */ }
+    return false;
+  }
+  // When copying isn't allowed (some phone browsers), show the line selected to copy by hand.
+  function showCopyBox(text) {
+    const old = root.querySelector('.copybox');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.className = 'copybox';
+    box.setAttribute('role', 'dialog');
+    box.innerHTML = '<b>Copy this into chat</b><textarea readonly></textarea><div class="join"><button class="btn primary">Done</button></div>';
+    box.querySelector('textarea').value = text;
+    box.querySelector('button').addEventListener('click', () => box.remove());
+    root.appendChild(box);
+    const ta = box.querySelector('textarea');
+    ta.focus();
+    ta.select();
+  }
+
+  // Chain leads can put faction members in the queue (the user's request, 2026-11-22).
+  function addMemberHtml() {
+    if (!board.me.lead) return '';
+    const roster = (board.roster || []).filter(m => m.id !== board.me.id);
+    if (!roster.length) return '<p class="small" style="margin-top:8px">Chain leads can add members here once the server has read the faction\'s member list (a minute or two).</p>';
+    const dot = m => (m.last === 'Online' ? '● ' : m.last === 'Idle' ? '◐ ' : '');
+    return `<h3>Add a member (chain leads)</h3>
+      <div class="join"><select id="addwho" aria-label="Faction member"><option value="">Pick a member…</option>${roster.map(m => `<option value="${m.id}">${dot(m)}${esc(m.name)}${m.state && m.state !== 'Okay' ? ` (${esc(m.state)})` : ''}</option>`).join('')}</select></div>
+      <div class="join"><input id="addtgt" inputmode="numeric" autocomplete="off" placeholder="Their target ID or profile link (optional)" aria-label="Their target (optional)"><button class="btn primary" data-act="addmember">Add to the queue</button></div>`;
+  }
+
+  // Queue or Hit at will (the user's request, 2026-11-26): chain subleads and up switch it.
+  const willMode = () => !!(board && board.queue && board.queue.mode === 'will');
+  function modeHtml() {
+    const q = board.queue;
+    const by = q.modeBy ? ` <span class="small">(set by ${esc(q.modeBy)})</span>` : '';
+    if (!board.me.lead) return `<div class="sortrow"><span>Mode:</span> <b>${willMode() ? 'Hit at will' : 'Queue'}</b>${by}</div>`;
+    return `<div class="filters" role="group" aria-label="Mode"><span class="small" style="align-self:center">Mode:</span>
+      <button data-act="mode" data-mode="queue" aria-pressed="${!willMode()}">Queue</button><button data-act="mode" data-mode="will" aria-pressed="${willMode()}">Hit at will</button>${by}</div>`;
+  }
+  // Hit at will: the queue page shows who has dibs on whom.
+  function dibsHtml() {
+    const q = board.queue;
+    const now = Date.now();
+    const myId = board.me.id;
+    const claims = (board.claims && board.claims.claims) || {};
+    const members = new Map(((board.enemy && board.enemy.members) || []).map(m => [m.id, m]));
+    const rows = Object.entries(claims).map(([id, list]) => ({ id: Number(id), list, first: Math.min(...list.map(c => c.at)) }))
+      .sort((a, b) => a.first - b.first)
+      .map(({ id, list }) => {
+        const m = members.get(id);
+        const mine = list.some(c => c.by === myId);
+        const st = m ? statusOf(m, now) : null;
+        return `<li class="claimed"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${id}">${m ? esc(m.name) : `[${id}]`}</a>${m ? ` <span class="small">Lv ${m.level}</span>` : ''}${ffText(id)}</div>
+          ${st ? `<div class="st"><span class="${st.tone}">${st.html}</span></div>` : ''}
+          <div class="dibs">Dibs: ${list.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}</div></div>
+          <div class="side">${mine ? `<button class="btn on" data-act="dibs" data-target="${id}" data-on="0" aria-pressed="true">Dibs ✓</button>` : `<button class="btn" data-act="dibs" data-target="${id}" data-on="1">Dibs</button>`}
+            <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div></li>`;
+      }).join('');
+    return `${modeHtml()}
+      <p class="small" style="margin:0 0 8px">Hit at will: no queue, hit when you're ready. Dib a target on the Enemy tab so others know who you're going for.</p>
+      ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody has dibs right now.</p>'}
+      ${q.paused ? `<p class="small">${q.paused} queue ${q.paused === 1 ? 'entry is' : 'entries are'} kept for when the queue is switched back on.</p>` : ''}`;
+  }
+
+  function queueHtml() {
+    if (willMode()) return dibsHtml();
+    const q = board.queue;
+    const est = chainInfo();
+    const now = Date.now();
+    const myId = board.me.id;
+    const options = [];
+    for (let s = 30; s <= 270; s += 15) options.push(`<option value="${s}" ${s === q.hitAt ? 'selected' : ''}>${mmss(s)}</option>`);
+    const rows = q.entries.map((e, i) => {
+      const mine = e.by === myId;
+      const acts = [];
+      if (mine || board.me.lead) acts.push(`<button class="btn" data-act="tgtedit" data-entry="${e.id}">${e.target ? 'Change target' : 'Add target'}</button>`);
+      if (mine) {
+        acts.push(`<button class="btn" data-act="done" data-entry="${e.id}">I hit</button>`);
+        if (i < q.entries.length - 1) acts.push(`<button class="btn" data-act="later" data-entry="${e.id}">Let next go first</button>`);
+        acts.push(`<button class="btn danger" data-act="leave" data-entry="${e.id}">Leave</button>`);
+      } else {
+        if (i === 0 && est.running && est.left <= q.hitAt - 30) acts.push(`<button class="btn danger" data-act="skip" data-entry="${e.id}">Skip ${esc(e.name)}</button>`);
+        if (board.me.lead) acts.push(`<button class="btn danger" data-act="remove" data-entry="${e.id}" data-name="${esc(e.name)}">Remove</button>`);
+      }
+      return `<li class="${mine ? 'mine' : ''}"><div class="pos">${i + 1}</div>
+        <div class="who"><b>${esc(e.name)}</b>${mine ? ' <span class="small">(you)</span>' : ''}${e.note ? ` <span class="small">${esc(e.note)}</span>` : ''}${e.addedBy ? ` <span class="small">· added by ${esc(e.addedBy)}</span>` : ''}${e.bumped ? `<div class="small warn">Moved back: in hospital until ${tct(e.bumped.out).slice(0, 5)} TCT (out <span data-until="${e.bumped.out}"></span>)</div>` : ''}${targetHtml(e, i)}</div>
+        <div class="eta" data-eta="${i}"></div>
+        ${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}
+        ${editingTarget === e.id ? `<div class="acts tgtform"><input id="tgtin" inputmode="numeric" autocomplete="off" placeholder="Target ID or profile link" aria-label="Target for ${esc(e.name)}" value="${e.target || ''}"><button class="btn primary" data-act="tgtsave" data-entry="${e.id}">Save</button>${e.target ? `<button class="btn" data-act="tgtclear" data-entry="${e.id}">No target</button>` : ''}<button class="btn" data-act="tgtcancel">Cancel</button></div>` : ''}</li>`;
+    }).join('');
+    const recent = (q.recent || []).slice(0, 6).map(h => `<li>${esc(h.name)} · ${esc(h.how)}${h.chain ? ` (#${num(h.chain)})` : ''}${h.timerAt ? ` at ${mmss(h.timerAt)}` : ''} · <span class="muted">${ago(h.at)}</span></li>`).join('');
+    const watching = (q.watching || []).map(w => esc(w.name)).join(', ');
+    return `${modeHtml()}<div class="note" data-turn></div>
+      <div class="pace"><label for="hitat">Hit speed: everyone hits at</label>${board.me.lead ? `<select id="hitat" data-act="hitAt">${options.join('')}</select>` : `<b>${mmss(q.hitAt)}</b>`}<span class="small">left on the timer${board.me.lead ? '' : ' (set by chain leads and subleads)'}</span></div>
+      <div class="small">The timer refills to ${mmss(q.refill)} ${q.refillSeen ? '(seen on this chain)' : '(assumed until a hit is seen)'}, so one hit every ${mmss(est.step)}.${q.pace !== null ? ` Hits have really landed at about <b>${mmss(q.pace)}</b> (last ${q.paceCount}).` : ''}${q.hitAtBy ? ` Set by ${esc(q.hitAtBy)}.` : ''}</div>
+      ${rows ? `<div class="join" style="margin-top:8px"><button class="btn" data-act="copyq" title="Copies the queue, with targets and times, as one line for Torn chat">Copy queue for chat</button></div><ol class="q">${rows}</ol>` : '<p class="muted">The queue is empty.</p>'}
+      <div class="join"><input id="jt" inputmode="numeric" autocomplete="off" placeholder="Target ID or profile link (optional)" aria-label="Target ID or profile link (optional)"><button class="btn primary" data-act="join">Join the queue</button></div>
+      ${addMemberHtml()}
+      <div class="small" style="margin-top:4px">Your hit comes off the queue by itself when the chain report shows it. Times move with the real timer, so a late or early hit shifts everyone after it. Someone in hospital who won't be out by their turn moves back to where they will be (worked out with hits at 1:30 left). A queued target who lands in hospital takes that person off the queue, and they're told.</div>
+      ${recent ? `<h3>Recent hits</h3><ul class="recent">${recent}</ul>` : ''}
+      ${watching ? `<p class="small" style="margin-top:10px">On the board now: ${watching}</p>` : ''}`;
+  }
+
+  // ---- Enemy ----
+  function statusOf(m, now) {
+    const left = m.until ? (m.until - now) / SEC : 0;
+    if (m.state === 'Okay') return { tone: 'ok', html: 'Okay' };
+    if (m.state === 'Hospital') return { tone: 'bad', html: `<span title="${esc(m.description)}">Hospital${left > 0 ? ` <span data-until="${m.until}"></span>` : ''}</span>` };
+    if (m.state === 'Jail') return { tone: 'warn', html: `Jail${left > 0 ? ` <span data-until="${m.until}"></span>` : ''}` };
+    if (m.state === 'Traveling') {
+      const t = m.trip;
+      const land = t && (t.expected || (t.landLo && t.landHi ? (t.landLo + t.landHi) / 2 : 0));
+      return { tone: 'info', html: `${esc(m.description)}${land ? ` · lands ~${tct(land).slice(0, 5)} TCT` : ''}` };
+    }
+    return { tone: 'info', html: esc(m.description || m.state) };
+  }
+  // Filters and sorting as in Mentat's War tab (src/ui/war.js memberRows), plus Dibs.
+  const FILTERS = [['all', 'All'], ['range', 'Around your range'], ['hittable', 'Hittable now'], ['soon', 'Out or landing within 15 min'], ['hospital', 'Hospital'], ['travel', 'Traveling / abroad'], ['online', 'Online / idle'], ['dibs', 'Dibs']];
+  const SORTS = [['status', 'Status (hittable first)'], ['out', 'Out of hospital soonest'], ['level', 'Level'], ['stats', 'Est. stats'], ['active', 'Last active'], ['name', 'Name']];
+  function sortMembers(rows, p = '') {
+    const o = { sort: cfg[`${p}sort`], dir: cfg[`${p}dir`], sort2: cfg[`${p}sort2`], dir2: cfg[`${p}dir2`] };
+    const rank = m => (m.state === 'Okay' ? 0 : m.state === 'Hospital' ? 1 : m.state === 'Jail' ? 2 : m.state === 'Traveling' ? 3 : m.state === 'Abroad' ? 4 : 5);
+    const actRank = m => (m.last === 'Online' ? 0 : m.last === 'Idle' ? 1 : 2);
+    const bs = m => (ffOf(m.id) && ffOf(m.id).bs) || 0;
+    const nextAt = m => (m.state === 'Hospital' || m.state === 'Jail' ? m.until : m.trip ? (m.trip.expected || m.trip.landHi) : 0);
+    const sec = o.sort2 && o.sort2 !== o.sort ? o.sort2 : '';
+    const timed = m => m.state === 'Hospital' || m.state === 'Jail' || m.state === 'Traveling';
+    const sorters = {
+      // Hospital and jail always by earliest release, travellers by earliest landing, even with a
+      // second sort; the second sort orders the rest.
+      status: (a, b) => rank(a) - rank(b) || (timed(a) ? nextAt(a) - nextAt(b) : 0) || (sec ? 0 : nextAt(a) - nextAt(b) || actRank(a) - actRank(b) || b.level - a.level),
+      out: (a, b) => (a.state === 'Hospital' ? a.until : Infinity) - (b.state === 'Hospital' ? b.until : Infinity) || rank(a) - rank(b),
+      level: (a, b) => b.level - a.level,
+      stats: (a, b) => bs(a) - bs(b),
+      active: (a, b) => actRank(a) - actRank(b) || b.lastAt - a.lastAt,
+      name: (a, b) => a.name.localeCompare(b.name),
+    };
+    const byKey = (key, d, a, b) => {
+      if (key === 'stats' && (!bs(a) || !bs(b))) return (!bs(a)) - (!bs(b)); // no estimate: last
+      return d * (sorters[key] || sorters.status)(a, b);
+    };
+    const dir = o.dir === -1 ? -1 : 1;
+    const dir2 = o.dir2 === -1 ? -1 : 1;
+    return rows.sort((a, b) => byKey(o.sort, dir, a, b) || (sec ? byKey(sec, dir2, a, b) : 0) || sorters.status(a, b) || a.name.localeCompare(b.name));
+  }
+  const LIVE = [[0, 'Off'], [3, '3 s'], [5, '5 s'], [10, '10 s']];
+  // Online, Idle and Offline check boxes (the user's request, 2026-11-22): unticking one hides
+  // those people, on top of the chosen filter. Each tab has its own.
+  const activityOk = (m, p) => cfg[`${p}${m.last === 'Online' ? 'online' : m.last === 'Idle' ? 'idle' : 'offline'}`] !== false;
+  const activityHtml = p => `<div class="actrow" role="group" aria-label="Show by activity"><span class="small">Show:</span>
+      <label><input type="checkbox" data-activity="${p}online" ${cfg[`${p}online`] !== false ? 'checked' : ''}><span class="dot Online"></span>Online</label>
+      <label><input type="checkbox" data-activity="${p}idle" ${cfg[`${p}idle`] !== false ? 'checked' : ''}><span class="dot Idle"></span>Idle</label>
+      <label><input type="checkbox" data-activity="${p}offline" ${cfg[`${p}offline`] !== false ? 'checked' : ''}><span class="dot Offline"></span>Offline</label></div>`;
+  function liveNote() {
+    const calls = cfg.live ? Math.round(60 / cfg.live) : 0;
+    if (!cfg.live) return cfg.tab === 'faction' ? 'Off: the list refreshes every couple of minutes from the server. Live refreshes it every 3, 5 or 10 s with your own API key while this tab is open.' : 'Off: the enemy refreshes every minute from the server. Live refreshes it every 3, 5 or 10 s with your own API key while this tab is open.';
+    if (!liveKey) return `<span class="warn">Live uses your own API key</span> (Public is enough): about ${calls} calls a minute while this tab is open. It's kept in this script's storage on this device and only sent to api.torn.com.
+      <span class="join"><input id="livekey" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Your API key" aria-label="Your API key for Live"><button class="btn primary" data-act="livekey">Use for Live</button></span>`;
+    const e = cfg.tab === 'faction' ? board.ours : board.enemy;
+    const err = liveError ? ` <span class="err">${esc(liveError)}</span>` : '';
+    if (e && e.live) return `<span class="ok">Live with your key: every ${cfg.live} s</span> (about ${calls} calls a minute of your 100).${err}`;
+    return `Live with your key is starting…${err}`;
+  }
+  function rangeNote() {
+    if (!ffs.on) return `<span class="warn">Around your range needs FFScouter: turn it on in ${FFS_WHERE}.</span>`;
+    const mine = myTotal();
+    if (!mine) return 'Waiting for your own stats (from FFScouter)…';
+    return `FF 3.00 or more and estimated stats up to 1.75× yours (${compact(mine.total)}, ${mine.from}): up to ${compact(mine.total * RANGE_MAX)}.`;
+  }
+  // ---- Targets (FFScouter target search) ----
+  function readTargetForm() {
+    const v = id => panel.querySelector(`#${id}`);
+    const p = cfg.tf;
+    if (v('tfpreset')) p.preset = v('tfpreset').value;
+    if (v('tfminl')) p.minl = v('tfminl').value;
+    if (v('tfmaxl')) p.maxl = v('tfmaxl').value;
+    if (v('tfminff')) p.minff = v('tfminff').value;
+    if (v('tfmaxff')) p.maxff = v('tfmaxff').value;
+    if (v('tfinactive')) p.inactive = v('tfinactive').checked;
+    if (v('tffless')) p.fless = v('tffless').checked;
+    saveCfg();
+  }
+  function targetsHtml() {
+    if (!ffs.on) {
+      return `<p class="muted">Search FFScouter's target lists by level, fair fight and activity, then queue or attack from here. It needs your FFScouter key: turn FFScouter on in ${FFS_WHERE}.</p>
+        <p class="small">${EMBED ? `<button class="btn" data-act="appffs">Open Mentat's Settings</button>` : `<a href="${SERVER}/pda/war.html#ffscouter">How to add your FFScouter key</a>`}</p>`;
+    }
+    const p = cfg.tf;
+    const custom = !p.preset;
+    const myId = board.me.id;
+    const queued = new Set(board.queue.entries.filter(x => x.by === myId).map(x => x.target));
+    const enemyIds = new Set(((board.enemy && board.enemy.members) || []).map(m => m.id));
+    const now = Date.now();
+    const shown = finder.results.filter(r => !(tStatus[r.id] && AWAY.has(tStatus[r.id].state)));
+    const hidden = finder.results.length - shown.length;
+    const checked = finder.results.filter(r => tStatus[r.id]).length;
+    // Out now first, then hospital / jail by who's out soonest, then not checked yet, then the rest.
+    const rankOf = r => { const x = tStatus[r.id]; if (!x) return 2; if (x.state === 'Okay') return 0; if ((x.state === 'Hospital' || x.state === 'Jail') && x.until) return 1; return 3; };
+    const order = shown.map((r, i) => ({ r, i })).sort((a, b) => rankOf(a.r) - rankOf(b.r) || (rankOf(a.r) === 1 ? tStatus[a.r.id].until - tStatus[b.r.id].until : 0) || a.i - b.i).map(x => x.r);
+    const statusHtml = r => {
+      const x = tStatus[r.id];
+      if (!x) return liveKey ? '<span class="muted">Checking status…</span>' : '<span class="muted">Status unknown</span>';
+      const left = x.until ? x.until * 1000 - now : 0;
+      if (x.state === 'Okay') return '<span class="ok">Okay</span>';
+      if (x.state === 'Hospital') return left > 0 ? `<span class="bad" title="${esc(x.desc)}">Hospital · out in <span data-until="${x.until * 1000}"></span></span>` : '<span class="warn">Leaving hospital (checking…)</span>';
+      if (x.state === 'Jail' || x.state === 'Federal') return `<span class="warn" title="${esc(x.desc)}">${x.state === 'Federal' ? 'Federal jail' : 'Jail'}${left > 0 ? ` · out in <span data-until="${x.until * 1000}"></span>` : ''}</span>`;
+      return `<span class="info">${esc(x.desc || x.state)}</span>`;
+    };
+    const statusNote = !finder.results.length ? '' : !liveKey
+      ? '<p class="small warn" style="margin:8px 0 0">Add your API key in Settings (⚙) to check who is abroad or in hospital. Until then everyone is listed.</p>'
+      : `<p class="small" style="margin:8px 0 0">${checked < finder.results.length ? `Checking where they are with your key: ${checked} of ${finder.results.length}. ` : ''}${hidden ? `${hidden} abroad or flying, not shown. ` : ''}${tError ? `<span class="err">${esc(tError)}</span>` : ''}</p>`;
+    const rows = order.map(r => `<li><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${r.id}">${esc(r.name || `#${r.id}`)}</a> <span class="small">Lv ${r.level || '?'}</span>${ffHtml(r)}</div>
+        <div class="st">${statusHtml(r)} · <span class="small">${r.lastAction ? `Last action ${ago(r.lastAction)}` : 'Last action unknown'}</span>${enemyIds.has(r.id) ? ' · <span class="warn">in the enemy faction</span>' : ''}</div></div>
+        <div class="side">${willMode() ? '' : `<button class="btn" data-act="queueT" data-target="${r.id}" ${queued.has(r.id) ? 'disabled' : ''} title="Join the hit queue with this target">+ Queue</button>`}
+          <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${r.id}">Attack</a></div></li>`).join('');
+    return `<div class="tf">
+        <div class="sortrow"><label>List <select id="tfpreset"><option value="">Custom filters</option><option value="respect" ${p.preset === 'respect' ? 'selected' : ''}>Best respect</option><option value="level" ${p.preset === 'level' ? 'selected' : ''}>Level hunting</option></select></label></div>
+        ${custom ? `<div class="sortrow"><label>Level <input id="tfminl" type="number" inputmode="numeric" min="1" max="100" placeholder="1" value="${esc(p.minl)}">–<input id="tfmaxl" type="number" inputmode="numeric" min="1" max="100" placeholder="100" value="${esc(p.maxl)}"></label>
+          <label>Fair fight <input id="tfminff" type="number" inputmode="decimal" min="1" max="3" step="0.05" value="${esc(p.minff)}">–<input id="tfmaxff" type="number" inputmode="decimal" min="1" max="3" step="0.05" value="${esc(p.maxff)}"></label></div>
+        <div class="sortrow"><label><input type="checkbox" id="tfinactive" ${p.inactive ? 'checked' : ''}> Inactive only</label><label><input type="checkbox" id="tffless" ${p.fless ? 'checked' : ''}> No faction</label></div>` : ''}
+        <div class="join"><button class="btn primary" data-act="tfsearch" ${finderBusy ? 'disabled' : ''}>${finderBusy ? 'Searching…' : 'Search'}</button></div>
+      </div>
+      ${finder.error ? `<p class="err">${esc(finder.error)}</p>` : ''}
+      ${finder.results.length ? `<p class="small" style="margin:8px 0 0">${finder.results.length} found ${ago(finder.at)}.</p>${statusNote}${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Everyone found is abroad or flying. Try another search.</p>'}` : ''}
+      <p class="small">Target lists from <a href="https://ffscouter.com">FFScouter</a> (${ffs.premium ? 'premium' : 'free'} account), with your FFScouter key. Searching doesn't use your Torn API limit; checking where each player is does (one request per player, only while this tab is open). Fair fight: higher = tougher fight, more respect.</p>`;
+  }
+
+  function enemyHtml() {
+    const e = board.enemy;
+    if (!e) {
+      const r = board.war && board.war.ranked;
+      const own = board.own;
+      const them = r && r.factions && r.factions.find(f => !own || f.id !== own.id);
+      const ended = r && r.end && r.end <= Date.now() && them ? `The war with ${esc(them.name)} has ended. ` : '';
+      return `<p class="muted">${ended}No enemy right now: the board shows your faction's ranked war, raid or territory war opponent while the war is on (or a faction set to watch in Mentat's War tab).</p>`;
+    }
+    if (!e.members) return '<p class="muted">Loading members…</p>';
+    const now = Date.now();
+    const claims = (board.claims && board.claims.claims) || {};
+    const myId = board.me.id;
+    const pick = m => {
+      const f = cfg.filter;
+      if (f === 'hittable') return m.state === 'Okay';
+      // Everyone available within 15 min (the user's correction, 2026-11-22): hittable now, out of
+      // hospital or jail within 15 min, or landing within 15 min (likeliest landing when we saw
+      // them leave, else the latest it could be).
+      if (f === 'soon') {
+        const soon = 15 * 60 * SEC;
+        if (m.state === 'Okay') return true;
+        if ((m.state === 'Hospital' || m.state === 'Jail') && m.until - now <= soon) return true;
+        if (m.state === 'Traveling' && m.trip) return (m.trip.expected || m.trip.landHi) - now <= soon;
+        return false;
+      }
+      if (f === 'hospital') return m.state === 'Hospital';
+      if (f === 'travel') return m.state === 'Traveling' || m.state === 'Abroad';
+      if (f === 'online') return m.last === 'Online' || m.last === 'Idle';
+      if (f === 'dibs') return !!claims[m.id];
+      if (f === 'range') return inRange(m.id);
+      return true;
+    };
+    const list = sortMembers(e.members.filter(m => pick(m) && activityOk(m, '')));
+    const filters = `<select id="efilter" aria-label="Show">${FILTERS.map(([id, label]) => `<option value="${id}" ${cfg.filter === id ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
+    const sorts = `<label>Sort <select id="esort">${SORTS.map(([k, l]) => `<option value="${k}" ${cfg.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <button class="btn" data-act="sortdir" title="Reverse" aria-label="Reverse the order">${cfg.dir === -1 ? '↑' : '↓'}</button>
+      <label>then <select id="esort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.sort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>`;
+    const queued = new Set(board.queue.entries.filter(x => x.by === myId).map(x => x.target));
+    const rows = list.map(m => {
+      const cl = claims[m.id] || [];
+      const mine = cl.some(c => c.by === myId);
+      const st = statusOf(m, now);
+      const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}</div>` : '';
+      return `<li class="${cl.length ? 'claimed' : ''}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}</div>
+        <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span></div></div>
+        <div class="side"><button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
+          ${willMode() ? '' : `<button class="btn" data-act="queueT" data-target="${m.id}" ${queued.has(m.id) ? 'disabled' : ''} title="Join the hit queue with this target">+ Queue</button>`}
+          <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${m.id}">Attack</a></div>${dibs}</li>`;
+    }).join('');
+    const age = e.fetchedAt ? Math.round((now - e.fetchedAt) / SEC) : null;
+    return `<div class="small" style="margin-bottom:6px">${esc(e.name)} · ${e.counts ? `${e.counts.okay} okay, ${e.counts.hospital} in hospital, ${e.counts.travel + e.counts.abroad} away` : ''}${age !== null && age > 20 ? ` · updated ${ago(e.fetchedAt)}` : ''}</div>
+      <div class="filters" role="group" aria-label="Live refresh"><span class="small" style="align-self:center">Live:</span>${LIVE.map(([v, l]) => `<button data-live="${v}" aria-pressed="${cfg.live === v}">${l}</button>`).join('')}</div>
+      <div class="small" style="margin:-2px 0 8px">${liveNote()}</div>
+      <div class="sortrow">${filters}${sorts}</div>
+      ${activityHtml('')}
+      ${cfg.filter === 'range' ? `<p class="small" style="margin:-2px 0 8px">${rangeNote()}</p>` : ''}
+      ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
+      ${ffs.on ? `<p class="small">Fair fight and estimated stats from <a href="https://ffscouter.com">FFScouter</a>${ffs.error ? ` · <span class="err">${esc(ffs.error)}</span>` : ''}.</p>` : `<p class="small">Add FFScouter in ${FFS_WHERE} for fair fight scores and estimated stats.</p>`}
+      <p class="small">One dib at a time: dibbing someone else moves yours. Queuing with a target here dibs them for you, for as long as you wait in the queue. ${board.claims && board.claims.clearOn === 'hospital' ? "A dib ends when the player lands in hospital (the server's key can't read the faction attack log, so it can't see who hit), when you drop it, or after 15 minutes." : 'A dib ends when you hit that player, when they land in hospital, when you drop it, or after 15 minutes.'} Dibs are shared with Mentat's War tab claims.</p>`;
+  }
+
+  // ---- Our faction (the user's request, 2026-11-22) ----
+  // Members with status, online status, a Revivable tag (Torn's is_revivable), estimated stats
+  // (FFScouter, no fair fight) and a bounty button. Sorting and filters like the Enemy tab.
+  const OFILTERS = [['all', 'All'], ['online', 'Online / idle'], ['okay', 'Okay'], ['hospital', 'Hospital'], ['revivable', 'Revivable'], ['travel', 'Traveling / abroad']];
+  // Torn's own add-bounty form for a player (address from the user, 2026-11-22).
+  const bountyUrl = id => `https://www.torn.com/bounties.php?p=add&XID=${id}`;
+  const statPill = id => {
+    const x = ffOf(id);
+    return x && x.bsHuman ? ` <span class="bs" title="Estimated battle stats (FFScouter)">${esc(x.bsHuman)}</span>` : '';
+  };
+  function factionHtml() {
+    const o = board.ours;
+    if (!o) return '<p class="muted">Loading your faction…</p>';
+    if (o.denied && !o.members) return "<p class=\"muted\">The server's key can't read your faction's members.</p>";
+    if (!o.members) return '<p class="muted">Loading members…</p>';
+    const now = Date.now();
+    const f = cfg.ofilter;
+    const pick = m => {
+      if (f === 'online') return m.last === 'Online' || m.last === 'Idle';
+      if (f === 'okay') return m.state === 'Okay';
+      if (f === 'hospital') return m.state === 'Hospital';
+      if (f === 'revivable') return m.revivable;
+      if (f === 'travel') return m.state === 'Traveling' || m.state === 'Abroad';
+      return true;
+    };
+    const list = sortMembers(o.members.filter(m => pick(m) && activityOk(m, 'o')), 'o');
+    const c = countsOf(o.members);
+    const revivable = o.members.filter(m => m.revivable).length;
+    const filters = `<select id="ofilter" aria-label="Show">${OFILTERS.map(([id, label]) => `<option value="${id}" ${f === id ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
+    const sorts = `<label>Sort <select id="osort">${SORTS.map(([k, l]) => `<option value="${k}" ${cfg.osort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <button class="btn" data-act="osortdir" title="Reverse" aria-label="Reverse the order">${cfg.odir === -1 ? '↑' : '↓'}</button>
+      <label>then <select id="osort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.osort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>`;
+    const shared = (board.energy && board.energy.members) || {};
+    const eChip = m => {
+      const r = shared[m.id];
+      if (!r) return '';
+      const e = energyNow(r, now);
+      const old = now - r.at > E_FRESH;
+      const drugUntil = r.drug ? r.at + r.drug * SEC : 0;
+      return `<div class="st"><span class="eng${old ? ' old' : ''}" title="Energy shared ${ago(r.at)}${old ? ' (too old to count in the total)' : ''}">E ${e}/${r.energy.maximum} · ${Math.floor(e / HIT_E)} hits</span> <span class="small">${drugUntil > now ? `Drug <span data-until="${drugUntil}"></span>` : 'No drug cooldown'} · ${ago(r.at)}</span></div>`;
+    };
+    // The total: members sharing, online or idle now, with a reading from the last 15 minutes.
+    let eTotal = 0;
+    let hTotal = 0;
+    let eCount = 0;
+    for (const m of o.members) {
+      const r = shared[m.id];
+      if (!r || now - r.at > E_FRESH || (m.last !== 'Online' && m.last !== 'Idle')) continue;
+      const e = energyNow(r, now);
+      eTotal += e;
+      hTotal += Math.floor(e / HIT_E);
+      eCount++;
+    }
+    const sharing = o.members.filter(m => shared[m.id]).length;
+    const totalHtml = `<div class="etotal" title="Members who share their energy, online or idle now, with a reading from the last 15 minutes. One attack costs ${HIT_E} energy."><span>~Online E available</span> <b>${num(eTotal)}</b> <span>~${num(hTotal)} hits</span> <span class="small">${eCount} of ${sharing} sharing members${cfg.shareE ? '' : ' · <a href="#" data-act="settings">share yours</a>'}</span></div>`;
+    const rows = list.map(m => {
+      const st = statusOf(m, now);
+      const rev = m.revivable ? ` <span class="tag rev" title="${esc(m.reviveSetting ? `Revivable (revive setting: ${m.reviveSetting})` : 'Revivable')}">Revivable</span>` : '';
+      const ed = m.earlyDischarge ? ' <span class="tag pos" title="Can take an early discharge from hospital">Early discharge</span>' : '';
+      return `<li><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}${m.position ? ` · ${esc(m.position)}` : ''}</span>${statPill(m.id)}${rev}${ed}</div>
+        <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span></div>${eChip(m)}</div>
+        <div class="side"><a class="btn" href="${bountyUrl(m.id)}" title="Place a bounty on ${esc(m.name)}">Add bounty</a></div></li>`;
+    }).join('');
+    const age = o.fetchedAt ? Math.round((now - o.fetchedAt) / SEC) : null;
+    return `${totalHtml}<div class="small" style="margin-bottom:6px">${esc((board.own && board.own.name) || 'Your faction')} · ${o.members.length} members · ${c.online} online, ${c.idle} idle · ${c.okay} okay, ${c.hospital} in hospital${revivable ? ` (${revivable} revivable)` : ''}, ${c.travel + c.abroad} away${age !== null && age > 20 ? ` · updated ${ago(o.fetchedAt)}` : ''}</div>
+      <div class="filters" role="group" aria-label="Live refresh"><span class="small" style="align-self:center">Live:</span>${LIVE.map(([v, l]) => `<button data-live="${v}" aria-pressed="${cfg.live === v}">${l}</button>`).join('')}</div>
+      <div class="small" style="margin:-2px 0 8px">${liveNote()}</div>
+      <div class="sortrow">${filters}${sorts}</div>
+      ${activityHtml('o')}
+      ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
+      ${ffs.on ? '<p class="small">Estimated stats from <a href="https://ffscouter.com">FFScouter</a>.</p>' : `<p class="small">Add FFScouter in ${FFS_WHERE} for estimated stats.</p>`}`;
+  }
+
+  function signInHtml() {
+    const refused = signError && /members of/i.test(signError);
+    return `<div class="sign">
+      <p><b>Sign in to your faction's Mentat server.</b></p>
+      ${pdaKey ? '<p class="muted">Using the API key you gave Torn PDA.</p><div class="join"><button class="btn primary" data-act="signin">Sign in</button></div>'
+        : `<p class="muted">Enter your Torn API key (Limited recommended; energy sharing needs at least Minimal). The Mentat server checks it once with Torn to see you're in the faction, then forgets it. This script keeps it on this device only, to read your own data from Torn (Live, energy sharing, your stats); it's never sent anywhere else. Signing out removes it.</p>
+           <div class="join"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="API key" aria-label="Torn API key"><button class="btn primary" data-act="signin">Sign in</button></div>`}
+      ${signError ? `<p class="err">${esc(signError)}</p>` : ''}
+      ${refused ? '' : ''}<p class="small"><a href="${GUIDE}">How this works</a></p></div>`;
+  }
+
+  // Admin > Chain Lead > Chain Sublead. Admins tick the chain lead positions (Torn's API doesn't
+  // give the order of positions); chain leads and admins add or remove chain subleads by name.
+  function leadsHtml() {
+    if (!board || !board.me) return '';
+    const q = board.queue;
+    const role = board.me.role || (board.me.lead ? 'lead' : '');
+    const roleText = { admin: "You're an admin: you choose the chain lead positions and can do everything below.", lead: "You're a chain lead: you can set the hit speed, manage the queue, and add or remove chain subleads.", sublead: "You're a chain sublead: you can set the hit speed and manage the queue." }[role] || 'Chain leads and subleads set the hit speed and manage the queue.';
+    let html = `<h3>Chain leads</h3><p class="small" style="margin:0 0 6px">${roleText}</p>`;
+    if (board.me.admin) {
+      const seen = [...new Set([...(board.positions || []), ...q.leadPositions])].sort((a, b) => a.localeCompare(b));
+      html += seen.length
+        ? `<p class="small" style="margin:0 0 4px"><b>Chain lead positions</b> (admins choose):</p>${seen.map(p => `<label><input type="checkbox" data-lead="${esc(p)}" ${q.leadPositions.some(x => x.toLowerCase() === p.toLowerCase()) ? 'checked' : ''}> ${esc(p)}</label>`).join('')}`
+        : "<p class='small'>The faction's positions show here once the server has read your members (a minute or two).</p>";
+    } else if (q.leadPositions.length) html += `<p class="small" style="margin:0 0 4px">Chain lead positions: ${q.leadPositions.map(esc).join(', ')}.</p>`;
+    const manage = role === 'admin' || role === 'lead';
+    const subs = q.subleads || [];
+    html += `<p class="small" style="margin:10px 0 4px"><b>Chain subleads</b>${manage ? ' (added by chain leads):' : ':'}</p>`;
+    html += subs.length
+      ? `<ul class="recent">${subs.map(x => `<li>${esc(x.name)} <span class="muted">· added by ${esc(x.addedBy || '?')}</span>${manage ? ` <button class="btn danger" data-act="rmsub" data-player="${x.id}" data-name="${esc(x.name)}">Remove</button>` : ''}</li>`).join('')}</ul>`
+      : '<p class="small" style="margin:0">None yet.</p>';
+    if (manage) {
+      const taken = new Set(subs.map(x => x.id));
+      const roster = (board.roster || []).filter(m => !taken.has(m.id) && m.id !== board.me.id);
+      html += roster.length
+        ? `<div class="join"><select id="subwho" aria-label="Faction member to make a chain sublead"><option value="">Pick a member…</option>${roster.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn primary" data-act="addsub">Make chain sublead</button></div>`
+        : "<p class='small'>The faction's members show here once the server has read them (a minute or two).</p>";
+    }
+    return html;
+  }
+
+  function ffsHtml() {
+    const intro = `<h3>FFScouter</h3><p class="small" style="margin:0 0 6px">Fair fight scores and estimated battle stats on the enemy list and queued targets, from <a href="https://ffscouter.com">FFScouter</a>. Uses your own FFScouter key (your Torn API key after signing up at ffscouter.com), since fair fight is worked out against your stats. Requests go only to ffscouter.com and don't use your Torn API limit.</p>`;
+    if (EMBED) return `${intro}<p>${ffs.on ? `On (${ffs.premium ? 'premium' : 'free'} account), with the FFScouter key saved in Mentat.` : `Off: add your FFScouter key in ${FFS_WHERE}.`} <button class="btn" data-act="appffs">Open Mentat's Settings</button></p>${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
+    if (ffs.on) return `${intro}<p>On (${ffs.premium ? 'premium' : 'free'} account${ffs.pda ? ", Torn PDA's key" : ''}). <button class="btn" data-act="ffsoff">Turn off</button></p>${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
+    return `${intro}
+      <div class="join"><input id="ffskey" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="${pdaKey ? "Leave empty to use Torn PDA's key" : 'FFScouter key'}" aria-label="FFScouter key"></div>
+      <label><input type="checkbox" id="ffsack"> <span>I have read FFScouter's current <a href="https://ffscouter.com/privacy">data policy</a> and agree to it.</span></label>
+      <div class="join"><button class="btn primary" data-act="ffson">Turn on FFScouter</button></div>
+      <p class="small">${pdaKey ? "Torn PDA's key is used as it is and isn't saved by this script." : "The key is kept in this script's storage in this browser and only sent to ffscouter.com."} FFScouter is free; <a href="https://ffscouter.com/premium">premium</a> gives more accurate estimates.</p>
+      ${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
+  }
+
+  function settingsHtml() {
+    return `<div class="settings">
+      <p class="muted" style="margin-top:0">${me && me.name ? `Signed in as ${esc(me.name)}` : ''}${me && me.faction && me.faction.name ? ` · ${esc(me.faction.name)}` : ''}${EMBED ? `${me && me.name ? ' · ' : ''}Uses Mentat's sign-in to your faction's server and the API key saved in Mentat.` : ''}</p>
+      ${EMBED ? '' : `<label><input type="checkbox" data-set="vibrate" ${cfg.vibrate ? 'checked' : ''}> Vibrate when it's my turn (phones)</label>
+      <label><input type="checkbox" data-set="attackLight" ${cfg.attackLight ? 'checked' : ''}> On attack pages, show a red light when it isn't my turn (green when it is)</label>`}
+      ${energySettingsHtml()}
+      ${!EMBED && !pdaKey && liveKey ? "<p class=\"small\">This device keeps the API key you signed in with, for Live, energy sharing and your stats. It's only sent to api.torn.com. Signing out removes it.</p>" : ''}
+      ${leadsHtml()}
+      ${ffsHtml()}
+      ${EMBED ? '' : `<div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>`}
+      <div class="join"${EMBED ? ' style="margin-top:12px"' : ''}><button class="btn primary" data-act="back">Back to the board</button></div>
+      ${EMBED ? `<p class="small">War board ${VERSION}, built into Mentat (it updates with the app).</p></div>` : `<p class="small">Mentat war board ${VERSION}${latestVersion() ? (updateReady() ? ` · <b>${esc(latestVersion())} is available</b>` : ' · up to date') : ''}. <button class="btn" data-act="checkupdate">Check for updates</button> It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`}`;
+  }
+
+  // The button shows your next hit, else the chain timer.
+  function renderFab() {
+    const t = fab.querySelector('.t');
+    if (!session) { t.textContent = ''; fab.className = 'fab'; fab.title = 'War board: sign in'; return; }
+    const est = chainInfo();
+    if (!board || !est) { t.textContent = ''; fab.className = 'fab'; return; }
+    const q = board.queue;
+    const i = q.entries.findIndex(e => e.by === board.me.id);
+    if (i >= 0 && est.running) {
+      const s = (est.times[i] - Date.now()) / SEC;
+      t.textContent = s <= 1 && i === 0 ? 'HIT' : `#${i + 1} ${mmss(s)}`;
+      fab.className = `fab ${i === 0 && s <= 1 ? 'bad' : s < 60 ? 'warn' : 'ok'}`;
+      fab.title = i === 0 && s <= 1 ? 'Your turn: hit now' : `You're #${i + 1} in the queue, hitting in ${mmss(s)}`;
+    } else if (i >= 0) {
+      t.textContent = `#${i + 1}`;
+      fab.className = 'fab ok';
+      fab.title = `You're #${i + 1} in the hit queue`;
+    } else if (est.running) {
+      t.textContent = mmss(est.left);
+      fab.className = `fab ${est.left < 60 ? 'bad' : est.left < 120 ? 'warn' : ''}`;
+      fab.title = `Chain ${q.chain.current}: ${mmss(est.left)} left`;
+    } else { t.textContent = ''; fab.className = 'fab'; fab.title = 'War board'; }
+    if (updateReady()) { fab.classList.add('upd'); fab.title = `${fab.title || 'War board'} · update ${latestVersion()} available`; }
+    fab.setAttribute('aria-label', fab.title || 'War board');
+  }
+  // In Mentat the button's text goes to the tab's pop-out bubble instead.
+  let lastBadge = '';
+  function embedBadge() {
+    if (!EMBED || !EMBED.badge) return;
+    const text = fab.querySelector('.t').textContent;
+    const tone = (/\b(ok|warn|bad)\b/.exec(fab.className) || [])[1] || '';
+    const b = text ? { text, tone, title: fab.title || 'War board' } : null;
+    const k = JSON.stringify(b);
+    if (k !== lastBadge) { lastBadge = k; EMBED.badge(b); }
+  }
+
+  // ---- Taps ----
+  const parseTarget = v => {
+    const s = String(v || '').trim();
+    if (!s) return 0;
+    const m = /(?:XID=|user2ID=|ID=|\[)(\d+)/i.exec(s) || /^(\d+)$/.exec(s);
+    return m ? Number(m[1]) : -1;
+  };
+  panel.addEventListener('click', async e => {
+    if (e.target.closest('a[href="#"]')) e.preventDefault();
+    // In Mentat: Torn links open in Mentat's Torn browser, others in the web browser.
+    const link = EMBED && e.target.closest('a[href]');
+    if (link && /^https?:/i.test(link.getAttribute('href'))) { e.preventDefault(); EMBED.open(link.href); return; }
+    if (EMBED && e.target.closest('[data-act="appffs"]')) { EMBED.openSettings(); return; }
+    if (e.target.matches && e.target.matches('[data-selectall]')) { e.target.select(); return; }
+    const tab = e.target.closest('[data-tab]');
+    if (tab) { cfg.tab = tab.dataset.tab; view = 'main'; saveCfg(); render(true); if (cfg.tab !== 'queue') load(); if (cfg.tab === 'targets') statusTick(); return; }
+    const lv = e.target.closest('[data-live]');
+    if (lv) { cfg.live = Number(lv.dataset.live); liveLast = 0; saveCfg(); render(true); liveTick(); return; }
+    const a = e.target.closest('[data-act]');
+    if (!a || a.tagName === 'SELECT') return;
+    const what = a.dataset.act;
+    if (what === 'close') return togglePanel(false);
+    if (what === 'settings') { view = view === 'settings' ? 'main' : 'settings'; return render(true); }
+    if (what === 'back') { view = 'main'; return render(true); }
+    if (what === 'update') {
+      a.disabled = false;
+      // A new address each version, so no cached copy of the old script is shown (Userscripts
+      // only offers to install when the address ends in .user.js, so not there).
+      window.open(/userscripts/i.test(handler) ? SCRIPT_URL : `${SCRIPT_URL}?v=${encodeURIComponent(latestVersion())}`, '_blank');
+      updateHelp = true;
+      return render(true);
+    }
+    if (what === 'updatehow') { a.disabled = false; updateHelp = !updateHelp; return render(true); }
+    if (what === 'checkupdate') {
+      await load();
+      toast(updateReady() ? `Update available: ${latestVersion()}.` : `You have the newest version (${VERSION}).`);
+      view = 'main';
+      return render(true);
+    }
+    if (what === 'livekey') {
+      const k = String((panel.querySelector('#livekey') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!/^[A-Za-z0-9]{16}$/.test(k)) { toast('A Torn API key is 16 letters and numbers.'); a.disabled = false; return; }
+      liveKey = k;
+      await store.set('liveKey', k);
+      liveError = '';
+      liveLast = 0;
+      render(true);
+      liveTick();
+      return;
+    }
+    if (what === 'forgetlive') { liveKey = ''; liveData.enemy = liveData.ours = null; await store.set('liveKey', ''); return render(true); }
+    if (what === 'osortdir') { cfg.odir = cfg.odir === -1 ? 1 : -1; saveCfg(); return render(true); }
+    if (what === 'sortdir') { cfg.dir = cfg.dir === -1 ? 1 : -1; saveCfg(); return render(true); }
+    if (what === 'ffsoff') { await ffsOff(); return render(true); }
+    if (what === 'tfsearch') { readTargetForm(); return ffsFind(); }
+    if (what === 'ffson') {
+      const typed = String((panel.querySelector('#ffskey') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!(panel.querySelector('#ffsack') || {}).checked) { ffs.error = "Please confirm you've read FFScouter's data policy."; return render(true); }
+      const key = typed || pdaKey;
+      if (!key) { ffs.error = 'Enter your FFScouter key.'; return render(true); }
+      a.disabled = true;
+      await ffsEnable(key, !typed && !!pdaKey);
+      render(true);
+      ffsTick();
+      return;
+    }
+    if (what === 'resetpos') { cfg.pos = null; cfg.panelPos = null; saveCfg(); placeFab(); placePanel(); return; }
+    if (what === 'signout') { view = 'main'; return signOut(); }
+    if (what === 'signin') {
+      const k = pdaKey || String((panel.querySelector('#key') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!k) { signError = 'Enter your API key.'; return render(true); }
+      a.disabled = true;
+      const ok = await signIn(k);
+      render(true);
+      if (ok) { start(); load(); }
+      return;
+    }
+    a.disabled = true;
+    setTimeout(() => { a.disabled = false; }, 1500);
+    if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
+    if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
+    if (what === 'mode') return act('war/queue', { act: 'mode', mode: a.dataset.mode });
+    if (what === 'join') {
+      const input = panel.querySelector('#jt');
+      const t = parseTarget(input && input.value);
+      if (t < 0) { toast('Use a player ID, or paste their profile link.'); a.disabled = false; return; }
+      if (input) input.value = '';
+      return act('war/queue', { act: 'join', target: t });
+    }
+    if (what === 'addmember') {
+      const sel = panel.querySelector('#addwho');
+      const who = Number(sel && sel.value);
+      if (!who) { toast('Pick a member first.'); a.disabled = false; return; }
+      const input = panel.querySelector('#addtgt');
+      const t = parseTarget(input && input.value);
+      if (t < 0) { toast('Use a player ID, or paste their profile link.'); a.disabled = false; return; }
+      if (input) input.value = '';
+      if (sel) sel.value = '';
+      return act('war/queue', { act: 'join', for: who, target: t });
+    }
+    if (what === 'copyq') {
+      a.disabled = false;
+      const text = queueLine();
+      if (await copyText(text)) toast(`Copied: ${text}`, 6000); else showCopyBox(text);
+      return;
+    }
+    if (what === 'tgtedit') { a.disabled = false; editingTarget = Number(a.dataset.entry); render(true); const i = panel.querySelector('#tgtin'); if (i) { i.focus(); i.select(); } return; }
+    if (what === 'tgtcancel') { a.disabled = false; editingTarget = 0; return render(true); }
+    if (what === 'tgtsave' || what === 'tgtclear') {
+      const t = what === 'tgtclear' ? 0 : parseTarget((panel.querySelector('#tgtin') || {}).value);
+      if (t < 0) { toast('Use a player ID, or paste their profile link.'); a.disabled = false; return; }
+      editingTarget = 0;
+      return act('war/queue', { act: 'target', entry: Number(a.dataset.entry), target: t });
+    }
+    if (what === 'addsub') {
+      const sel = panel.querySelector('#subwho');
+      const who = Number(sel && sel.value);
+      if (!who) { toast('Pick a member first.'); a.disabled = false; return; }
+      return act('war/queue', { act: 'addSublead', player: who });
+    }
+    if (what === 'rmsub') {
+      if (!window.confirm(`Remove ${a.dataset.name || 'them'} as a chain sublead?`)) { a.disabled = false; return; }
+      return act('war/queue', { act: 'removeSublead', player: Number(a.dataset.player) });
+    }
+    if (what === 'remove') {
+      if (!window.confirm(`Take ${a.dataset.name || 'them'} off the queue?`)) { a.disabled = false; return; }
+      return act('war/queue', { act: 'leave', entry: Number(a.dataset.entry) });
+    }
+    if (['done', 'leave', 'skip', 'later'].includes(what)) {
+      if (what === 'skip' && !window.confirm('Take them off the front of the queue so the next person goes?')) { a.disabled = false; return; }
+      return act('war/queue', { act: what, entry: Number(a.dataset.entry) });
+    }
+  });
+  panel.addEventListener('change', e => {
+    if (e.target.id === 'hitat') act('war/queue', { act: 'hitAt', sec: Number(e.target.value) });
+    if (e.target.id === 'efilter') { cfg.filter = e.target.value; saveCfg(); render(true); }
+    if (e.target.closest('.tf')) { readTargetForm(); if (e.target.id === 'tfpreset') render(true); }
+    if (e.target.id === 'ofilter') { cfg.ofilter = e.target.value; saveCfg(); render(true); }
+    if (e.target.closest('[data-share]')) {
+      if (e.target.checked) { e.target.checked = false; cfg.energyAsked = false; energyPopup(); }
+      else setSharing(false);
+    }
+    const act2 = e.target.closest('[data-activity]');
+    if (act2) { cfg[act2.dataset.activity] = act2.checked; saveCfg(); render(true); }
+    if (e.target.id === 'osort') { cfg.osort = e.target.value; cfg.odir = 1; saveCfg(); render(true); }
+    if (e.target.id === 'osort2') { cfg.osort2 = e.target.value; cfg.odir2 = 1; saveCfg(); render(true); }
+    if (e.target.id === 'esort') { cfg.sort = e.target.value; cfg.dir = 1; saveCfg(); render(true); }
+    if (e.target.id === 'esort2') { cfg.sort2 = e.target.value; cfg.dir2 = 1; saveCfg(); render(true); }
+    const s = e.target.closest('[data-set]');
+    if (s) { cfg[s.dataset.set] = s.checked; saveCfg(); renderLight(); }
+    if (e.target.closest('[data-lead]')) {
+      const picked = [...panel.querySelectorAll('[data-lead]')].filter(x => x.checked).map(x => x.dataset.lead);
+      act('war/queue', { act: 'leads', positions: picked });
+    }
+  });
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'jt') panel.querySelector('[data-act="join"]').click();
+    if (e.key === 'Enter' && /^tf/.test(e.target.id || '')) panel.querySelector('[data-act="tfsearch"]').click();
+    if (e.key === 'Enter' && e.target.id === 'addtgt') panel.querySelector('[data-act="addmember"]').click();
+    if (e.key === 'Enter' && e.target.id === 'tgtin') panel.querySelector('[data-act="tgtsave"]').click();
+    if (e.key === 'Enter' && e.target.id === 'livekey') panel.querySelector('[data-act="livekey"]').click();
+    if (e.key === 'Escape' && e.target.id === 'tgtin') { e.stopPropagation(); editingTarget = 0; render(true); return; }
+    if (e.key === 'Enter' && e.target.id === 'key') panel.querySelector('[data-act="signin"]').click();
+    if (e.key === 'Escape' && !EMBED) togglePanel(false);
+  });
+
+  // ---- Start ----
+  let timer = null;
+  let ticker = null;
+  let lastLoad = 0;
+  function start() {
+    if (timer) return;
+    // Every 3 s with the board open, every 15 s closed (for the button), paused in the background.
+    timer = setInterval(() => {
+      if (!session) return;
+      if (away()) { if (EMBED) energyTick(); return; } // in Mentat energy sharing goes on with the tab closed
+      const every = panel.hidden && !(cfg.attackLight && onAttackPage()) ? 15 * SEC : 3 * SEC;
+      if (Date.now() - lastLoad >= every - 200) { lastLoad = Date.now(); load(); }
+      ffsTick();
+      myStatsTick();
+      liveTick();
+      statusTick();
+      energyTick();
+      energyPopup();
+    }, 1000);
+    ticker = setInterval(() => { renderFab(); embedBadge(); renderLight(); tickTimes(); }, 1000);
+    document.addEventListener('visibilitychange', () => { if (!away() && session) { lastLoad = Date.now(); load(); } });
+  }
+
+  // Mentat's tab: shown and hidden by the app (the board is read only while it's on show).
+  if (EMBED) {
+    EMBED.control = {
+      show: () => { me = (EMBED.me && EMBED.me()) || me; ffsFromApp(); togglePanel(true); },
+      hide: () => togglePanel(false),
+      refresh: () => { lastLoad = Date.now(); load(); },
+    };
+    start();
+    if (EMBED.visible()) { togglePanel(true); lastLoad = Date.now(); } else render();
+    return;
+  }
+
+  // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
+  if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
+  if (!session && pdaKey) await signIn(pdaKey);
+  if (session) { start(); lastLoad = Date.now(); load(); }
+  if (cfg.open) togglePanel(true); else render();
+})();
+
+// ======== Mentat Mugger 1.1.0 ========
+// What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
+// players in (or flying to) that country who trade costly abroad items, with their estimated cash on
+// hand, what a mug would take and the fight. It only displays and links: it never reads, changes or
+// clicks anything on Torn's pages.
+// Data:
+// - Who trades: the Mentat server's market database (bazaar listings of abroad items, 90 days).
+// - Where they are, their job, travel and trading stats, your battle stats and merits: Torn's API with
+//   YOUR key (Torn PDA's, or the one you sign in with in a browser, kept only on this device), and only
+//   while you're flying out or abroad (the user's rules, 2026-11-24). Nothing you look up is sent to
+//   the Mentat server.
+// - Bazaar sales near you: Weav3r (weav3r.dev, no key), the items those players sell, every 5 minutes.
+// - Fair fight and estimated stats: FFScouter with your own FFScouter key (optional), once per player
+//   per trip.
+// Mug size (Torn wiki "Mug"): 5% of cash on hand, rolled up to 10% (low values favoured), × (1 +
+// Masterful Looting (5% a level) + Plunder (+20% to 49%)); a 7★ Clothing Store employee loses 75% less;
+// after a mug the rest of their wallet is protected, the protection decaying over 12 hours.
+// Same rules as Mentat's Mugger tab (src/main/features/mugger.js, muggerdb.js).
+
+(async () => {
+  'use strict';
+  if (window.top !== window.self || window.__mentatMugger) return;
+  window.__mentatMugger = true;
+
+  const VERSION = '1.1.0';
+  const SERVER = 'https://mentat.example.com';
+  const GUIDE = `${SERVER}/pda/mugger.html`;
+  // In "Mentat (all tools)" updates come with that script.
+  const SCRIPT_URL = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.url : `${SERVER}/pda/mentat-mugger.user.js`;
+  const SCRIPT_NAME = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.name : 'Mentat Mugger';
+  const PDA_KEY = '###PDA-APIKEY###';
+  const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
+  const SEC = 1000, MIN = 60 * SEC;
+  /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM, GM_info */
+  const GM4 = typeof GM !== 'undefined' && GM ? GM : null;
+  const handler = (typeof GM_info !== 'undefined' && GM_info && GM_info.scriptHandler) || (GM4 && GM4.info && GM4.info.scriptHandler) || '';
+  const isPda = typeof PDA_httpGet === 'function';
+
+  // The Mentat hub (the shared Mentat button): this tool's on/off switch, shared with the other Mentat scripts.
+  const HUB = mentatHub({ id: 'mugger', name: 'Mugger', version: VERSION, guide: GUIDE, panel: true, order: 3 });
+  if (HUB.dup || !HUB.on) return;
+
+  // ---- Storage: Torn PDA's script store, the script manager's, or localStorage ----
+  const store = {
+    async get(k, d) {
+      try {
+        if (typeof PDA_storage !== 'undefined') return (await PDA_storage.get(`mug.${k}`, d)) ?? d;
+        if (typeof GM_getValue === 'function') return GM_getValue(`mug.${k}`, d) ?? d;
+        if (GM4 && typeof GM4.getValue === 'function') return (await GM4.getValue(`mug.${k}`, d)) ?? d;
+        const v = localStorage.getItem(`mentat.mug.${k}`);
+        return v === null ? d : JSON.parse(v);
+      } catch (e) { return d; }
+    },
+    async set(k, v) {
+      try {
+        if (typeof PDA_storage !== 'undefined') await PDA_storage.set(`mug.${k}`, v);
+        else if (typeof GM_setValue === 'function') GM_setValue(`mug.${k}`, v);
+        else if (GM4 && typeof GM4.setValue === 'function') await GM4.setValue(`mug.${k}`, v);
+        else localStorage.setItem(`mentat.mug.${k}`, JSON.stringify(v));
+      } catch (e) { /* keep going in memory */ }
+    },
+  };
+  const COUNTRIES = ['Mexico', 'Cayman Islands', 'Canada', 'Hawaii', 'United Kingdom', 'Argentina', 'Switzerland', 'Japan', 'China', 'UAE', 'South Africa'];
+  const cfg = Object.assign({ pos: null, panelPos: null, open: false, preview: 'Japan', flying: true, hosp: false, sort: 'score', looting: 'auto', plunder: 0, pool: 60, rate: 20, here: 1, market: 5, min: 100000 }, await store.get('cfg', {}));
+  if (!COUNTRIES.includes(cfg.preview)) cfg.preview = 'Japan';
+  const saveCfg = () => store.set('cfg', cfg);
+
+  // ---- HTTP: Torn PDA's handler, the script manager's, or fetch ----
+  function gmRequest(method, url, headers, data) {
+    return new Promise((resolve, reject) => GM_xmlhttpRequest({
+      method, url, headers, data, timeout: 20000,
+      onload: r => resolve({ status: r.status, text: r.responseText }),
+      onerror: () => reject(new Error('network')), ontimeout: () => reject(new Error('timeout')),
+    }));
+  }
+  async function xhr(method, url, headers = {}, data) {
+    if (isPda) {
+      const x = method === 'POST' ? await PDA_httpPost(url, headers, data) : await PDA_httpGet(url, headers);
+      return { status: Number(x.status), text: x.responseText };
+    }
+    if (typeof GM_xmlhttpRequest === 'function') return gmRequest(method, url, headers, data);
+    if (GM4 && typeof GM4.xmlHttpRequest === 'function') {
+      const x = await GM4.xmlHttpRequest({ method, url, headers, data, timeout: 20000 });
+      return { status: Number(x.status), text: x.responseText };
+    }
+    const x = await fetch(url, { method, headers, body: data });
+    return { status: x.status, text: await x.text() };
+  }
+  const parse = t => { try { return JSON.parse(t); } catch (e) { return null; } };
+  async function server(method, path, body, token) {
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const r = await xhr(method, `${SERVER}/api/v1/${path}`, headers, method === 'POST' ? JSON.stringify(body || {}) : undefined);
+    return { status: r.status, json: parse(r.text) };
+  }
+
+  // ---- Sign-in: the Mentat server checks you're in the faction, then forgets the key ----
+  let session = await store.get('session', '');
+  let me = await store.get('me', null);
+  let liveKey = pdaKey ? '' : await store.get('liveKey', '');
+  const myKey = () => pdaKey || liveKey;
+  let signError = '';
+  async function signIn(key) {
+    signError = '';
+    let r;
+    try { r = await server('POST', 'login', { key, device: isPda ? 'Torn PDA Mugger' : 'Mugger (browser)' }); } catch (e) { signError = "Couldn't reach the Mentat server."; return false; }
+    if (r.status === 200 && r.json && r.json.session) {
+      session = r.json.session;
+      me = { ...r.json.me, checkedAt: Date.now() };
+      await store.set('session', session);
+      await store.set('me', me);
+      await store.set('refusedAt', 0);
+      // Browsers keep the key on this device: Mugger looks players up with it (only ever sent to api.torn.com).
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      return true;
+    }
+    if (r.status === 403) await store.set('refusedAt', Date.now());
+    signError = (r.json && r.json.error) || "Couldn't sign in. Try again.";
+    return false;
+  }
+  async function signOut() {
+    if (session) server('POST', 'logout', {}, session).catch(() => {});
+    session = ''; me = null; traders = null;
+    await store.set('session', '');
+    await store.set('me', null);
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); }
+    render(true);
+  }
+
+  // ---- Torn API with your key: one call at a time, at most cfg.rate a minute (kept across page loads) ----
+  let calls = (await store.get('calls', [])).filter(t => Date.now() - t < MIN);
+  let tornPausedUntil = 0;
+  let tornError = '';
+  async function torn(path) {
+    const key = myKey();
+    if (!key) throw Object.assign(new Error('No API key'), { kind: 'nokey' });
+    calls = calls.filter(t => Date.now() - t < MIN);
+    calls.push(Date.now());
+    store.set('calls', calls);
+    const sep = path.includes('?') ? '&' : '?';
+    const r = await fetch(`https://api.torn.com${path}${sep}key=${key}&comment=Mentat`);
+    const d = await r.json();
+    if (d && d.error) {
+      const code = d.error.code;
+      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); tornError = 'Torn rejected your API key: sign out and in again.'; }
+      if (code === 5) { tornPausedUntil = Date.now() + MIN; tornError = 'Torn says too many requests: pausing a minute.'; }
+      if ([8, 9, 14].includes(code)) { tornPausedUntil = Date.now() + 5 * MIN; tornError = `Torn says: ${d.error.error}. Pausing 5 minutes.`; }
+      throw Object.assign(new Error(d.error.error || 'Torn error'), { kind: [6, 7, 16].includes(code) ? 'soft' : 'torn', code });
+    }
+    tornError = '';
+    return d;
+  }
+  const canCall = () => myKey() && Date.now() >= tornPausedUntil && calls.filter(t => Date.now() - t < MIN).length < cfg.rate;
+
+  // Only one open Torn tab does the looking up (so two tabs don't use your API calls twice).
+  const TAB = Math.random().toString(36).slice(2);
+  async function leader() {
+    const l = await store.get('lock', null);
+    if (!l || l.tab === TAB || Date.now() - l.at > 15 * SEC) { await store.set('lock', { tab: TAB, at: Date.now() }); return true; }
+    return false;
+  }
+
+  // ---- Your trip, from your own status (every minute) ----
+  const COUNTRY_ALIAS = { 'united arab emirates': 'UAE', cayman: 'Cayman Islands' };
+  const countryOf = name => {
+    const n = String(name || '').trim().replace(/\.$/, '').toLowerCase();
+    return COUNTRIES.find(c => c.toLowerCase() === n) || COUNTRY_ALIAS[n] || '';
+  };
+  // A hospital stay abroad reads like "In a Swiss hospital for 23 mins" (not yet confirmed live).
+  const HOSPITAL_ADJ = { mexican: 'Mexico', caymanian: 'Cayman Islands', canadian: 'Canada', hawaiian: 'Hawaii', british: 'United Kingdom', english: 'United Kingdom', argentinian: 'Argentina', argentine: 'Argentina', swiss: 'Switzerland', japanese: 'Japan', chinese: 'China', emirati: 'UAE', 'south african': 'South Africa' };
+  const hospitalCountry = desc => { const m = /^In an? (.+?) hospital\b/i.exec(String(desc || '').trim()); return m ? countryOf(HOSPITAL_ADJ[m[1].toLowerCase()] || m[1]) : ''; };
+  const PROTECT = 12 * 60 * MIN, SAME_STAY = 25 * MIN, DAY = 24 * 60 * MIN;
+  // Only a stay another player caused can be a mug ("Mugged by", "Hospitalized by"); not transfusions, Ipecac and the like.
+  const BY_PLAYER = /^(Mugged|Hospitali[sz]ed|Attacked) by /i;
+  // A pasted People list (the user's request 2026-11-25): you copy Torn's People list yourself (this
+  // script never reads Torn's pages for it) and paste it in the panel. With links: "Name [id]" lines;
+  // as plain text, names are matched against the market database, then Torn's player search.
+  const PASTE_MAX = 300, LOOKUP_MAX = 100;
+  const NOT_NAMES = new Set(('level lvl status okay hospital hospitalized traveling travelling abroad jail jailed attack attacks mug ' +
+    'name names faction factions icons icon life online offline idle people page pages next prev previous last first show all sort ' +
+    'by rank age days day hours hrs hour mins min minutes seconds secs ago user users profile list the and for from with you your ' +
+    'mexico cayman islands canada hawaii united kingdom argentina switzerland japan china uae arab emirates south africa torn city ' +
+    'returning flying landing landed bazaar shop market donator member members company none').split(' '));
+  function parsePeople(text) {
+    const s = String(text || '');
+    const ids = new Map();
+    for (const m of s.matchAll(/([A-Za-z0-9_-]{1,20})\s*\[(\d{1,8})\]/g)) ids.set(Number(m[2]), m[1]);
+    for (const m of s.matchAll(/(?:XID|user2ID)=(\d{1,8})/gi)) if (!ids.has(Number(m[1]))) ids.set(Number(m[1]), '');
+    const rest = s.replace(/https?:\/\/\S+/gi, ' ').replace(/(?:XID|user2ID)=\d{1,8}/gi, ' ').replace(/[A-Za-z0-9_-]{1,20}\s*\[\d{1,8}\]/g, ' ');
+    const nameLike = [...new Set((rest.match(/[A-Za-z0-9_-]+/g) || []).filter(w => /[A-Za-z]/.test(w) && w.length >= 3 && w.length <= 20 && !NOT_NAMES.has(w.toLowerCase())))];
+    if (!/[A-Za-z]/.test(rest)) for (const m of rest.matchAll(/\b\d{1,8}\b/g)) ids.set(Number(m[0]), '');
+    const named = new Set([...ids.values()].filter(Boolean).map(n => n.toLowerCase()));
+    return { ids: [...ids].filter(([id]) => id > 0).map(([id, name]) => ({ id, name })), names: nameLike.filter(n => !named.has(n.toLowerCase())) };
+  }
+  function peopleFromHtml(html) {
+    try {
+      const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      const out = new Map();
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const m = /[?&](?:XID|user2ID)=(\d+)/i.exec(a.getAttribute('href') || '');
+        if (!m) continue;
+        const name = (a.textContent || '').trim().replace(/\s+/g, '');
+        if (!out.has(m[1]) || (!out.get(m[1]) && name)) out.set(m[1], /^[A-Za-z0-9_-]{1,20}$/.test(name) ? name : '');
+      }
+      return [...out].map(([id, name]) => (name ? name + ' [' + id + ']' : 'XID=' + id)).join('\n');
+    } catch (e) { return ''; }
+  }
+  function parseTrip(desc) {
+    const s = String(desc || '').trim();
+    let m = /^Traveling from (.+?) to (.+?)\.?$/i.exec(s);
+    if (m) { const back = m[2].toLowerCase() === 'torn'; return { country: countryOf(back ? m[1] : m[2]), back }; }
+    m = /^Traveling to (.+?)\.?$/i.exec(s);
+    if (m) return { country: countryOf(m[1]), back: false };
+    m = /^Returning to Torn from (.+?)\.?$/i.exec(s);
+    if (m) return { country: countryOf(m[1]), back: true };
+    return null;
+  }
+  function placeOf(st, lastIn) {
+    st = st || {};
+    if (st.state === 'Okay') return { place: 'Torn', kind: 'here' };
+    if (st.state === 'Abroad') { const m = /^In (.+?)\.?$/i.exec(String(st.description || '').trim()); return { place: m ? countryOf(m[1]) || m[1] : '', kind: 'here' }; }
+    if (st.state === 'Traveling') { const t = parseTrip(st.description); return !t || !t.country ? { place: '', kind: 'flying' } : t.back ? { place: 'Torn', kind: 'flying' } : { place: t.country, kind: 'flying' }; }
+    if (st.state === 'Hospital') return { place: hospitalCountry(st.description) || lastIn || 'Torn', kind: 'hospital' };
+    if (st.state === 'Jail') return { place: 'Torn', kind: 'jail' };
+    return { place: '', kind: 'away' };
+  }
+  let mine = await store.get('mine', null); // { status, travel, at }
+  let mineBusy = false;
+  async function mineTick() {
+    if (mineBusy || !myKey() || Date.now() < tornPausedUntil || (mine && Date.now() - mine.at < MIN) || !(await leader())) return;
+    mineBusy = true;
+    try {
+      let d;
+      try { d = await torn('/user/?selections=basic,travel'); } catch (e) { if (e.code === 16) d = await torn('/user/?selections=basic'); else throw e; }
+      const tr = d.travel && d.travel.destination ? { destination: d.travel.destination, departed: (d.travel.departed || 0) * 1000 } : null;
+      mine = { status: { state: (d.status || {}).state || '', description: (d.status || {}).description || '' }, travel: tr, at: Date.now() };
+      await store.set('mine', mine);
+    } catch (e) { /* next minute */ } finally { mineBusy = false; render(); }
+  }
+  function myTrip() {
+    if (!mine) return null;
+    const st = mine.status, tr = mine.travel;
+    const dest = tr && tr.destination && tr.destination !== 'Torn' ? tr.destination : '';
+    let country = '';
+    if (st.state === 'Traveling') { const t = parseTrip(st.description); country = dest || (t && !t.back ? t.country : ''); } else if (st.state === 'Abroad') country = dest || placeOf(st).place;
+    country = countryOf(country);
+    if (!country) return null;
+    const departed = tr && tr.departed ? tr.departed : 0;
+    return { country, flying: st.state === 'Traveling', key: `${country}|${departed || 'x'}` };
+  }
+
+  // ---- The traders for a country (Mentat server's market database) ----
+  let traders = await store.get('traders', null); // { country, min, at, items, list, db, script }
+  let tradersBusy = false;
+  let netError = '';
+  async function loadTraders(country, force = false, names = []) {
+    if (!session || tradersBusy) return null;
+    const t0 = myTrip();
+    const ps = t0 && t0.country === country ? pasteFor(t0) : null;
+    const ids = ps ? ps.ids.slice(0, PASTE_MAX) : [];
+    const asked = new Set((traders && traders.asked) || []);
+    if (!force && !names.length && traders && traders.country === country && traders.min === cfg.min && traders.n === cfg.pool && Date.now() - traders.at < 30 * MIN && ids.every(id => asked.has(id))) return null;
+    tradersBusy = true;
+    try {
+      const r = await server('GET', `mugger/traders?country=${encodeURIComponent(country)}&min=${cfg.min}&n=${cfg.pool}${ids.length ? `&ids=${ids.join(',')}` : ''}${names.length ? `&names=${names.map(encodeURIComponent).join(',')}` : ''}`, null, session);
+      if (r.status === 401) { await signOut(); return; }
+      if (r.status !== 200 || !r.json) { netError = (r.json && r.json.error) || (r.status === 404 ? 'Your Mentat server needs an update for Mugger.' : `The Mentat server said ${r.status}.`); return; }
+      traders = { country, min: cfg.min, n: cfg.pool, at: Date.now(), items: r.json.items || {}, list: r.json.traders || [], extra: r.json.extra || [], asked: ids, db: r.json.db || {}, script: r.json.script || {} };
+      netError = '';
+      await store.set('traders', traders);
+      return r.json.named || {};
+    } catch (e) { netError = "Couldn't reach the Mentat server."; return null; } finally { tradersBusy = false; render(); }
+  }
+  const traderById = id => (traders && traders.list.find(t => t.id === id)) || null;
+
+  // ---- Players (kept per trip) ----
+  // Players in your country: every cfg.here minutes (1 by default); flying in: 3; the rest of the pool: 20.
+  const hereEvery = () => Math.min(3, Math.max(1, Number(cfg.here) || 1)) * MIN;
+  // Item market sales of players in your country: every cfg.market minutes (5 by default).
+  const marketEvery = () => Math.min(10, Math.max(2, Number(cfg.market) || 5)) * MIN;
+  const FLYING_EVERY = 3 * MIN, FAR_EVERY = 20 * MIN, RECORD_EVERY = 12 * 60 * MIN, RETRY = 2 * MIN;
+  let players = await store.get('players', {});
+  let meta = Object.assign({ me: null, merits: null, types: null, trip: null }, await store.get('meta', {}));
+  const savePlayers = () => store.set('players', players);
+  const saveMeta = () => store.set('meta', meta);
+  const near = (p, country) => !!(p && p.place && p.place.place === country && ['here', 'flying', 'hospital'].includes(p.place.kind));
+  // Mugged in this country within 12 hours (the hospital reason said so): protected, so off the list and not checked again until it ends.
+  const muggedHere = (p, country) => { const h = p && p.hosp; return !!(h && h.mugged && h.place === country && Date.now() - h.at < PROTECT); };
+  // The pasted People list: its own storage key (any tab may paste; the tab doing the checks reads it
+  // back before each check). Kept for this trip; once you've landed, only those people are checked.
+  let pasteState = await store.get('paste', null);
+  const savePaste = () => store.set('paste', pasteState);
+  function pasteFor(trip, create = false) {
+    if (pasteState && trip && pasteState.trip === trip.key) return pasteState;
+    if (!create || !trip) return null;
+    return (pasteState = { trip: trip.key, country: trip.country, at: Date.now(), ids: [], names: {}, left: [], lookups: [], notFound: [], lookupRetryAt: 0 });
+  }
+  const pasteActive = trip => { const p = trip ? pasteFor(trip) : null; return !!(p && !trip.flying && (p.ids.length || p.lookups.length)); };
+  function pasteAdd(ps, id, name) {
+    id = Number(id);
+    if (!Number.isInteger(id) || id <= 0 || ps.ids.includes(id) || ps.ids.length >= PASTE_MAX) return false;
+    ps.ids.push(id);
+    if (name) ps.names[id] = String(name).slice(0, 30);
+    ps.left = ps.left.filter(x => x.id !== id);
+    return true;
+  }
+  const stubTrader = id => ({ id, name: (pasteState && pasteState.names[id]) || '', first: 0, items: [], r30: 0, rc30: 0, small30: 0, dir: { bazaar: '', spec: [], busiest: 0, income: 0, bulk: 0 }, s30: 0, sv30: 0, active: 0, rc30Here: 0, linked: false, ev: [], partsHere: {}, partsAll: {}, none: true });
+  const traderAny = id => traderById(id) || (traders && (traders.extra || []).find(t => t.id === id)) || stubTrader(id);
+  // Who is checked and listed: the best traders, or once you've landed, the pasted list.
+  function source() {
+    const trip = myTrip();
+    if (!traders) return [];
+    if (!trip || traders.country !== trip.country || !pasteActive(trip)) return traders.list;
+    return pasteFor(trip).ids.map(traderAny);
+  }
+  const pool = () => (traders && myTrip() && traders.country === myTrip().country ? source().map(t => t.id) : []);
+
+  function nextJob(now, trip) {
+    if (!meta.me || meta.me.trip !== trip.key) return { kind: 'mystats' };
+    if (cfg.looting === 'auto' && (!meta.merits || now - meta.merits.at >= 24 * 60 * MIN) && !(meta.merits && meta.merits.retryAt > now)) return { kind: 'merits' };
+    if ((!meta.types || !meta.types.cruise || now - meta.types.at >= 7 * 24 * 60 * MIN) && !(meta.types && meta.types.retryAt > now)) return { kind: 'types' };
+    const ps = pasteFor(trip);
+    if (ps && ps.lookups.length && !(ps.lookupRetryAt > now)) return { kind: 'lookup', name: ps.lookups[0] };
+    let best = null;
+    const consider = (pri, job) => { if (!best || pri < best.pri) best = { ...job, pri }; };
+    for (const id of pool()) {
+      const p = players[id];
+      if (p && p.retryAt > now) continue;
+      if (muggedHere(p, trip.country)) continue; // mug protected: not checked again for now
+      if (p && p.invalid && now - p.at < 24 * 60 * MIN) continue;
+      const checked = p && p.tripKey === trip.key ? p.at : 0;
+      if (!checked) { consider(-3e12, { kind: 'profile', id }); continue; }
+      const isNear = near(p, trip.country);
+      if (isNear) {
+        if (!p.job || p.job.trip !== trip.key) { consider(-2e12, { kind: 'job', id }); continue; }
+        if (!p.rec || now - p.rec.at >= RECORD_EVERY) { consider(-2e12 + 1, { kind: 'record', id }); continue; }
+        if (p.place.kind === 'here' && (!p.trade || now - p.trade.at >= marketEvery())) consider(p.trade ? -(now - p.trade.at - marketEvery()) : -1e12, { kind: 'trading', id }); // as overdue as a location check
+      }
+      const every = !isNear ? FAR_EVERY : p.place.kind === 'flying' ? FLYING_EVERY : hereEvery();
+      const due = every - (now - checked);
+      if (due <= 0) consider(due, { kind: 'profile', id });
+    }
+    return best;
+  }
+  const player = id => players[id] || (players[id] = { id });
+  const soft = (p, e) => { if (e.kind === 'soft') { p.invalid = true; p.at = Date.now(); } else p.retryAt = Date.now() + RETRY; };
+
+  async function runJob(job, trip) {
+    const now = Date.now();
+    try {
+      if (job.kind === 'mystats') {
+        try {
+          const d = await torn('/v2/user/battlestats');
+          const b = d.battlestats || {};
+          const v = k => (b[k] && b[k].value) || 0;
+          meta.me = { trip: trip.key, total: Number(b.total) || v('strength') + v('defense') + v('speed') + v('dexterity'), at: now };
+        } catch (e) { meta.me = { trip: trip.key, denied: e.code === 16, at: now }; }
+      } else if (job.kind === 'merits') {
+        try {
+          const mineM = await torn('/v2/user/merits');
+          const all = await torn('/v2/torn/merits');
+          const def = ((all && all.merits) || []).find(m => /masterful looting/i.test(m.name || ''));
+          const up = def && ((mineM.merits && mineM.merits.upgrades) || []).find(u => u.id === def.id);
+          meta.merits = { looting: def ? (up ? up.level : 0) : null, at: now };
+        } catch (e) { meta.merits = { ...(meta.merits || { looting: null, at: 0 }), retryAt: now + (e.kind === 'soft' ? 24 * 60 * MIN : RETRY) }; }
+      } else if (job.kind === 'types') {
+        try {
+          const d = await torn('/v2/torn/companies');
+          const ids = [], cruise = [];
+          const walk = (o, key) => {
+            if (!o || typeof o !== 'object') return;
+            if (Array.isArray(o)) { o.forEach(x => walk(x)); return; }
+            if (typeof o.name === 'string' && /clothing/i.test(o.name)) { const id = Number(o.id ?? key); if (Number.isFinite(id)) ids.push(id); }
+            if (typeof o.name === 'string' && /cruise/i.test(o.name)) { const id = Number(o.id ?? key); if (Number.isFinite(id)) cruise.push(id); }
+            for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') walk(v, k);
+          };
+          walk(d);
+          meta.types = { clothing: [...new Set(ids)], cruise: [...new Set(cruise)], at: now };
+        } catch (e) { meta.types = { ...(meta.types || { clothing: [], at: 0 }), retryAt: now + RETRY }; }
+      } else if (job.kind === 'lookup') {
+        const ps = pasteFor(trip);
+        if (ps) {
+          const drop = () => { ps.lookups = ps.lookups.filter(n => n !== job.name); };
+          try {
+            const d = await torn('/v2/user/search?name=' + encodeURIComponent(job.name));
+            const hit = (d.search || []).find(u => u && String(u.name || '').toLowerCase() === job.name.toLowerCase());
+            drop();
+            if (hit) pasteAdd(ps, hit.id, hit.name); else ps.notFound = [...ps.notFound, job.name].slice(-60);
+          } catch (e) { if (e.kind === 'soft') { drop(); ps.notFound = [...ps.notFound, job.name].slice(-60); } else ps.lookupRetryAt = now + RETRY; }
+          await savePaste();
+          if (ps.ids.length) loadTraders(trip.country);
+        }
+      } else if (job.kind === 'profile') {
+        const p = player(job.id);
+        try {
+          const d = await torn(`/user/${job.id}?selections=profile`);
+          const st = d.status || {};
+          const same = p.tripKey === trip.key;
+          const prev = same ? p.place : null, prevAt = same ? p.at : 0;
+          const wasHosp = !!(p.place && p.place.kind === 'hospital');
+          if (!same) Object.assign(p, { tripKey: trip.key, awaySince: 0, trade0: null, trade: null, flight: null });
+          Object.assign(p, {
+            name: d.name || p.name || '', level: d.level || 0, age: d.age || 0, invalid: false, retryAt: 0,
+            faction: d.faction && d.faction.faction_name ? d.faction.faction_name : '',
+            status: { state: st.state || '', description: st.description || '', details: String(st.details || '').replace(/<[^>]*>/g, ''), until: (st.until || 0) * 1000 },
+            life: d.life ? [d.life.current, d.life.maximum] : null,
+            last: d.last_action ? { status: d.last_action.status || '', at: (d.last_action.timestamp || 0) * 1000 } : null,
+          });
+          const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
+          if (inCountry) p.lastIn = inCountry; else if (st.state !== 'Hospital') p.lastIn = '';
+          p.place = placeOf(st, p.lastIn);
+          // Flying: the departure is caught when they switch to Traveling between two checks.
+          if (st.state === 'Traveling') {
+            if (!p.flight || p.flight.desc !== st.description) {
+              const seen = prev && prev.kind !== 'flying' && prevAt && now - prevAt < 25 * MIN;
+              p.flight = { desc: st.description, departLo: seen ? prevAt : 0, departHi: now };
+            }
+          } else p.flight = null;
+          const away = p.place.place && p.place.place !== 'Torn';
+          if (away && !p.awaySince) p.awaySince = p.flight && p.flight.departLo ? Math.round((p.flight.departLo + p.flight.departHi) / 2) : now;
+          if (!away) p.awaySince = 0;
+          // In hospital abroad: maybe mugged, so flagged for 12 hours from the first sighting (kept across trips).
+          if (p.place.kind === 'hospital' && p.place.place && p.place.place !== 'Torn' && BY_PLAYER.test(p.status.details)) {
+            const h = p.hosp, cont = wasHosp && h && h.place === p.place.place && now - h.seen < SAME_STAY;
+            p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place, text: p.status.details, mugged: /mugg/i.test(p.status.details) || !!(cont && h.mugged) };
+          }
+          delete p.mugged;
+          p.at = now;
+          // On the pasted list but no longer in (or flying to) this country: off the list.
+          const ps = pasteFor(trip);
+          if (ps && ps.ids.includes(Number(job.id)) && !near(p, trip.country)) {
+            ps.ids = ps.ids.filter(x => x !== Number(job.id));
+            ps.left = [{ id: Number(job.id), name: p.name, at: now, to: p.place.place || '' }, ...ps.left].slice(0, 30);
+            await savePaste();
+          }
+        } catch (e) {
+          soft(p, e);
+          const ps = pasteFor(trip);
+          if (e.kind === 'soft' && ps && ps.ids.includes(Number(job.id))) { ps.ids = ps.ids.filter(x => x !== Number(job.id)); ps.notFound = [...ps.notFound, '#' + job.id].slice(-60); await savePaste(); }
+        }
+      } else if (job.kind === 'job') {
+        const p = player(job.id);
+        try {
+          const d = await torn(`/v2/user/${job.id}/job`);
+          const j = d.job || null;
+          const types = (meta.types && meta.types.clothing) || [];
+          p.job = j && j.type === 'company' ? { trip: trip.key, company: j.name || '', rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((meta.types && meta.types.cruise) || []).includes(Number(j.type_id)) } : { trip: trip.key, company: '', rating: 0, clothing: false };
+        } catch (e) { if (e.kind === 'soft') p.job = { trip: trip.key, error: true }; else p.retryAt = now + RETRY; }
+      } else if (job.kind === 'record') {
+        const p = player(job.id);
+        try {
+          const d = await torn(`/v2/user/${job.id}/personalstats?cat=travel`);
+          const t = (d.personalstats && d.personalstats.travel) || {};
+          const per = { Mexico: t.mexico, 'Cayman Islands': t.cayman_islands, Canada: t.canada, Hawaii: t.hawaii, 'United Kingdom': t.united_kingdom, Argentina: t.argentina, Switzerland: t.switzerland, Japan: t.japan, China: t.china, UAE: t.united_arab_emirates, 'South Africa': t.south_africa };
+          const rec = { at: now, trips: Number(t.total) || 0, items: Number(t.items_bought) || 0, lost: Number(t.defends_lost) || 0, favourite: '', week: null, per: {} };
+          for (const [c, v] of Object.entries(per)) rec.per[c] = Number(v) || 0;
+          let n = 0;
+          for (const [c, v] of Object.entries(per)) if ((Number(v) || 0) > n) { n = Number(v); rec.favourite = c; }
+          try {
+            const w = await torn(`/v2/user/${job.id}/personalstats?stat=itemsboughtabroad,traveltimes&timestamp=${Math.floor((now - 7 * 24 * 60 * MIN) / SEC)}`);
+            const then = {};
+            for (const x of w.personalstats || []) if (x && x.name) then[x.name] = Number(x.value) || 0;
+            if ('itemsboughtabroad' in then || 'traveltimes' in then) rec.week = { items: Math.max(0, rec.items - (then.itemsboughtabroad || 0)), trips: Math.max(0, rec.trips - (then.traveltimes || 0)) };
+          } catch (e) { /* the pace stays unknown */ }
+          // Fights lost abroad since yesterday (kept by day, without the country): a mug is one.
+          try {
+            const ts = Math.floor((now - DAY) / SEC);
+            const y = await torn(`/v2/user/${job.id}/personalstats?stat=defendslostabroad&timestamp=${ts}`);
+            const x = (y.personalstats || []).find(z => z && z.name === 'defendslostabroad');
+            if (x) rec.lostAbroad = { n: Math.max(0, rec.lost - (Number(x.value) || 0)), since: ts * SEC };
+          } catch (e) { /* unknown */ }
+          p.rec = rec;
+        } catch (e) { if (e.kind === 'soft') p.rec = { at: now, error: true }; else p.retryAt = now + RETRY; }
+      } else if (job.kind === 'trading') {
+        const p = player(job.id);
+        try {
+          const d = await torn(`/v2/user/${job.id}/personalstats?cat=trading`);
+          const im = ((d.personalstats && d.personalstats.trading) || {}).item_market || {};
+          const r = { at: now, revenue: Number(im.revenue) || 0, fees: Number(im.fees) || 0 };
+          if (!p.trade0 || p.trade0.trip !== trip.key) p.trade0 = { ...r, trip: trip.key };
+          p.trade = r;
+        } catch (e) { if (e.kind === 'soft') p.trade = { at: now, error: true }; else p.retryAt = now + RETRY; }
+      }
+    } finally {
+      await savePlayers();
+      await saveMeta();
+    }
+  }
+
+  let jobBusy = false;
+  async function tripTick() {
+    const trip = myTrip();
+    if (!session) return;
+    if (!trip) { await loadTraders(cfg.preview); return; }
+    if (!meta.trip || meta.trip.key !== trip.key) { meta.trip = { ...trip, startedAt: Date.now() }; await saveMeta(); pruneOld(); }
+    if (jobBusy || document.hidden || !canCall() || !(await leader())) { await loadTraders(trip.country); return; }
+    pasteState = await store.get('paste', null);
+    await loadTraders(trip.country);
+    const job = nextJob(Date.now(), trip);
+    if (!job) return;
+    jobBusy = true;
+    try { await runJob(job, trip); } finally { jobBusy = false; render(); }
+  }
+  function pruneOld() {
+    const keep = new Set(pool().map(String));
+    for (const [id, p] of Object.entries(players)) if (!keep.has(id) && Date.now() - (p.at || 0) > 14 * 24 * 60 * MIN) delete players[id];
+    savePlayers();
+  }
+
+  // ---- Bazaar sales near you: Weav3r, every 5 minutes, the items those players sell ----
+  let live = await store.get('live', {}); // pid -> { items: { id: [q, p, upd, seen] }, ev: [[t, id, dq, p, gone]] }
+  const watchAt = {};
+  let watchBusy = false;
+  async function watchTick() {
+    const trip = myTrip();
+    if (!trip || watchBusy || document.hidden || !traders || traders.country !== trip.country || !(await leader())) return;
+    const want = new Map();
+    for (const t of source()) {
+      if (!near(players[t.id], trip.country) || players[t.id].tripKey !== trip.key) continue;
+      for (const [id, q] of t.items.slice(0, 2)) { const m = traders.items[id]; if (m && q > TRADE_QTY) want.set(id, (want.get(id) || 0) + q * m[1]); }
+    }
+    const ids = [...want.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0]).filter(id => Date.now() - (watchAt[id] || 0) >= 5 * MIN);
+    if (!ids.length) return;
+    watchBusy = true;
+    try {
+      for (const id of ids) {
+        watchAt[id] = Date.now();
+        const seen = new Set();
+        let complete = false;
+        // One plain request: the cheapest 100 bazaars with sellers (Weav3r answers any ?page= query with an
+        // anonymous top 10 since 2026-11-25); a longer list is partial and never marks anyone sold out.
+        {
+          const r = await xhr('GET', `https://weav3r.dev/api/marketplace/${id}`, { Accept: 'application/json' });
+          const d = r.status === 200 ? parse(r.text) : null;
+          const all = d && Array.isArray(d.listings) ? d.listings : [];
+          for (const l of all) {
+            const pid = Number(l.player_id);
+            if (!pid) continue;
+            seen.add(pid);
+            const t = traderById(pid);
+            const lv = live[pid] || (live[pid] = { items: {}, ev: [] });
+            const base = t && t.items.find(x => x[0] === id);
+            const prev = lv.items[id] || (base ? [base[1], base[2], base[3]] : null);
+            const q = Number(l.quantity) || 0, pr = Number(l.price) || 0, upd = (Number(l.content_updated) || 0) * 1000;
+            if (prev && prev[0] !== q) lv.ev.push([upd > (prev[2] || 0) ? upd : Date.now(), id, q - prev[0], pr || prev[1], 0]);
+            lv.items[id] = [q, pr, upd, Date.now()];
+          }
+          complete = !!d && d.has_more === false && all.every(l => Number(l.player_id) > 0);
+        }
+        if (complete) {
+          for (const t of source()) {
+            const had = (live[t.id] && live[t.id].items[id]) || (() => { const b = t.items.find(x => x[0] === id); return b ? [b[1], b[2], b[3]] : null; })();
+            if (!had || seen.has(t.id) || !(had[0] > 0)) continue;
+            const lv = live[t.id] || (live[t.id] = { items: {}, ev: [] });
+            if (lv.ev.some(e => e[1] === id && e[4])) continue;
+            lv.ev.push([Date.now(), id, -had[0], had[1], 1]);
+            delete lv.items[id];
+          }
+        }
+        await new Promise(res => setTimeout(res, 3500));
+      }
+      for (const [pid, lv] of Object.entries(live)) { lv.ev = lv.ev.filter(e => Date.now() - e[0] < 3 * 24 * 60 * MIN); if (!lv.ev.length && !traderById(Number(pid))) delete live[pid]; }
+      await store.set('live', live);
+    } catch (e) { /* next time */ } finally { watchBusy = false; render(); }
+  }
+
+  // ---- FFScouter (optional), once per player per trip ----
+  const FFS = 'https://ffscouter.com/api/v1';
+  const FFS_KEY_ERRORS = { 2: 'invalid key format', 6: 'key not registered at ffscouter.com', 4010: 'your account is banned from FFScouter', 4011: 'your faction is banned from FFScouter' };
+  const ffs = Object.assign({ on: false, pda: false, premium: false, error: '' }, await store.get('ffs', {}));
+  let ffsKey = ffs.on ? (ffs.pda ? pdaKey : await store.get('ffsKey', '')) : '';
+  let ffsStats = await store.get('ffsStats', {}); // id -> { ff, bs, bsHuman, at, trip }
+  let ffsBusy = false, ffsPausedUntil = 0;
+  async function ffsCall(path, params) {
+    const r = await xhr('GET', `${FFS}/${path}?${new URLSearchParams(params)}`, { Accept: 'application/json' });
+    const d = parse(r.text);
+    if (r.status !== 200 || (d && d.error)) throw Object.assign(new Error((d && d.error) || `FFScouter returned HTTP ${r.status}`), { code: d && d.code, retry: d && d.retry_after_seconds });
+    return d;
+  }
+  async function ffsEnable(key, viaPda) {
+    ffs.error = '';
+    let info;
+    try { info = await ffsCall('check-key', { key }); } catch (e) { ffs.error = `FFScouter: ${e.message}`; return false; }
+    if (!info.is_registered) { ffs.error = "That key isn't registered with FFScouter yet. Sign up at ffscouter.com first."; return false; }
+    Object.assign(ffs, { on: true, pda: !!viaPda, premium: !!info.is_premium, error: '', ackAt: Date.now() });
+    ffsKey = key;
+    await store.set('ffsKey', viaPda ? '' : key);
+    await store.set('ffs', ffs);
+    return true;
+  }
+  async function ffsOff(reason = '') {
+    Object.assign(ffs, { on: false, pda: false, error: reason });
+    ffsKey = ''; ffsStats = {};
+    await store.set('ffsKey', '');
+    await store.set('ffs', ffs);
+    await store.set('ffsStats', {});
+  }
+  async function ffsTick() {
+    const trip = myTrip();
+    if (!trip || !ffs.on || !ffsKey || ffsBusy || Date.now() < ffsPausedUntil || !(await leader())) return;
+    const need = pool().filter(id => { const p = players[id]; const x = ffsStats[id]; return p && p.tripKey === trip.key && near(p, trip.country) && !muggedHere(p, trip.country) && !(x && (x.trip === trip.key || Date.now() - x.at < 6 * 60 * MIN)); });
+    if (!need.length) return;
+    ffsBusy = true;
+    try {
+      const data = await ffsCall('get-stats', { key: ffsKey, targets: need.slice(0, 205).join(',') });
+      for (const p of data || []) ffsStats[p.player_id] = { ff: p.fair_fight ?? null, bs: p.bs_estimate ?? null, bsHuman: p.bs_estimate_human || '', at: Date.now(), trip: trip.key };
+      for (const id of need.slice(0, 205)) if (!ffsStats[id]) ffsStats[id] = { ff: null, bs: null, at: Date.now(), trip: trip.key };
+      for (const id of Object.keys(ffsStats)) if (Date.now() - ffsStats[id].at > 24 * 60 * MIN) delete ffsStats[id];
+      await store.set('ffsStats', ffsStats);
+      ffs.error = '';
+    } catch (e) {
+      if (e.code in FFS_KEY_ERRORS) await ffsOff(`FFScouter turned off: ${FFS_KEY_ERRORS[e.code]}.`);
+      else { const wait = e.code === 21 ? Math.max(15, e.retry || 60) : 300; ffsPausedUntil = Date.now() + wait * SEC; ffs.error = `FFScouter: ${e.message}. Trying again in ${Math.ceil(wait / 60)} min.`; }
+    } finally { ffsBusy = false; render(); }
+  }
+
+  // ---- Working it out (as Mentat's Mugger tab) ----
+  const looting = () => (cfg.looting === 'auto' ? (meta.merits && Number.isFinite(meta.merits.looting) ? meta.merits.looting : 0) : Math.min(10, Math.max(0, Number(cfg.looting) || 0)));
+  const mult = () => 1 + looting() * 0.05 + (Number(cfg.plunder) || 0) / 100;
+  const clamp = x => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0));
+  const log10 = x => (x > 0 ? Math.log10(x) : 0);
+  function events(t) {
+    const base = t.ev || [];
+    const lv = live[t.id];
+    const extra = lv ? lv.ev.filter(e => !base.some(b => b[1] === e[1] && b[2] === e[2] && Math.abs(b[0] - e[0]) < 30 * MIN)) : [];
+    return [...base, ...extra].sort((a, b) => a[0] - b[0]);
+  }
+  // Only more than 5 of an item counts as trading (selling one is no sign of trips; the user's rule,
+  // 2026-11-24). Smaller ones are still shown, marked as not counted. Sales of any size still count as
+  // cash on hand.
+  const TRADE_QTY = 5;
+  // Their abroad items now: the market database's listings with this trip's Weav3r readings on top.
+  function itemsOf(t) {
+    const lv = live[t.id];
+    const map = new Map(t.items.map(x => [x[0], [x[1], x[2], x[3]]]));
+    if (lv) for (const [id, v] of Object.entries(lv.items)) map.set(Number(id), v);
+    const out = [];
+    for (const [id, v] of map) {
+      const m = traders.items[id];
+      if (!m || !(v[0] > 0) || m[1] < cfg.min) continue;
+      out.push({ id, q: v[0], price: v[1], name: m[0], cost: m[1], countries: m[2] || [], small: v[0] <= TRADE_QTY });
+    }
+    return out.sort((a, b) => b.q * b.cost - a.q * a.cost);
+  }
+  // Their carrying capacity, estimated (the user's rules, 2026-11-25): 15 always (5 base + 10 airstrip,
+  // WLT or Business Class Ticket), faction excursions +10 (other factions' upgrades aren't in the API:
+  // assumed maxed), a large suitcase +3 (the standard 28), a Cruise Line job +2 from 3★ / +5 at 10★. No
+  // Smuggling book (unlikely); Flower/Toy Shop bonuses are for flowers and plushies only.
+  function capacityOf(p) {
+    const parts = [[15, 'base + airstrip/WLT/ticket'], [10, 'faction excursions (assumed maxed)'], [3, 'large suitcase (assumed)']];
+    const j = p && p.job && !p.job.error ? p.job : null;
+    const cruise = j && j.cruise ? (j.rating >= 10 ? 5 : j.rating >= 3 ? 2 : 0) : 0;
+    if (cruise) parts.push([cruise, j.rating + '★ Cruise Line']);
+    return { n: parts.reduce((a, x) => a + x[0], 0), text: parts.map(x => x[0] + ' ' + x[1]).join(' + '), jobKnown: !!j };
+  }
+  // Items a trip: a full load (the user's rule): the estimate, or their own average a trip if higher.
+  function perTrip(rec, p = null) {
+    let own = null;
+    if (rec && rec.week && rec.week.trips > 0 && rec.week.items > 0) own = { n: rec.week.items / rec.week.trips, basis: 'their last week' };
+    else if (rec && rec.trips > 0 && rec.items > 0) own = { n: rec.items / rec.trips, basis: 'their average' };
+    const cap = capacityOf(p);
+    if (own && own.n > cap.n) return { n: own.n, basis: 'a full load (' + own.basis + ': ' + Math.round(own.n) + ' a trip, above the ' + cap.n + ' estimated)' };
+    return { n: cap.n, basis: 'a full load (' + cap.n + ' = ' + cap.text + (cap.jobKnown ? '' : '; job not checked yet') + ')' };
+  }
+  // What they trade from a country: listed (more than 5 at once) or restocked in the last 90 days (the
+  // server's t.hist), listed now, or their bazaar's speciality (Torn's directory). Most first.
+  function tradesFrom(t, items, specItems, country) {
+    const out = new Map();
+    for (const [id, q] of t.hist || []) { const m = traders.items[id]; if (m && (m[2] || []).includes(country)) out.set(id, { id, q, name: m[0], cost: m[1], countries: m[2] || [] }); }
+    for (const x of [...items, ...specItems]) if (x.countries.includes(country) && !out.has(x.id)) out.set(x.id, x);
+    return [...out.values()].sort((a, b) => b.q - a.q);
+  }
+  // What a trip takes: a full load × what they've sold most from this country. No record of that: not known.
+  function tripCash(local, rec, p) {
+    if (!local.length) return null;
+    const staple = local[0];
+    const pt = perTrip(rec, p);
+    return { amount: pt.n * staple.cost, items: pt.n, basis: pt.basis, name: staple.name, cost: staple.cost, why: 'what they have sold most from there' };
+  }
+  function row(t, country, isLive) {
+    const p = players[t.id] || null;
+    const rec = p && p.rec && !p.rec.error ? p.rec : null;
+    const all = itemsOf(t);
+    const items = all.filter(i => !i.small); // trading evidence: more than 5 of an item
+    // No listings seen: the item their bazaar specialises in (Torn's bazaar directory) stands in.
+    const specItems = ((t.dir && t.dir.spec) || []).map(([id, customers]) => { const m = traders.items[id]; return m ? { id, q: customers, name: m[0], cost: m[1], countries: m[2] || [] } : null; }).filter(Boolean);
+    const local = t.none ? [] : tradesFrom(t, items, specItems, country);
+    const tc = tripCash(local, rec, p); // not a trader: no trip money
+    const unknown = !t.none && !local.length ? 'No record in the market database of them selling anything from ' + country + ", so what they buy there (and the money it takes) isn't known." : '';
+    let cash = null, take = null;
+    if (isLive && p && p.place) {
+      cash = { trip: 0, bazaar: 0, market: 0, total: 0, since: p.awaySince || 0 };
+      if (p.place.kind === 'flying' && tc) cash.trip = tc.amount;
+      if (cash.since) for (const e of events(t)) { if (e[0] >= cash.since && e[2] < 0) { const m = traders.items[e[1]]; cash.bazaar += -e[2] * Math.min(e[3], m ? m[1] * 3 : e[3]); } }
+      if (p.trade0 && p.trade && !p.trade.error) cash.market = Math.max(0, (p.trade.revenue - p.trade0.revenue) - (p.trade.fees - p.trade0.fees));
+      cash.total = cash.trip + cash.bazaar + cash.market;
+      const clothing = !!(p.job && p.job.clothing && p.job.rating >= 7);
+      const k = mult() * (clothing ? 0.25 : 1);
+      if (cash.total > 0) take = { lo: cash.total * 0.05 * k, hi: cash.total * 0.10 * k, pctLo: 0.05 * k, pctHi: 0.10 * k, clothing };
+    }
+    // Two scores (as the app's muggerdb.js scores): for this country (its items) and overall (every abroad item).
+    const tripsHere = rec && rec.per ? rec.per[country] || 0 : 0;
+    const share = rec && rec.trips > 0 ? tripsHere / rec.trips : 0;
+    const cashPart = cash ? 20 * clamp((log10(cash.total) - 6) / 3) : 0;
+    const parts = { ...(t.partsHere || t.parts || {}) };
+    parts.fit = parts.fit || (rec && rec.favourite === country ? 10 : tripsHere > 0 ? 5 : 0);
+    parts.travel = rec && rec.week ? 15 * clamp(log10(1 + rec.week.items * share) / log10(1501)) : 0;
+    parts.cash = cashPart;
+    const total = Math.round(Object.values(parts).reduce((a, x) => a + x, 0));
+    const partsAll = { ...(t.partsAll || {}) };
+    partsAll.travel = rec && rec.week ? 15 * clamp(log10(1 + rec.week.items) / log10(1501)) : 0;
+    partsAll.cash = cashPart;
+    const overall = Math.round(Object.values(partsAll).reduce((a, x) => a + x, 0) * 100 / 85);
+    const restock = events(t).filter(e => e[2] > TRADE_QTY).slice(-1)[0];
+    const pt = perTrip(rec, p);
+    return { t, p, rec, items, all, tc, unknown, cash, take, total, overall, parts, partsAll, restock, restockTrips: restock && pt ? restock[2] / pt.n : null };
+  }
+
+  // ---- Shadow root, styles (as the war board's) ----
+  const host = document.createElement('div');
+  host.id = 'mentat-mugger';
+  host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .fab { position: fixed; width: 46px; height: 46px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; pointer-events: auto;
+      display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,.55); -webkit-tap-highlight-color: transparent; font: 600 11px/1 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .fab svg { width: 24px; height: 24px; fill: #e9cf9f; pointer-events: none; }
+    .fab .t { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); padding: 2px 6px; border-radius: 9px; white-space: nowrap;
+      background: #2c2924; border: 1.5px solid #4a4339; color: #f6f1e9; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+    .fab .t:empty { display: none; }
+    .fab.ok .t { border-color: #57a64a; color: #9fde8e; }
+    .fab.upd::after { content: ''; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: #4ea1e8; border: 2px solid #1a1714; }
+    .panel { position: fixed; right: 12px; top: 56px; width: 460px; max-height: calc(100vh - 72px); display: flex; flex-direction: column; pointer-events: auto;
+      background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
+      font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    @media (max-width: 640px) { .panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; } }
+    .panel[hidden] { display: none; }
+    .head { padding: 10px 12px 8px; border-bottom: 1px solid #3a342c; background: #23201c; }
+    .row1 { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .grip { color: #a99d8c; font-size: 16px; line-height: 1; flex: none; }
+    .panel.dragging { opacity: .92; }
+    .title { font-weight: 700; color: #e9cf9f; font-size: 15px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .iconbtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 16px/1 inherit; cursor: pointer; flex: none; }
+    .wip { margin-top: 6px; padding: 4px 8px; border: 1px dashed #e0912d; border-radius: 6px; background: #3a2a10; color: #ffcf8f; font-weight: 700; text-align: center; font-size: 12.5px; letter-spacing: .04em; }
+    .trip { margin-top: 6px; font-size: 13px; color: #ded4c6; }
+    .body { overflow-y: auto; padding: 10px 12px 14px; -webkit-overflow-scrolling: touch; }
+    .note { padding: 8px 10px; border-radius: 8px; background: #2c2924; border: 1px solid #5a5145; margin: 0 0 10px; }
+    .note.update { border-color: #4ea1e8; background: #16263a; }
+    .ok { color: #9fde8e; } .warn { color: #ffcf8f; } .bad { color: #ff8a84; } .info { color: #9cc9f5; } .muted { color: #c4b8a8; }
+    .small { font-size: 12.5px; color: #c4b8a8; }
+    select, input { padding: 7px 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; color: #f6f1e9; font: 14px inherit; font-family: inherit; }
+    input { flex: 1; min-width: 0; }
+    .btn { padding: 7px 10px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 13px inherit; font-family: inherit; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+    .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+    .btn.danger { border-color: #c4554e; }
+    .join { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+    h3 { font-size: 13px; color: #e9cf9f; margin: 14px 0 4px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .paste { margin: 0 0 8px; }
+    .paste textarea { width: 100%; box-sizing: border-box; min-height: 40px; resize: vertical; font: inherit; font-size: 12px; background: inherit; color: inherit; border: 1px solid #555; border-radius: 6px; padding: 4px 6px; }
+    .opts { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
+    .opts label { display: inline-flex; align-items: center; gap: 6px; }
+    .opts select { padding: 5px 6px; font-size: 13px; }
+    .opts input[type=checkbox] { width: 18px; height: 18px; accent-color: #b07a22; flex: none; }
+    ul.list { list-style: none; margin: 0; padding: 0; }
+    .list li { padding: 9px 0; border-bottom: 1px solid #2f2c27; }
+    .list .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+    .list .nm { color: #f6f1e9; font-weight: 600; text-decoration: none; }
+    .list .sc { margin-left: auto; }
+    .list .line { margin-top: 3px; font-size: 13px; display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; }
+    .list .acts { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; background: #3a352e; color: #f6f1e9; font-variant-numeric: tabular-nums; }
+    .pill.ok { background: #233a1f; color: #a8e39a; } .pill.warn { background: #3f2f14; color: #ffcf8f; } .pill.bad { background: #45201d; color: #ff9d96; } .pill.info { background: #1d2c3d; color: #9cc9f5; }
+    .big { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .det { margin-top: 6px; padding: 8px; border-radius: 8px; background: #16140f; font-size: 12.5px; color: #ded4c6; }
+    .det table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+    .det td, .det th { text-align: left; padding: 2px 4px; border-bottom: 1px solid #2f2c27; font-weight: 400; }
+    .det th { color: #e9cf9f; }
+    .tos { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 8px 0; }
+    .tos th, .tos td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #3a342c; }
+    .tos th { color: #e9cf9f; width: 38%; font-weight: 600; }
+    .err { color: #ff8a84; margin: 6px 0; }
+    .settings label.chk { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; background: #8a8178; }
+    .dot.Online { background: #6fdc5f; } .dot.Idle { background: #f0b44c; }
+    a { color: #e9cf9f; }
+  </style>`;
+  document.documentElement.appendChild(host);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => { n = Number(n) || 0; const a = Math.abs(n); return a >= 1e9 ? `$${(a / 1e9).toFixed(a >= 1e10 ? 1 : 2)}B` : a >= 1e6 ? `$${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M` : a >= 1e4 ? `$${Math.round(a / 1e3)}K` : `$${Math.round(a).toLocaleString('en-US')}`; };
+  const num = n => Number(n || 0).toLocaleString('en-US');
+  const pad = n => String(n).padStart(2, '0');
+  const tct = ms => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+  const ago = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / SEC)); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`; };
+  const plural = (n, w) => `${num(n)} ${w}${Number(n) === 1 ? '' : 's'}`;
+  const pct = x => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`;
+
+  // ---- The button (drag to move; a tap opens the panel) ----
+  const MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M9 2h6l-1.6 3.2C17.4 6.6 20 10.6 20 15c0 4.4-3.6 7-8 7s-8-2.6-8-7c0-4.4 2.6-8.4 6.6-9.8zm2.2 8v1.1c-1.3.3-2.2 1.2-2.2 2.4 0 1.4 1.1 2 2.6 2.4 1 .3 1.3.5 1.3.9 0 .4-.4.7-1.1.7-.8 0-1.3-.3-1.5-.9l-1.6.5c.3 1 1.2 1.7 2.5 1.9V20h1.6v-1.1c1.4-.3 2.3-1.2 2.3-2.4 0-1.5-1.1-2.1-2.6-2.5-1-.3-1.3-.5-1.3-.8 0-.4.4-.6 1-.6.6 0 1.1.3 1.3.8l1.5-.6c-.3-.9-1.1-1.5-2.2-1.7V10z"/></svg>';
+  const fab = document.createElement('div');
+  fab.className = 'fab';
+  fab.setAttribute('role', 'button');
+  fab.setAttribute('aria-label', 'Mentat Mugger');
+  fab.innerHTML = `${MARK_SVG}<span class="t"></span>`;
+  root.appendChild(fab);
+  const clampX = x => Math.max(4, Math.min(window.innerWidth - 50, x));
+  const clampY = y => Math.max(4, Math.min(window.innerHeight - 66, y));
+  function placeFab() {
+    const p = cfg.pos;
+    fab.style.left = `${clampX(p ? p.x * window.innerWidth : window.innerWidth - 54)}px`;
+    fab.style.top = `${clampY(p ? p.y * window.innerHeight : (isPda ? 230 : 170))}px`; // below the war board's button
+  }
+  placeFab();
+  window.addEventListener('resize', placeFab);
+  (function drag() {
+    let start = null;
+    fab.addEventListener('pointerdown', e => {
+      fab.setPointerCapture(e.pointerId);
+      const r = fab.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+    });
+    fab.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 8) start.moved = true;
+      if (start.moved) { fab.style.left = `${clampX(e.clientX - start.dx)}px`; fab.style.top = `${clampY(e.clientY - start.dy)}px`; }
+    });
+    fab.addEventListener('pointerup', () => {
+      if (!start) return;
+      if (start.moved) { cfg.pos = { x: parseFloat(fab.style.left) / window.innerWidth, y: parseFloat(fab.style.top) / window.innerHeight }; saveCfg(); } else togglePanel();
+      start = null;
+    });
+    fab.addEventListener('pointercancel', () => { start = null; });
+    // A tap's follow-up "click" would land in the panel when it opens over the button (iPad): cancel it.
+    fab.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    fab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); } });
+    fab.tabIndex = 0;
+  })();
+
+  // ---- The panel (drag its title bar to move it) ----
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Mugger');
+  panel.innerHTML = `<div class="head">
+      <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">Mugger</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
+      <div class="wip" role="note">Work In Progress</div>
+      <div class="trip" id="trip"></div>
+    </div><div class="body" id="body"></div>`;
+  root.appendChild(panel);
+  const $ = id => panel.querySelector(`#${id}`);
+  let view = 'main';
+  const open = new Set();
+  function placePanel() {
+    const p = cfg.panelPos;
+    const st = panel.style;
+    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = ''; return; }
+    const w = Math.min(p.w || 460, window.innerWidth - 8);
+    const left = Math.max(4, Math.min(window.innerWidth - w - 4, p.x * window.innerWidth));
+    const top = Math.max(4, Math.min(window.innerHeight - 120, p.y * window.innerHeight));
+    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${Math.max(160, window.innerHeight - top - 8)}px` });
+  }
+  window.addEventListener('resize', placePanel);
+  (function dragPanel() {
+    const handle = panel.querySelector('.row1');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || e.button > 0) return;
+      const r = panel.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, x: e.clientX, y: e.clientY, moved: false };
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
+      start.moved = true;
+      panel.classList.add('dragging');
+      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w) };
+      placePanel();
+    });
+    const end = () => {
+      if (!start) return;
+      panel.classList.remove('dragging');
+      if (start.moved) { const r = panel.getBoundingClientRect(); cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width) }; saveCfg(); }
+      start = null;
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  })();
+  placePanel();
+  HUB.onOpen = () => togglePanel(true);
+  HUB.onOff = () => host.remove(); // its timers stop with the next page
+  HUB.onSolo = solo => { fab.style.display = solo ? 'none' : ''; };
+  if (HUB.solo) fab.style.display = 'none';
+  function togglePanel(show = panel.hidden) {
+    panel.hidden = !show;
+    cfg.open = show;
+    saveCfg();
+    view = 'main';
+    render(true);
+  }
+
+  // ---- Updates ----
+  const newer = (a, b) => {
+    const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  const latest = () => (traders && traders.script && traders.script.version) || '';
+  const updateReady = () => newer(latest(), VERSION);
+  function updateHtml() {
+    if (!updateReady()) return '';
+    const how = isPda ? 'Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page.'
+      : /userscripts/i.test(handler) ? 'Userscripts (Safari): open the script address in Safari, then the Userscripts extension, and install the update.'
+        : 'Your script manager opens its update screen: click <b>Update</b>, then reload this page. If it only shows the text: Dashboard → Utilities → Install from URL with the address below.';
+    return `<div class="note update"><b>Update available: ${esc(latest())}</b> <span class="small">(you have ${VERSION})</span>
+      ${isPda ? '' : '<div class="join"><button class="btn primary" data-act="update">Update now</button></div>'}
+      <p class="small" style="margin:6px 0 0">${how}</p><div class="join"><input readonly value="${SCRIPT_URL}" aria-label="Script address"></div></div>`;
+  }
+
+  // ---- Drawing ----
+  const TOS_ROWS = [
+    ['Data Storage', 'Only on this device (the script\'s own storage); nothing you look up is sent to the Mentat server'],
+    ['Data Sharing', 'None'],
+    ['Purpose of Use', 'Public community tools: finding mug targets abroad'],
+    ['Key Storage & Sharing', 'Not stored or shared by the server (it checks once that you\'re in the faction). Torn PDA: PDA\'s key. Browser: the key you sign in with, kept only on this device and sent only to Torn.'],
+    ['Key Access Level', 'Limited recommended (your battle stats); Minimal for your status, travel and merits; other players\' profile, job and personal stats are public'],
+  ];
+  const tosHtml = () => `<table class="tos" aria-label="Torn API terms for Mugger">${TOS_ROWS.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+  function signInHtml() {
+    return `<p><b>Sign in to your faction's Mentat server.</b></p>
+      ${pdaKey ? '<p class="muted">Using the API key you gave Torn PDA.</p><div class="join"><button class="btn primary" data-act="signin">Sign in</button></div>'
+        : `<p class="muted">Enter your Torn API key (Limited recommended). The Mentat server checks it once with Torn to see you're in the faction, then forgets it. This script keeps it on this device only, to look players up on Torn while you're abroad; it's never sent anywhere else. Signing out removes it.</p>
+           <div class="join"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="API key" aria-label="Torn API key"><button class="btn primary" data-act="signin">Sign in</button></div>`}
+      ${signError ? `<p class="err">${esc(signError)}</p>` : ''}
+      ${tosHtml()}<p class="small"><a href="${GUIDE}">How this works</a></p>`;
+  }
+  // Possible mug protection: in hospital in this country within 12 hours, or fights lost abroad since yesterday.
+  function protectOf(p, country) {
+    const out = { tags: [], line: '' };
+    const h = p && p.hosp;
+    if (h && h.place === country && Date.now() - h.at < PROTECT && BY_PLAYER.test(h.text || '')) {
+      const inNow = p.place && p.place.kind === 'hospital';
+      const when = `${inNow ? 'In hospital' : 'Was in hospital'} in ${h.place}, first seen ${ago(h.at)}`;
+      const why = h.mugged
+        ? `${h.text}. ${when}. What they had left is protected, less each hour, gone after 12 hours. Flag ends ${tct(h.at + PROTECT)} TCT.`
+        : `${when}${h.text ? ` (${h.text})` : ''}. If they were mugged, what they had left is protected, less each hour, for 12 hours. Flag ends ${tct(h.at + PROTECT)} TCT.`;
+      out.tags.push(`<span class="pill warn" title="${esc(why)}">${h.mugged ? `mugged ${ago(h.at)}` : 'may be mug-protected'}</span>`);
+      out.line = esc(why);
+    }
+    const lost = p && p.rec && !p.rec.error && p.rec.lostAbroad;
+    if (lost && lost.n > 0) {
+      const why = `Lost ${lost.n} fight${lost.n === 1 ? '' : 's'} abroad since yesterday (Torn's daily count doesn't say where). A mug is a lost fight, so they may be protected.`;
+      if (!out.tags.length) out.tags.push(`<span class="pill warn" title="${esc(why)}">lost ${lost.n} abroad</span>`);
+      out.line = out.line ? `${out.line} ${esc(why)}` : esc(why);
+    }
+    return out;
+  }
+  function whereHtml(r) {
+    const p = r.p, st = p.status || {};
+    if (p.place.kind === 'flying') {
+      const f = p.flight;
+      return `<span class="pill info" title="${esc(st.description)}">Flying in</span>${f && f.departLo ? ` <span class="small">left ~${tct((f.departLo + f.departHi) / 2)} TCT</span>` : ''}`;
+    }
+    if (p.place.kind === 'hospital') return `<span class="pill bad" title="${esc(st.description)}">Hospital${st.until > Date.now() ? ` ${Math.ceil((st.until - Date.now()) / MIN)}m` : ''}</span>`;
+    return `<span class="pill ok">In ${esc(p.place.place)}</span>${p.awaySince ? ` <span class="small">away since ${tct(p.awaySince)}</span>` : ''}`;
+  }
+  function fightHtml(r) {
+    const x = ffs.on ? ffsStats[r.t.id] : null;
+    const out = [];
+    if (x && x.ff !== null && x.ff !== undefined) {
+      const ff = Number(x.ff);
+      out.push(`<span class="pill ${ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad'}" title="Fair fight (FFScouter): higher = tougher">FF ${ff.toFixed(2)}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`);
+    }
+    if (x && x.bs && meta.me && meta.me.total) {
+      const ratio = x.bs / meta.me.total;
+      out.push(`<span class="pill ${ratio < 0.8 ? 'ok' : ratio < 1.25 ? 'warn' : 'bad'}" title="FFScouter's estimate of their battle stats ÷ yours">${ratio < 10 ? ratio.toFixed(2) : Math.round(ratio)}× you</span>`);
+    }
+    if (r.p && r.p.life) out.push(`<span class="small">Life ${num(r.p.life[0])}/${num(r.p.life[1])}</span>`);
+    return out.join(' ') || `<span class="small">${ffs.on ? 'no estimate' : 'FFScouter off'}</span>`;
+  }
+  function detailHtml(r, country) {
+    const c = r.cash, tc = r.tc, lines = [];
+    if (c) {
+      if (c.trip && tc) lines.push(`Trip money ${money(c.trip)}: still flying out. ${num(Math.round(tc.items))} items, ${esc(tc.basis)}, × ${money(tc.cost)} for ${esc(tc.name)} (${esc(tc.why || '')}).`);
+      else if (r.unknown && r.p.place.kind === 'flying') lines.push(`Trip money: not known. ${esc(r.unknown)}`);
+      else if (tc && r.p.place.kind !== 'flying') lines.push(`A trip here takes them about ${money(tc.amount)}; they've landed, so it's probably spent and isn't counted.`);
+      if (c.since) lines.push(`Bazaar sales since ${tct(c.since)} TCT: ${money(c.bazaar)}.`);
+      lines.push(r.p.trade0 ? `Item market revenue less fees since ${tct(r.p.trade0.at)} TCT: ${money(c.market)}.` : `Item market sales: checked every ${Math.round(marketEvery() / MIN)} minutes while they are in this country.`);
+      if (r.take) lines.push(`Mug: ${pct(r.take.pctLo)}–${pct(r.take.pctHi)} of ${money(c.total)} = <b>${money(r.take.lo)}–${money(r.take.hi)}</b>${r.take.clothing ? ' (7★ Clothing Store: −75%)' : ''}. Low rolls are much likelier.`);
+      const prot = protectOf(r.p, country);
+      if (prot.line) lines.push(`<span class="bad">${prot.line}</span>`);
+    } else if (tc) lines.push(`A trip to ${esc(country)} takes them about <b>${money(tc.amount)}</b> (${num(Math.round(tc.items))} × ${esc(tc.name)}, ${esc(tc.basis)}; ${esc(tc.why || '')}).`);
+    else if (r.unknown) lines.push(`A trip to ${esc(country)}: not known. ${esc(r.unknown)}`);
+    const job = r.p && r.p.job && !r.p.job.error ? (r.p.job.company ? `Works at ${esc(r.p.job.company)} (${r.p.job.rating}★${r.p.job.clothing ? ', Clothing Store' : ''}).` : 'No company.') : '';
+    const items = r.all.length ? `<table><tr><th>In their bazaar</th><th>Qty</th><th>Abroad</th></tr>${r.all.slice(0, 8).map(i => `<tr><td>${esc(i.name)}${i.small ? ' <span class="small">(not counted)</span>' : ''}</td><td>${num(i.q)}</td><td>${money(i.cost)}</td></tr>`).join('')}</table>` : '';
+    const ev = events(r.t).slice(-8).reverse().map(e => { const m = traders.items[e[1]]; return `${e[2] > 0 ? '+' : ''}${num(e[2])} ${esc(m ? m[0] : `#${e[1]}`)}${e[4] ? ' (sold out)' : ''}${e[2] > 0 && e[2] <= TRADE_QTY ? ' (small, not counted)' : ''} · ${ago(e[0])}`; }).join('; ');
+    const t = r.t;
+    const rec = r.rec ? `<p style="margin:4px 0">${num(r.rec.items)} items bought abroad in ${num(r.rec.trips)} trips${r.rec.week ? `; last 7 days ${num(r.rec.week.items)} in ${num(r.rec.week.trips)}` : ''}${r.rec.favourite ? `. Most trips: ${esc(r.rec.favourite)}` : ''}.</p>` : '';
+    return `<div class="det">${lines.map(l => `<p style="margin:3px 0">${l}</p>`).join('')}${job ? `<p style="margin:3px 0">${job}</p>` : ''}${rec}
+      ${t.dir && (t.dir.spec.length || t.dir.busiest || t.dir.income) ? `<p style="margin:4px 0">Torn's bazaar directory${t.dir.bazaar ? ` (${esc(t.dir.bazaar)})` : ''}: ${[...t.dir.spec.map(([id, c]) => `top ${esc((traders.items[id] || ['item'])[0])} bazaar, ${num(c)} customers this week`), t.dir.busiest ? `busiest list, ${num(t.dir.busiest)} customers` : '', t.dir.income ? `top grossing, ${money(t.dir.income)} this week` : ''].filter(Boolean).join('; ')}.</p>` : ''}
+      <p style="margin:4px 0">Last 30 days: restocked ${num(t.r30)} items (${money(t.rc30)} at abroad prices${t.small30 ? `; plus ${num(t.small30)} in small restocks, not counted` : ''}), sold ${num(t.s30)}, active ${plural(t.active, 'day')}.</p>${items}${ev ? `<p style="margin:4px 0">Recent bazaar changes: ${ev}</p>` : ''}</div>`;
+  }
+  function listHtml() {
+    const trip = myTrip();
+    if (!traders) return `<p class="muted">${netError ? `<span class="err">${esc(netError)}</span>` : 'Loading the market database…'}</p>`;
+    const country = trip ? trip.country : cfg.preview;
+    const isLive = !!trip && traders.country === trip.country;
+    let rows = (isLive ? source() : traders.list).map(t => row(t, country, isLive));
+    const muggedList = isLive ? source().filter(t => muggedHere(players[t.id], country)).map(t => ({ t, p: players[t.id] })) : [];
+    if (isLive) rows = rows.filter(r => !muggedHere(r.p, country)).filter(r => r.p && r.p.tripKey === trip.key && near(r.p, country) && (cfg.flying || r.p.place.kind !== 'flying') && (cfg.hosp || r.p.place.kind !== 'hospital'));
+    const by = { score: (a, b) => b.total - a.total || b.overall - a.overall, overall: (a, b) => b.overall - a.overall || b.total - a.total, take: (a, b) => ((b.take && b.take.lo) || 0) - ((a.take && a.take.lo) || 0), ff: (a, b) => (((ffsStats[a.t.id] || {}).ff) || 99) - (((ffsStats[b.t.id] || {}).ff) || 99) };
+    rows.sort(by[cfg.sort] || by.score);
+    if (!isLive) rows = rows.slice(0, 25);
+    const opt = (v, l, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(l)}</option>`;
+    const opts = isLive
+      ? `<div class="opts"><label><input type="checkbox" data-set="flying" ${cfg.flying ? 'checked' : ''}> Flying in</label><label><input type="checkbox" data-set="hosp" ${cfg.hosp ? 'checked' : ''}> Hospital</label><label>Sort <select data-cfg="sort">${opt('score', `Score for ${country}`, cfg.sort)}${opt('overall', 'Overall score', cfg.sort)}${opt('take', 'Mug take', cfg.sort)}${opt('ff', 'Easiest fight', cfg.sort)}</select></label></div>`
+      : `<div class="opts"><label>Preview <select data-cfg="preview">${COUNTRIES.map(c => opt(c, c, cfg.preview)).join('')}</select></label><label>Sort <select data-cfg="sort">${opt('score', `Score for ${country}`, cfg.sort)}${opt('overall', 'Overall score', cfg.sort)}</select></label></div>`;
+    const checked = pool().filter(id => players[id] && players[id].tripKey === (trip && trip.key) && players[id].at).length;
+    const intro = isLive
+      ? `<p class="small" style="margin:0 0 8px">${num(checked)}/${num(pool().length)} ${pasteActive(trip) ? 'pasted people' : 'traders'} located · your mug ${pct(0.05 * mult())}–${pct(0.10 * mult())} of cash on hand${tornError ? ` · <span class="err">${esc(tornError)}</span>` : ''}${!myKey() ? ' · <span class="err">No API key: sign out and in again.</span>' : ''}</p>`
+      : '<p class="small" style="margin:0 0 8px">Mugger checks who is where once you fly abroad (it uses your API key only then). Meanwhile, the traders of a country from the market database:</p>';
+    const li = rows.map(r => {
+      const t = r.t, p = r.p, o = open.has(t.id);
+      const name = (p && p.name) || t.name || `#${t.id}`;
+      const top = t.items.slice(0, 2).map(([id, q]) => `${num(q)} ${esc((traders.items[id] || [`#${id}`])[0])}`).join(', ');
+      const scoreCls = r.total >= 60 ? 'ok' : r.total >= 35 ? 'warn' : '';
+      const tags = [];
+      if (p && p.job && p.job.clothing && p.job.rating >= 7) tags.push('<span class="pill bad" title="Works at a 7★ Clothing Store: mugs take 75% less (Torn wiki)">7★ Clothing −75%</span>');
+      if (isLive) tags.push(...protectOf(p, country).tags);
+      return `<li>
+        <div class="top"><a class="nm" href="https://www.torn.com/profiles.php?XID=${t.id}">${esc(name)}</a><span class="small">[${t.id}]${p && p.level ? ` · lvl ${p.level}` : ''}</span>${p && p.last ? `<span class="small"><span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}</span>` : ''}<span class="sc pill ${scoreCls}" title="Score for ${esc(country)}: its items only (0–100)">here ${r.total}</span><span class="pill ${r.overall >= 60 ? 'ok' : r.overall >= 35 ? 'warn' : ''}" title="Overall score: every abroad item (0–100)">all ${r.overall}</span></div>
+        ${isLive ? `<div class="line">${whereHtml(r)} ${tags.join(' ')}</div>
+        <div class="line">${r.cash && r.cash.total ? `Cash ≈ <span class="big">${money(r.cash.total)}</span>${r.take ? ` → mug <span class="big ok">${money(r.take.lo)}–${money(r.take.hi)}</span>` : ''}` : '<span class="small">No cash seen since they left Torn</span>'}${r.unknown && p && p.place && p.place.kind === 'flying' ? ` <span class="small" title="${esc(r.unknown)}">· trip money not known</span>` : ''}</div>
+        <div class="line">${fightHtml(r)}</div>` : `<div class="line">${r.tc ? `Trip ≈ <span class="big">${money(r.tc.amount)}</span>` : ''}</div>`}
+        ${t.dir && t.dir.spec && t.dir.spec.length ? `<div class="line small">${num(t.dir.spec[0][1])} customers/week · top ${esc((traders.items[t.dir.spec[0][0]] || ['item'])[0])} bazaar</div>` : ''}
+        <div class="line small">${top || 'nothing listed now'}${t.rc30 ? ` · ${money(t.rc30 / (30 / 7))}/week restocked` : ''}${r.restock ? ` · last restock +${num(r.restock[2])}${r.restockTrips > 1.5 ? ` ≈ ${Math.round(r.restockTrips)} trips` : ''} ${ago(r.restock[0])}` : ''}</div>
+        <div class="acts">${isLive ? `<a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${t.id}">Attack</a>` : ''}<a class="btn" href="https://www.torn.com/bazaar.php?userId=${t.id}">Bazaar</a><button class="btn" data-act="details" data-id="${t.id}">${o ? 'Less' : 'Details'}</button></div>
+        ${o ? detailHtml(r, country) : ''}</li>`;
+    }).join('');
+    const empty = isLive ? `<p class="muted">Nobody from the ${num(pool().length)} ${pasteActive(trip) ? 'people you pasted' : 'traders'} is ${cfg.flying ? 'in or flying to' : 'in'} ${esc(country)} yet${checked < pool().length ? ` (${num(checked)} checked so far)` : ''}.</p>` : `<p class="muted">No traders of ${esc(country)}'s items in the database yet.</p>`;
+    const protectedBox = muggedList.length ? '<div class="paste"><p class="small" style="margin:8px 0 4px"><b>Mug protected</b> (' + num(muggedList.length) + '): mugged in ' + esc(country) + ', so off the list and not checked again until their protection ends, 12 hours from when they were first seen in hospital.</p>' + muggedList.map(({ t, p }) => '<p class="small" style="margin:2px 0"><a href="https://www.torn.com/profiles.php?XID=' + t.id + '">' + esc((p && p.name) || t.name || '#' + t.id) + '</a> [' + t.id + '] · ' + esc(p.hosp.text || 'Mugged') + ' · ' + ago(p.hosp.at) + ' · protected until ' + tct(p.hosp.at + PROTECT) + ' TCT</p>').join('') + '</div>' : '';
+    return `${updateHtml()}${opts}${isLive ? pasteHtml(trip) : ''}${intro}${li ? `<ul class="list">${li}</ul>` : empty}${protectedBox}
+      <p class="small">Market database: ${plural((traders.db || {}).sellers, 'trader')}, ${plural((traders.db || {}).days, 'day')} of history, from your Mentat server. Cash on hand counts trip money while they're still flying out, and bazaar and item market sales since they left Torn; what they had before isn't known.${ffs.on ? ' Estimates from <a href="https://ffscouter.com">FFScouter</a>.' : ''}</p>`;
+  }
+  let pasteMsg = '';
+  function pasteHtml(trip) {
+    const ps = pasteFor(trip), c = esc(trip.country);
+    let state;
+    if (!ps) state = "Copy Torn's People list for " + c + " and paste it here (a page at a time). Once you've landed, Mugger checks only those people, traders or not, and drops anyone who leaves.";
+    else {
+      const bits = [pasteActive(trip) ? 'Checking only the <b>' + num(ps.ids.length) + '</b> people you pasted' : '<b>' + num(ps.ids.length) + '</b> pasted; checked once you land'];
+      if (ps.lookups.length) bits.push('looking up ' + plural(ps.lookups.length, 'name'));
+      if (ps.left.length) bits.push('<span title="' + esc(ps.left.map(x => (x.name || '#' + x.id) + (x.to ? ' → ' + x.to : '') + ' (' + ago(x.at) + ')').join('\n')) + '">' + num(ps.left.length) + ' left: ' + esc(ps.left.slice(0, 3).map(x => x.name || '#' + x.id).join(', ')) + (ps.left.length > 3 ? '…' : '') + '</span>');
+      if (ps.notFound.length) bits.push('<span title="' + esc(ps.notFound.join(', ')) + '">' + num(ps.notFound.length) + ' not found</span>');
+      state = bits.join(' · ');
+    }
+    return '<div class="paste"><p class="small" style="margin:0 0 4px">' + state + '</p><textarea id="paste" rows="2" spellcheck="false" placeholder="Paste Torn\'s People list for ' + c + '"></textarea>'
+      + '<div class="join"><button class="btn primary" data-pact="paste">Add to the list</button>' + (ps ? '<button class="btn" data-pact="pasteclear">Clear list</button>' : '') + (pasteMsg ? '<span class="small">' + esc(pasteMsg) + '</span>' : '') + '</div></div>';
+  }
+  async function pasteNow(text) {
+    const trip = myTrip();
+    if (!trip || !traders) { pasteMsg = "Paste Torn's People list once you're abroad."; return; }
+    const { ids, names } = parsePeople(text);
+    if (!ids.length && !names.length) { pasteMsg = 'No players found in that text.'; return; }
+    pasteState = await store.get('paste', null);
+    const ps = pasteFor(trip, true);
+    ps.at = Date.now();
+    let added = 0, byName = 0;
+    for (const x of ids) if (pasteAdd(ps, x.id, x.name)) added++;
+    if (names.length) {
+      const known = new Map();
+      for (const [pid, p] of Object.entries(players)) if (p && p.name) known.set(String(p.name).toLowerCase(), Number(pid));
+      for (const t of [...traders.list, ...(traders.extra || [])]) if (t.name) known.set(String(t.name).toLowerCase(), t.id);
+      const ask = names.filter(n => !known.has(n.toLowerCase())).slice(0, 200);
+      if (ask.length) { const named = await loadTraders(trip.country, true, ask); for (const [n, id] of Object.entries(named || {})) known.set(n.toLowerCase(), Number(id)); }
+      for (const n of names) {
+        const id = known.get(n.toLowerCase());
+        if (id) { if (pasteAdd(ps, id, n)) { added++; byName++; } } else if (!ps.lookups.includes(n) && !ps.notFound.includes(n)) ps.lookups.push(n);
+      }
+      ps.lookups = ps.lookups.slice(0, LOOKUP_MAX);
+    }
+    await savePaste();
+    await loadTraders(trip.country, true);
+    pasteMsg = 'Added ' + num(added) + (byName ? ' (' + num(byName) + ' by name)' : '') + (ps.lookups.length ? '; looking up ' + plural(ps.lookups.length, 'name') : '') + '. ' + num(ps.ids.length) + ' on the list.';
+  }
+  function settingsHtml() {
+    const opt = (v, l, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(l)}</option>`;
+    const merits = meta.merits && Number.isFinite(meta.merits.looting) ? `${meta.merits.looting}/10 from your merits` : 'read on your next trip';
+    return `<div class="settings">
+      <p class="muted" style="margin-top:0">${me && me.name ? `Signed in as ${esc(me.name)}` : ''}</p>
+      <h3>Your mug</h3>
+      <div class="opts"><label>Masterful Looting <select data-cfg="looting">${opt('auto', `from my merits (${merits})`, cfg.looting)}${Array.from({ length: 11 }, (_, i) => opt(i, `${i}/10`, cfg.looting)).join('')}</select></label>
+      <label>Plunder <select data-cfg="plunder">${opt(0, 'none', cfg.plunder)}${Array.from({ length: 30 }, (_, i) => opt(20 + i, `${20 + i}%`, cfg.plunder)).join('')}</select></label></div>
+      <p class="small" style="margin:0">5–10% × ${mult().toFixed(2)} = ${pct(0.05 * mult())}–${pct(0.10 * mult())} of cash on hand (Torn wiki). A 7★ Clothing Store cuts it by 75%.</p>
+      <h3>Checking</h3>
+      <div class="opts"><label>Items from <select data-cfg="min">${[50000, 100000, 250000, 500000, 1000000].map(v => opt(v, money(v), cfg.min)).join('')}</select></label>
+      <label>Check <select data-cfg="pool">${[20, 40, 60, 100, 150].map(v => opt(v, `${v} traders`, cfg.pool)).join('')}</select></label>
+      <label>In your country every <select data-cfg="here">${[1, 2, 3].map(v => opt(v, `${v} min`, cfg.here)).join('')}</select></label>
+      <label>Item market every <select data-cfg="market">${[2, 5, 10].map(v => opt(v, `${v} min`, cfg.market)).join('')}</select></label>
+      <label>Up to <select data-cfg="rate">${[10, 20, 30, 45].map(v => opt(v, `${v} calls/min`, cfg.rate)).join('')}</select></label></div>
+      <p class="small" style="margin:0">Your Torn API key is used only while you're flying out or abroad, up to this many calls a minute (Torn allows 100 a minute across all your tools). Players in your country are checked again every 1–3 minutes (one call each), those flying in every 3, the rest every 20; their item market sales every 2–10 minutes (one call each).</p>
+      <h3>FFScouter</h3>
+      <p class="small" style="margin:0 0 6px">Fair fight and estimated battle stats from <a href="https://ffscouter.com">FFScouter</a>, once per player per trip, with your own FFScouter key. Requests go only to ffscouter.com.</p>
+      ${ffs.on ? `<p>On (${ffs.premium ? 'premium' : 'free'}${ffs.pda ? ", Torn PDA's key" : ''}). <button class="btn" data-act="ffsoff">Turn off</button></p>`
+        : `<div class="join"><input id="ffskey" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="${pdaKey ? "Leave empty to use Torn PDA's key" : 'FFScouter key'}" aria-label="FFScouter key"></div>
+           <label class="chk"><input type="checkbox" id="ffsack"> <span>I have read FFScouter's current <a href="https://ffscouter.com/privacy">data policy</a> and agree to it.</span></label>
+           <div class="join"><button class="btn primary" data-act="ffson">Turn on FFScouter</button></div>`}
+      ${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}
+      <h3>Your key</h3>${tosHtml()}
+      <div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>
+      <div class="join"><button class="btn primary" data-act="back">Back</button></div>
+      <p class="small">Mentat Mugger ${VERSION}${latest() ? (updateReady() ? ` · <b>${esc(latest())} is available</b>` : ' · up to date') : ''}. It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`;
+  }
+  let lastHtml = '';
+  function render(force = false) {
+    renderFab();
+    if (panel.hidden) return;
+    const trip = myTrip();
+    $('trip').innerHTML = !session ? '' : trip ? `${trip.flying ? 'Flying to' : 'In'} <b>${esc(trip.country)}</b>` : `In Torn${mine ? '' : ' (checking…)'}`;
+    const html = !session ? signInHtml() : view === 'settings' ? settingsHtml() : listHtml();
+    if (!force && html === lastHtml) return;
+    const body = $('body');
+    const a = root.activeElement;
+    if (!force && a && body.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't redraw under someone typing
+    const scroll = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = scroll;
+    lastHtml = html;
+  }
+  function renderFab() {
+    const t = fab.querySelector('.t');
+    const trip = myTrip();
+    let n = 0;
+    if (session && trip && traders && traders.country === trip.country) n = source().filter(x => { const p = players[x.id]; return p && p.tripKey === trip.key && near(p, trip.country) && !muggedHere(p, trip.country); }).length;
+    t.textContent = n ? String(n) : '';
+    fab.className = `fab${n ? ' ok' : ''}${updateReady() ? ' upd' : ''}`;
+    fab.title = !session ? 'Mugger: sign in' : trip ? `Mugger: ${n} trader${n === 1 ? '' : 's'} near you in ${trip.country}` : 'Mugger';
+    fab.setAttribute('aria-label', fab.title);
+  }
+
+  // ---- Taps (no inline handlers: Torn's pages don't allow them) ----
+  panel.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'close') return togglePanel(false);
+    if (act === 'settings') { view = view === 'settings' ? 'main' : 'settings'; return render(true); }
+    if (act === 'back') { view = 'main'; return render(true); }
+    if (act === 'signin') {
+      const k = pdaKey || String(($('key') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!/^[A-Za-z0-9]{16}$/.test(k)) { signError = 'A Torn API key is 16 letters and numbers.'; return render(true); }
+      b.disabled = true;
+      if (await signIn(k)) { mine = null; await store.set('mine', null); mineTick(); tripTick(); }
+      return render(true);
+    }
+    if (act === 'signout') return signOut();
+    if (act === 'details') { const id = Number(b.dataset.id); if (open.has(id)) open.delete(id); else open.add(id); return render(true); }
+    if (act === 'resetpos') { cfg.pos = null; cfg.panelPos = null; saveCfg(); placeFab(); placePanel(); return render(true); }
+    if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(latest())}`, '_blank'); return; }
+    if (act === 'ffsoff') { await ffsOff(''); return render(true); }
+    if (act === 'ffson') {
+      if (!$('ffsack').checked) { ffs.error = "Tick the box to agree to FFScouter's data policy first."; return render(true); }
+      const typed = String(($('ffskey') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      const viaPda = !typed && !!pdaKey;
+      const k = typed || pdaKey;
+      if (!/^[A-Za-z0-9]{16}$/.test(k)) { ffs.error = 'An FFScouter key is your 16-character Torn API key registered at ffscouter.com.'; return render(true); }
+      b.disabled = true;
+      await ffsEnable(k, viaPda);
+      return render(true);
+    }
+  });
+  panel.addEventListener('change', e => {
+    const c = e.target.closest('[data-set]');
+    if (c) { cfg[c.dataset.set] = c.checked; saveCfg(); return render(true); }
+    const s = e.target.closest('[data-cfg]');
+    if (!s) return;
+    const k = s.dataset.cfg;
+    cfg[k] = ['plunder', 'pool', 'rate', 'min', 'here', 'market'].includes(k) ? Number(s.value) : k === 'looting' && s.value !== 'auto' ? Number(s.value) : s.value;
+    saveCfg();
+    if (['preview', 'min', 'pool'].includes(k)) { traders = null; tripTick(); }
+    s.blur();
+    render(true);
+  });
+  panel.addEventListener('paste', e => {
+    if (!e.target || e.target.id !== 'paste') return;
+    const html = e.clipboardData && e.clipboardData.getData('text/html');
+    const lines = html ? peopleFromHtml(html) : '';
+    if (!lines) return;
+    e.preventDefault();
+    e.target.value = (e.target.value ? e.target.value + '\n' : '') + lines;
+  });
+  panel.addEventListener('mousedown', async e => {
+    const b = e.target.closest('[data-pact]');
+    if (!b) return;
+    e.preventDefault();
+    const ta = panel.querySelector('#paste');
+    if (b.dataset.pact === 'paste') {
+      const text = ta ? ta.value : '';
+      if (!text.trim()) pasteMsg = "Paste Torn's People list first.";
+      else { await pasteNow(text); if (ta && !/^No players|^Paste/.test(pasteMsg)) ta.value = ''; }
+    } else if (b.dataset.pact === 'pasteclear') {
+      pasteState = null;
+      await store.set('paste', null);
+      pasteMsg = 'List cleared: back to the best traders.';
+      if (ta) ta.value = '';
+    }
+    if (ta) ta.blur();
+    render(true);
+  });
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'key') panel.querySelector('[data-act="signin"]').click();
+    if (e.key === 'Escape') togglePanel(false);
+  });
+
+  // ---- Start ----
+  // Another open tab doing the looking up: show what it found (it's all in the shared script storage).
+  let followAt = 0;
+  async function follow() {
+    if (Date.now() - followAt < 5 * SEC || (await leader())) return;
+    followAt = Date.now();
+    [mine, players, meta, live, traders, ffsStats, pasteState] = await Promise.all([store.get('mine', null), store.get('players', {}), store.get('meta', meta), store.get('live', {}), store.get('traders', null), store.get('ffsStats', {}), store.get('paste', null)]);
+    render();
+  }
+  function start() {
+    setInterval(() => {
+      if (document.hidden || !session) return;
+      follow();
+      mineTick();
+      tripTick();
+      watchTick();
+      ffsTick();
+    }, 1500);
+    setInterval(() => renderFab(), 5000);
+  }
+  // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
+  if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
+  if (!session && pdaKey) await signIn(pdaKey);
+  start();
+  if (cfg.open) togglePanel(true); else render();
+})();
+
+// ======== Mentat Deal finder 1.0.0 ========
+// What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
+// market price is under Torn's market value, and your deal alerts. It only displays and links: it
+// never reads, changes or clicks anything on Torn's pages.
+// Data:
+// - Bazaar prices for every item: Weav3r (weav3r.dev, no key), every 10 minutes while the panel is
+//   open or an alert is on; one item's bazaars when you open it, or when a "total gain" alert needs
+//   their quantities.
+// - Market values, names and categories: Torn's item list (/v2/torn/items) with YOUR key, once every
+//   6 hours. Item market listings (/v2/market/{id}/itemmarket), one request per item, only when you
+//   tap "Check item market" or an alert of yours asks for it (one item, or a category's most valuable
+//   items, every few minutes). Your key goes only to api.torn.com (Torn PDA's key; in a browser the
+//   one you sign in with, kept on this device until you sign out).
+// - Your deal alerts: the Mentat server keeps them with your synced Mentat settings (the same list as
+//   the Market → Deal finder tab in the app), and sends the price-history cut-offs for "cheapest N%"
+//   alerts. Nothing you look at is sent to it.
+// Alerts use the same tests as the app (src/main/features/deals.js): every threshold set must be met;
+// one alert per rule and item, again only when the price drops further, or after 30 minutes without it.
+
+(async () => {
+  'use strict';
+  if (window.top !== window.self || window.__mentatDeals) return;
+  window.__mentatDeals = true;
+
+  const VERSION = '1.0.0';
+  const SERVER = 'https://mentat.example.com';
+  const GUIDE = `${SERVER}/pda/deals.html`;
+  // In "Mentat (all tools)" updates come with that script.
+  const SCRIPT_URL = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.url : `${SERVER}/pda/mentat-deals.user.js`;
+  const SCRIPT_NAME = typeof MENTAT_ALL !== 'undefined' ? MENTAT_ALL.name : 'Mentat Deal finder';
+  const PDA_KEY = '###PDA-APIKEY###';
+  const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
+  const SEC = 1000, MIN = 60 * SEC;
+  /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM_notification, GM, GM_info */
+  const GM4 = typeof GM !== 'undefined' && GM ? GM : null;
+  const handler = (typeof GM_info !== 'undefined' && GM_info && GM_info.scriptHandler) || (GM4 && GM4.info && GM4.info.scriptHandler) || '';
+  const isPda = typeof PDA_httpGet === 'function';
+
+  // The Mentat hub (the shared Mentat button): this tool's on/off switch, shared with the other Mentat scripts.
+  const HUB = mentatHub({ id: 'deals', name: 'Deal finder', version: VERSION, guide: GUIDE, panel: true, order: 4 });
+  if (HUB.dup || !HUB.on) return;
+
+  // ---- Storage: Torn PDA's script store, the script manager's, or localStorage ----
+  const store = {
+    async get(k, d) {
+      try {
+        if (typeof PDA_storage !== 'undefined') return (await PDA_storage.get(`deal.${k}`, d)) ?? d;
+        if (typeof GM_getValue === 'function') return GM_getValue(`deal.${k}`, d) ?? d;
+        if (GM4 && typeof GM4.getValue === 'function') return (await GM4.getValue(`deal.${k}`, d)) ?? d;
+        const v = localStorage.getItem(`mentat.deal.${k}`);
+        return v === null ? d : JSON.parse(v);
+      } catch (e) { return d; }
+    },
+    async set(k, v) {
+      try {
+        if (typeof PDA_storage !== 'undefined') await PDA_storage.set(`deal.${k}`, v);
+        else if (typeof GM_setValue === 'function') GM_setValue(`deal.${k}`, v);
+        else if (GM4 && typeof GM4.setValue === 'function') await GM4.setValue(`deal.${k}`, v);
+        else localStorage.setItem(`mentat.deal.${k}`, JSON.stringify(v));
+      } catch (e) { /* keep going in memory */ }
+    },
+  };
+  const cfg = Object.assign({ pos: null, panelPos: null, open: false, tab: 'deals', type: '*', minDisc: 10, minValue: 0, sort: 'disc', src: 'both', sound: true, vibrate: true, notify: true }, await store.get('cfg', {}));
+  const saveCfg = () => store.set('cfg', cfg);
+
+  // ---- HTTP: Torn PDA's handler, the script manager's, or fetch ----
+  function gmRequest(method, url, headers, data) {
+    return new Promise((resolve, reject) => GM_xmlhttpRequest({
+      method, url, headers, data, timeout: 20000,
+      onload: r => resolve({ status: r.status, text: r.responseText }),
+      onerror: () => reject(new Error('network')), ontimeout: () => reject(new Error('timeout')),
+    }));
+  }
+  async function xhr(method, url, headers = {}, data) {
+    if (isPda) {
+      const x = method === 'POST' ? await PDA_httpPost(url, headers, data) : await PDA_httpGet(url, headers);
+      return { status: Number(x.status), text: x.responseText };
+    }
+    if (typeof GM_xmlhttpRequest === 'function') return gmRequest(method, url, headers, data);
+    if (GM4 && typeof GM4.xmlHttpRequest === 'function') {
+      const x = await GM4.xmlHttpRequest({ method, url, headers, data, timeout: 20000 });
+      return { status: Number(x.status), text: x.responseText };
+    }
+    const x = await fetch(url, { method, headers, body: data });
+    return { status: x.status, text: await x.text() };
+  }
+  const parse = t => { try { return JSON.parse(t); } catch (e) { return null; } };
+  async function server(method, path, body, token) {
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const r = await xhr(method, `${SERVER}/api/v1/${path}`, headers, method === 'POST' ? JSON.stringify(body || {}) : undefined);
+    return { status: r.status, json: parse(r.text) };
+  }
+
+  // ---- Sign-in: the Mentat server checks you're in the faction, then forgets the key ----
+  let session = await store.get('session', '');
+  let me = await store.get('me', null);
+  let liveKey = pdaKey ? '' : await store.get('liveKey', '');
+  const myKey = () => pdaKey || liveKey;
+  let signError = '';
+  async function signIn(key) {
+    signError = '';
+    let r;
+    try { r = await server('POST', 'login', { key, device: isPda ? 'Torn PDA Deal finder' : 'Deal finder (browser)' }); } catch (e) { signError = "Couldn't reach the Mentat server."; return false; }
+    if (r.status === 200 && r.json && r.json.session) {
+      session = r.json.session;
+      me = { ...r.json.me, checkedAt: Date.now() };
+      await store.set('session', session);
+      await store.set('me', me);
+      await store.set('refusedAt', 0);
+      // Browsers keep the key on this device: market values and item market prices come with it (only ever sent to api.torn.com).
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      return true;
+    }
+    if (r.status === 403) await store.set('refusedAt', Date.now());
+    signError = (r.json && r.json.error) || "Couldn't sign in. Try again.";
+    return false;
+  }
+  async function signOut() {
+    if (session) server('POST', 'logout', {}, session).catch(() => {});
+    session = ''; me = null;
+    await store.set('session', '');
+    await store.set('me', null);
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); }
+    render(true);
+  }
+  // Signed out on the server (expired, or signed out elsewhere): sign in again with Torn PDA's key.
+  async function signedOut() {
+    session = '';
+    await store.set('session', '');
+    if (pdaKey) await signIn(pdaKey);
+  }
+
+  // ---- Torn API with your key: at most 20 calls a minute from this script ----
+  let calls = [];
+  let tornPausedUntil = 0;
+  let tornError = '';
+  async function torn(path) {
+    const key = myKey();
+    if (!key) throw Object.assign(new Error('No API key'), { kind: 'nokey' });
+    calls = calls.filter(t => Date.now() - t < MIN);
+    if (calls.length >= 20 || Date.now() < tornPausedUntil) throw Object.assign(new Error('Waiting for Torn'), { kind: 'busy' });
+    calls.push(Date.now());
+    const sep = path.includes('?') ? '&' : '?';
+    const r = await fetch(`https://api.torn.com${path}${sep}key=${key}&comment=Mentat`);
+    const d = await r.json();
+    if (d && d.error) {
+      const code = d.error.code;
+      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); tornError = 'Torn rejected your API key: sign out and in again.'; }
+      if (code === 5) { tornPausedUntil = Date.now() + MIN; tornError = 'Torn says too many requests: pausing a minute.'; }
+      if ([8, 9, 14].includes(code)) { tornPausedUntil = Date.now() + 5 * MIN; tornError = `Torn says: ${d.error.error}. Pausing 5 minutes.`; }
+      throw Object.assign(new Error(d.error.error || 'Torn error'), { kind: 'torn', code });
+    }
+    tornError = '';
+    return d;
+  }
+
+  // ---- Item list (market values): Torn, once every 6 hours ----
+  // items: id -> [name, type, market value]
+  let catalog = await store.get('catalog', null);
+  let catalogBusy = false;
+  async function catalogTick() {
+    if (catalogBusy || (catalog && Date.now() - catalog.at < 6 * 3600 * SEC)) return;
+    catalogBusy = true;
+    try {
+      const d = await torn('/v2/torn/items');
+      const items = {};
+      for (const it of d.items || []) if (it.is_tradable && it.value && it.value.market_price) items[it.id] = [it.name, it.type, it.value.market_price];
+      catalog = { at: Date.now(), items };
+      await store.set('catalog', catalog);
+      dirty = true;
+    } catch (e) { /* tornError says why; tried again next tick */ }
+    finally { catalogBusy = false; }
+  }
+  const nameOf = id => (catalog && catalog.items[id] ? catalog.items[id][0] : `Item ${id}`);
+  const mvOf = id => (catalog && catalog.items[id] ? catalog.items[id][2] : 0);
+  const typeOf = id => (catalog && catalog.items[id] ? catalog.items[id][1] : '');
+
+  // ---- Bazaar prices: Weav3r (no key) ----
+  const WEAV3R = 'https://weav3r.dev/api/marketplace';
+  let bz = await store.get('bz', null); // { at, items: id -> [lowest, bazaars] }
+  let bzBusy = false, bzError = '';
+  async function bazaarTick() {
+    if (bzBusy || (bz && Date.now() - bz.at < 10 * MIN)) return;
+    bzBusy = true;
+    try {
+      const r = await xhr('GET', WEAV3R, { Accept: 'application/json' });
+      const d = r.status === 200 ? parse(r.text) : null;
+      if (!d) throw new Error(r.status === 429 ? 'Weav3r rate limit reached' : `Weav3r said ${r.status}`);
+      const items = {};
+      for (const it of d.items || []) if (it.item_id > 0 && it.lowest_price) items[it.item_id] = [it.lowest_price, it.total_bazaars || 0];
+      bz = { at: Date.now(), items };
+      bzError = '';
+      store.set('bz', bz);
+      dirty = true;
+    } catch (e) { bzError = e.message || "Couldn't reach Weav3r"; bz = bz ? { ...bz, at: Date.now() - 8 * MIN } : { at: Date.now() - 8 * MIN, items: {} }; } // try again in 2 min
+    finally { bzBusy = false; }
+  }
+  // One item's bazaars, cheapest first (kept 10 minutes).
+  const bzl = new Map(); // id -> { at, listings: [{ player, name, price, quantity }], error }
+  const bzlBusy = new Set();
+  async function loadBazaars(id) {
+    if (bzlBusy.has(id)) return;
+    bzlBusy.add(id);
+    render();
+    try {
+      const r = await xhr('GET', `${WEAV3R}/${id}`, { Accept: 'application/json' });
+      const d = r.status === 200 ? parse(r.text) : null;
+      if (!d) throw new Error(`Weav3r said ${r.status}`);
+      const listings = (d.listings || []).map(l => ({ player: l.player_id, name: l.player_name, price: l.price, quantity: l.quantity })).sort((a, b) => a.price - b.price).slice(0, 15);
+      bzl.set(id, { at: Date.now(), listings });
+    } catch (e) { bzl.set(id, { at: Date.now(), listings: [], error: e.message }); }
+    finally { bzlBusy.delete(id); dirty = true; render(); }
+  }
+
+  // ---- Item market: Torn, one request per item ----
+  const live = new Map(); // id -> { at, lowest, listings: [{ price, amount }], error }
+  const liveBusy = new Set();
+  async function loadMarket(id) {
+    if (liveBusy.has(id)) return;
+    liveBusy.add(id);
+    render();
+    try {
+      const d = await torn(`/v2/market/${id}/itemmarket?limit=20`);
+      const m = d.itemmarket || {};
+      const listings = (m.listings || []).map(l => ({ price: l.price, amount: l.amount })).sort((a, b) => a.price - b.price).slice(0, 10);
+      live.set(id, { at: Date.now(), lowest: listings.length ? listings[0].price : 0, listings });
+    } catch (e) { if (e.kind !== 'busy') live.set(id, { at: Date.now(), lowest: 0, listings: [], error: e.message }); }
+    finally { liveBusy.delete(id); dirty = true; render(); }
+  }
+
+  // ---- Your deal alerts: kept with your Mentat settings on the server (the 'market.dealAlerts' unit) ----
+  const UNIT = 'market.dealAlerts';
+  const PCTS = [1, 2, 5, 10, 15, 20, 25, 30, 40, 50];
+  const DAYS = [3, 7, 14, 30];
+  const BLANK = { scope: 'type', item: 0, itemText: '', type: '', minValue: 0, pct: 15, price: 0, unit: 0, total: 0, hist: 0, days: 14, market: false, every: 10, urgent: false, name: '' };
+  let rules = await store.get('rules', []);
+  let rulesAt = 0, rulesError = '', rulesBusy = false;
+  async function loadRules(force = false) {
+    if (rulesBusy || (!force && Date.now() - rulesAt < 5 * MIN)) return;
+    rulesBusy = true;
+    try {
+      const r = await server('GET', `settings?units=${UNIT}`, null, session);
+      if (r.status === 401) { await signedOut(); return; }
+      if (r.status !== 200 || !r.json) throw new Error((r.json && r.json.error) || `The Mentat server said ${r.status}.`);
+      const u = r.json.units && r.json.units[UNIT];
+      rules = u && Array.isArray(u.v) ? u.v : [];
+      rulesAt = Date.now();
+      rulesError = '';
+      store.set('rules', rules);
+      dirty = true;
+    } catch (e) { rulesError = e.message || "Couldn't reach the Mentat server."; rulesAt = Date.now() - 4 * MIN; }
+    finally { rulesBusy = false; render(); }
+  }
+  async function saveRules(next) {
+    // POST: Torn PDA's script handlers only send GET and POST (the server takes POST like PUT here).
+    const r = await server('POST', 'settings', { units: { [UNIT]: next } }, session);
+    if (r.status === 401) { await signedOut(); throw new Error('Signed out: sign in again.'); }
+    if (r.status !== 200 || !r.json) throw new Error((r.json && r.json.error) || `The Mentat server said ${r.status}.`);
+    if (!r.json.revs || !r.json.revs[UNIT]) throw new Error('Your Mentat server needs an update for deal alerts.');
+    rules = next;
+    rulesAt = Date.now();
+    store.set('rules', rules);
+    dirty = true;
+  }
+  // Checks a rule like the app does (features/deals.js cleanRule).
+  function cleanRule(r) {
+    const n = (v, lo, hi) => { v = Number(v) || 0; return v < lo ? lo : v > hi ? hi : v; };
+    const now = Date.now();
+    const out = {
+      id: typeof r.id === 'string' && /^[\w-]{1,24}$/.test(r.id) ? r.id : `d${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      on: r.on !== false, name: String(r.name || '').slice(0, 60),
+      scope: ['any', 'item', 'type'].includes(r.scope) ? r.scope : 'any',
+      item: Math.floor(n(r.item, 0, 1e7)), type: String(r.type || '').slice(0, 40), minValue: Math.floor(n(r.minValue, 0, 1e13)),
+      pct: n(r.pct, 0, 100), price: Math.floor(n(r.price, 0, 1e13)), unit: Math.floor(n(r.unit, 0, 1e13)), total: Math.floor(n(r.total, 0, 1e14)),
+      hist: PCTS.includes(Number(r.hist)) ? Number(r.hist) : 0, days: DAYS.includes(Number(r.days)) ? Number(r.days) : 14,
+      market: !!r.market, every: Math.floor(n(r.every || 10, 2, 120)), urgent: !!r.urgent,
+      createdAt: Number(r.createdAt) || now, updatedAt: now,
+    };
+    if (out.scope === 'item' && !out.item) throw new Error('Pick an item.');
+    if (out.scope === 'type' && !out.type) throw new Error('Pick a category.');
+    if (!(out.pct || out.price || out.unit || out.total || out.hist)) throw new Error('Set at least one threshold.');
+    if (out.scope !== 'item') out.item = 0;
+    if (out.scope !== 'type') out.type = '';
+    return out;
+  }
+
+  // "Cheapest N%" cut-offs from the server's price history: key `${days}:${src}` -> { at, p, items }
+  const cuts = new Map();
+  let cutsError = '';
+  async function cutsTick() {
+    const need = new Set(rules.filter(r => r.on && r.hist).map(r => `${r.days}:${cfg.src}`));
+    for (const k of need) {
+      const c = cuts.get(k);
+      if (c && Date.now() - c.at < 30 * MIN) continue;
+      cuts.set(k, { at: Date.now(), p: PCTS, items: c ? c.items : {} });
+      const [days, src] = k.split(':');
+      try {
+        const r = await server('GET', `deals/history?days=${days}&src=${src}`, null, session);
+        if (r.status === 404) throw new Error('Your Mentat server needs an update for "cheapest N%" alerts.');
+        if (r.status !== 200 || !r.json) throw new Error(`Price history: the Mentat server said ${r.status}.`);
+        cuts.set(k, { at: Date.now(), p: r.json.p || PCTS, items: r.json.items || {} });
+        cutsError = '';
+        dirty = true;
+      } catch (e) { cutsError = e.message; }
+      return; // one a tick
+    }
+  }
+
+  // ---- The tests (the same as the app's, features/deals.js) ----
+  function meets(r, d) {
+    if (!d.price) return false;
+    if (r.price && d.price > r.price) return false;
+    if ((r.pct || r.unit || r.total) && !d.mv) return false;
+    if (r.pct && (1 - d.price / d.mv) * 100 < r.pct) return false;
+    if (r.unit && d.mv - d.price < r.unit) return false;
+    if (r.hist) { if (!d.cut) return null; if (d.price > d.cut) return false; }
+    if (r.total) { if (d.total === null || d.total === undefined) return null; if (d.total < r.total) return false; }
+    return true;
+  }
+  // Cheapest price from the chosen source, where, and the gain over every listing under value there.
+  function best(id) {
+    const mv = mvOf(id);
+    let m = null, b = null;
+    if (cfg.src !== 'bazaar') {
+      const l = live.get(id);
+      if (l && l.lowest && Date.now() - l.at < 30 * MIN) m = { price: l.lowest, where: 'market', at: l.at, total: mv ? l.listings.filter(x => x.price < mv).reduce((s, x) => s + (mv - x.price) * x.amount, 0) : null };
+    }
+    if (cfg.src !== 'market' && bz && bz.items[id]) {
+      const l = bzl.get(id);
+      const fresh = l && l.listings.length && Date.now() - l.at < 30 * MIN;
+      const price = fresh ? l.listings[0].price : bz.items[id][0];
+      b = { price, where: 'bazaar', at: fresh ? l.at : bz.at, player: fresh ? l.listings[0].player : 0, bazaars: bz.items[id][1], total: fresh && mv ? l.listings.filter(x => x.price < mv).reduce((s, x) => s + (mv - x.price) * x.quantity, 0) : null };
+    }
+    if (m && (!b || m.price <= b.price)) return m;
+    return b;
+  }
+  function scopeIds(r) {
+    if (!catalog) return [];
+    if (r.scope === 'item') return catalog.items[r.item] ? [r.item] : [];
+    const out = [];
+    for (const [id, it] of Object.entries(catalog.items)) {
+      if (r.scope === 'type' && it[1] !== r.type) continue;
+      if (r.minValue && it[2] < r.minValue) continue;
+      out.push(Number(id));
+    }
+    return out;
+  }
+
+  let alerted = await store.get('alerted', {}); // rule id -> item id -> { p, t }
+  let hits = await store.get('hits', []);
+  let matches = {}, waiting = {};
+  let dirty = true, evalAt = 0;
+  const bzAsked = new Map();
+  async function evaluate() {
+    evalAt = Date.now();
+    dirty = false;
+    if (!catalog) return;
+    const now = Date.now();
+    // Another tab may have alerted already: start from what's saved.
+    alerted = await store.get('alerted', alerted);
+    let changed = false;
+    const fresh = [], ask = [];
+    matches = {}; waiting = {};
+    for (const r of rules) {
+      if (!r.on) continue;
+      const c = r.hist ? cuts.get(`${r.days}:${cfg.src}`) : null;
+      const ci = c ? (c.p || PCTS).indexOf(r.hist) : -1;
+      const got = [];
+      let wait = 0;
+      for (const id of scopeIds(r)) {
+        const b = best(id);
+        if (!b) continue;
+        const mv = mvOf(id);
+        const row = c && c.items[id];
+        const cut = row && ci >= 0 ? row[1 + ci] : 0;
+        const ok = meets(r, { price: b.price, mv, total: b.total, cut });
+        if (ok === null) { wait++; if (r.total && b.where === 'bazaar' && b.total === null) ask.push(id); }
+        if (ok) got.push({ id, ...b, mv, cut });
+      }
+      got.sort((a, b) => (b.mv ? 1 - b.price / b.mv : 0) - (a.mv ? 1 - a.price / a.mv : 0));
+      matches[r.id] = got.slice(0, 100);
+      waiting[r.id] = wait;
+      const seen = alerted[r.id] || (alerted[r.id] = {});
+      const newOnes = [];
+      const hit = new Set();
+      for (const g of got) {
+        hit.add(String(g.id));
+        const s = seen[g.id];
+        if (!s || g.price < s.p) { newOnes.push(g); seen[g.id] = { p: g.price, t: now }; changed = true; }
+        else if (now - s.t > MIN) { s.t = now; changed = true; }
+      }
+      for (const [id, s] of Object.entries(seen)) if (!hit.has(id) && now - s.t > 30 * MIN) { delete seen[id]; changed = true; }
+      if (newOnes.length) fresh.push({ r, items: newOnes });
+    }
+    const ids = new Set(rules.map(r => r.id));
+    for (const k of Object.keys(alerted)) if (!ids.has(k)) { delete alerted[k]; changed = true; }
+    if (changed) await store.set('alerted', alerted);
+    for (const f of fresh) fire(f.r, f.items);
+    for (const id of [...new Set(ask)].filter(id => now - (bzAsked.get(id) || 0) > 10 * MIN).slice(0, 3)) { bzAsked.set(id, now); loadBazaars(id); }
+    render();
+  }
+
+  // ---- Alerts: a card on the page, a sound and a buzz; a desktop notification where the script manager has them ----
+  const linkOf = g => (g.where === 'bazaar' && g.player ? `https://www.torn.com/bazaar.php?userId=${g.player}#/` : `https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${g.id}`);
+  const scopeText = r => (r.scope === 'item' ? nameOf(r.item) : r.scope === 'type' ? r.type : 'Any item') + (r.scope !== 'item' && r.minValue ? ` worth ${money(r.minValue)}+` : '');
+  function ruleText(r) {
+    const t = [];
+    if (r.pct) t.push(`${r.pct}% under value`);
+    if (r.price) t.push(`at or below ${money(r.price)}`);
+    if (r.unit) t.push(`+${money(r.unit)} a unit`);
+    if (r.total) t.push(`+${money(r.total)} in total`);
+    if (r.hist) t.push(`cheapest ${r.hist}% of ${r.days} days`);
+    return t.join(' · ');
+  }
+  const off = g => (g.mv ? `${((1 - g.price / g.mv) * 100).toFixed(1)}% off` : '');
+  function fire(r, items) {
+    const label = r.name || scopeText(r);
+    const top = items[0];
+    const title = items.length === 1 ? `Deal: ${nameOf(top.id)} ${money(top.price, true)}${top.mv ? ` (${off(top)})` : ''}` : `${items.length} deals: ${label}`;
+    const body = items.length === 1 ? `In a ${top.where === 'bazaar' ? 'bazaar' : 'the item market'}${top.mv ? `, value ${money(top.mv, true)}` : ''}. Alert "${label}": ${ruleText(r)}.`
+      : `${items.slice(0, 3).map(g => `${nameOf(g.id)} ${money(g.price)} ${off(g)}`).join(' · ')}${items.length > 3 ? ` · +${items.length - 3} more` : ''}`;
+    for (const g of items.slice(0, 20)) hits.unshift({ at: Date.now(), rule: r.id, label, id: g.id, price: g.price, mv: g.mv, where: g.where, player: g.player || 0 });
+    hits = hits.slice(0, 60);
+    store.set('hits', hits);
+    card(title, body, linkOf(top), r.urgent);
+    if (cfg.sound) beep(r.urgent);
+    if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate(r.urgent ? [200, 100, 200, 100, 200] : [150, 80, 150]); } catch (e) { /* not allowed */ } }
+    if (cfg.notify && !isPda) {
+      try {
+        if (typeof GM_notification === 'function') GM_notification({ title, text: body, timeout: r.urgent ? 0 : 15000, onclick: () => window.open(linkOf(top), '_blank') });
+        else if (GM4 && typeof GM4.notification === 'function') GM4.notification({ title, text: body, onclick: () => window.open(linkOf(top), '_blank') });
+      } catch (e) { /* the card is enough */ }
+    }
+  }
+  let audio = null;
+  function beep(urgent) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audio.currentTime;
+      (urgent ? [880, 1175, 880, 1175] : [1047, 1319]).forEach((f, i) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t0 + i * 0.18);
+        g.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.18 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.18 + 0.6);
+        o.connect(g).connect(audio.destination);
+        o.start(t0 + i * 0.18); o.stop(t0 + i * 0.18 + 0.65);
+      });
+    } catch (e) { /* no sound before a tap on some phones */ }
+  }
+
+  // ---- Shadow root, styles (as Mugger's) ----
+  const host = document.createElement('div');
+  host.id = 'mentat-deals';
+  host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147482999;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .fab { position: fixed; width: 46px; height: 46px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; pointer-events: auto;
+      display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,.55); -webkit-tap-highlight-color: transparent; font: 600 11px/1 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .fab svg { width: 24px; height: 24px; fill: #e9cf9f; pointer-events: none; }
+    .fab .t { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); padding: 2px 6px; border-radius: 9px; white-space: nowrap;
+      background: #2c2924; border: 1.5px solid #4a4339; color: #f6f1e9; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+    .fab .t:empty { display: none; }
+    .fab.ok .t { border-color: #57a64a; color: #9fde8e; }
+    .fab.upd::after { content: ''; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: #4ea1e8; border: 2px solid #1a1714; }
+    .panel { position: fixed; right: 12px; top: 56px; width: 470px; max-height: calc(100vh - 72px); display: flex; flex-direction: column; pointer-events: auto;
+      background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
+      font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    @media (max-width: 640px) { .panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; } }
+    .panel[hidden] { display: none; }
+    .head { padding: 10px 12px 8px; border-bottom: 1px solid #3a342c; background: #23201c; }
+    .row1 { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .grip { color: #a99d8c; font-size: 16px; line-height: 1; flex: none; }
+    .panel.dragging { opacity: .92; }
+    .title { font-weight: 700; color: #e9cf9f; font-size: 15px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .iconbtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 16px/1 inherit; cursor: pointer; flex: none; }
+    .tabs { display: flex; gap: 6px; margin-top: 8px; }
+    .tabs button { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid #4a4339; background: #2c2924; color: #ded4c6; font: 600 13px inherit; font-family: inherit; cursor: pointer; }
+    .tabs button.on { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+    .body { overflow-y: auto; padding: 10px 12px 14px; -webkit-overflow-scrolling: touch; }
+    .note { padding: 8px 10px; border-radius: 8px; background: #2c2924; border: 1px solid #5a5145; margin: 0 0 10px; }
+    .note.update { border-color: #4ea1e8; background: #16263a; }
+    .ok { color: #9fde8e; } .warn { color: #ffcf8f; } .bad { color: #ff8a84; } .muted { color: #c4b8a8; }
+    .small { font-size: 12.5px; color: #c4b8a8; }
+    select, input { padding: 7px 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; color: #f6f1e9; font: 14px inherit; font-family: inherit; }
+    input[type=number] { width: 90px; }
+    .btn { padding: 7px 10px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 13px inherit; font-family: inherit; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+    .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
+    .btn.danger { border-color: #c4554e; }
+    .btn.sm { padding: 4px 8px; font-size: 12px; }
+    .btn[disabled] { opacity: .5; }
+    .join { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+    .join input:not([type]), .join input[type=password] { flex: 1; min-width: 0; }
+    h3 { font-size: 13px; color: #e9cf9f; margin: 14px 0 4px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .opts { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
+    .opts label { display: inline-flex; align-items: center; gap: 6px; }
+    .opts select, .opts input { padding: 5px 6px; font-size: 13px; }
+    .opts input[type=number] { width: 72px; }
+    input[type=checkbox] { width: 18px; height: 18px; accent-color: #b07a22; flex: none; }
+    ul.list { list-style: none; margin: 0; padding: 0; }
+    .list li { padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    .list .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+    .list .nm { color: #f6f1e9; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .list .sc { margin-left: auto; }
+    .list .line { margin-top: 3px; font-size: 13px; display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; }
+    .pill { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; background: #3a352e; color: #f6f1e9; font-variant-numeric: tabular-nums; }
+    .pill.ok { background: #233a1f; color: #a8e39a; } .pill.warn { background: #3f2f14; color: #ffcf8f; } .pill.info { background: #1d2c3d; color: #9cc9f5; }
+    .big { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .det { margin-top: 6px; padding: 8px; border-radius: 8px; background: #16140f; font-size: 12.5px; color: #ded4c6; }
+    .det table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+    .det td, .det th { text-align: left; padding: 2px 4px; border-bottom: 1px solid #2f2c27; font-weight: 400; }
+    .det th { color: #e9cf9f; }
+    .form { padding: 10px; border-radius: 10px; background: #16140f; border: 1px solid #3a342c; margin: 8px 0; }
+    .form .opts { margin-bottom: 6px; }
+    .err { color: #ff8a84; margin: 6px 0; }
+    .settings label.chk { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2f2c27; }
+    a { color: #e9cf9f; }
+    .cards { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 6px; }
+    .card { pointer-events: auto; background: #1e1c19; color: #f6f1e9; border: 1px solid #57a64a; border-radius: 10px; padding: 9px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.6);
+      font: 13.5px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; gap: 8px; align-items: flex-start; }
+    .card.urgent { border-color: #e0912d; background: #2a1f10; }
+    .card b { display: block; color: #a8e39a; font-size: 14px; }
+    .card.urgent b { color: #ffcf8f; }
+    .card .tx { flex: 1; min-width: 0; }
+  </style><div class="cards"></div>`;
+  document.documentElement.appendChild(host);
+  const cards = root.querySelector('.cards');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function money(n, exact = false) {
+    n = Number(n) || 0;
+    if (exact) return `$${Math.round(n).toLocaleString('en-US')}`;
+    const a = Math.abs(n);
+    return a >= 1e9 ? `$${(n / 1e9).toFixed(a >= 1e10 ? 1 : 2)}B` : a >= 1e6 ? `$${(n / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M` : a >= 1e4 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n).toLocaleString('en-US')}`;
+  }
+  const num = n => Number(n || 0).toLocaleString('en-US');
+  const ago = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / SEC)); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`; };
+  function card(title, body, url, urgent) {
+    const c = document.createElement('div');
+    c.className = `card${urgent ? ' urgent' : ''}`;
+    c.setAttribute('role', 'alert');
+    c.innerHTML = `<div class="tx"><b>${esc(title)}</b>${esc(body)}</div><a class="btn sm primary" href="${esc(url)}">Open</a><button class="btn sm" aria-label="Dismiss">✕</button>`;
+    c.querySelector('button').addEventListener('click', () => c.remove());
+    cards.prepend(c);
+    while (cards.children.length > 4) cards.lastChild.remove();
+    if (!urgent) setTimeout(() => c.remove(), 25 * SEC);
+  }
+
+  // ---- The button (drag to move; a tap opens the panel) ----
+  const MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 11.4 12.6 3.4A2 2 0 0 0 11.2 3H5a2 2 0 0 0-2 2v6.2c0 .5.2 1 .6 1.4l8 8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8zM7.5 9A1.5 1.5 0 1 1 7.5 6a1.5 1.5 0 0 1 0 3zm5.3 7.3-1 1-1.1-1.1a3 3 0 0 1-2.2-.3l.6-1.2c.6.3 1.3.4 1.6.1.3-.3.2-.6-.4-1.3-.9-.9-1.5-1.8-.6-2.7.4-.4 1-.6 1.6-.5l1-1 .8.8-.9.9c.3.1.6.3.8.5l-.7 1.1c-.4-.3-.9-.4-1.1-.2-.3.3 0 .6.5 1.2.9.9 1.5 1.8.5 2.8-.5.5-1.1.6-1.7.6z"/></svg>';
+  const fab = document.createElement('div');
+  fab.className = 'fab';
+  fab.setAttribute('role', 'button');
+  fab.setAttribute('aria-label', 'Mentat Deal finder');
+  fab.innerHTML = `${MARK_SVG}<span class="t"></span>`;
+  root.appendChild(fab);
+  const clampX = x => Math.max(4, Math.min(window.innerWidth - 50, x));
+  const clampY = y => Math.max(4, Math.min(window.innerHeight - 66, y));
+  function placeFab() {
+    const p = cfg.pos;
+    fab.style.left = `${clampX(p ? p.x * window.innerWidth : window.innerWidth - 54)}px`;
+    fab.style.top = `${clampY(p ? p.y * window.innerHeight : (isPda ? 290 : 230))}px`; // below Mugger's button
+  }
+  placeFab();
+  window.addEventListener('resize', placeFab);
+  (function drag() {
+    let start = null;
+    fab.addEventListener('pointerdown', e => {
+      fab.setPointerCapture(e.pointerId);
+      const r = fab.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+    });
+    fab.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 8) start.moved = true;
+      if (start.moved) { fab.style.left = `${clampX(e.clientX - start.dx)}px`; fab.style.top = `${clampY(e.clientY - start.dy)}px`; }
+    });
+    fab.addEventListener('pointerup', () => {
+      if (!start) return;
+      if (start.moved) { cfg.pos = { x: parseFloat(fab.style.left) / window.innerWidth, y: parseFloat(fab.style.top) / window.innerHeight }; saveCfg(); } else togglePanel();
+      start = null;
+    });
+    fab.addEventListener('pointercancel', () => { start = null; });
+    fab.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    fab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); } });
+    fab.tabIndex = 0;
+  })();
+
+  // ---- The panel (drag its title bar to move it) ----
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Deal finder');
+  panel.innerHTML = `<div class="head">
+      <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">Deal finder</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
+      <div class="tabs" id="tabs"></div>
+    </div><div class="body" id="body"></div>`;
+  root.appendChild(panel);
+  const $ = id => panel.querySelector(`#${id}`);
+  let view = 'main';
+  let openItem = 0;
+  let draft = { ...BLANK }, editing = '', formError = '';
+  function placePanel() {
+    const p = cfg.panelPos;
+    const st = panel.style;
+    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = ''; return; }
+    const w = Math.min(p.w || 470, window.innerWidth - 8);
+    const left = Math.max(4, Math.min(window.innerWidth - w - 4, p.x * window.innerWidth));
+    const top = Math.max(4, Math.min(window.innerHeight - 120, p.y * window.innerHeight));
+    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${Math.max(160, window.innerHeight - top - 8)}px` });
+  }
+  window.addEventListener('resize', placePanel);
+  (function dragPanel() {
+    const handle = panel.querySelector('.row1');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || e.button > 0) return;
+      const r = panel.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, x: e.clientX, y: e.clientY, moved: false };
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!start) return;
+      if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
+      start.moved = true;
+      panel.classList.add('dragging');
+      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w) };
+      placePanel();
+    });
+    const end = () => {
+      if (!start) return;
+      panel.classList.remove('dragging');
+      if (start.moved) { const r = panel.getBoundingClientRect(); cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width) }; saveCfg(); }
+      start = null;
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  })();
+  placePanel();
+  let stopped = false;
+  HUB.onOpen = () => togglePanel(true);
+  HUB.onOff = () => { stopped = true; host.remove(); };
+  HUB.onSolo = solo => { fab.style.display = solo ? 'none' : ''; };
+  if (HUB.solo) fab.style.display = 'none';
+  function togglePanel(show = panel.hidden) {
+    panel.hidden = !show;
+    cfg.open = show;
+    saveCfg();
+    view = 'main';
+    if (show && session) loadRules(true);
+    render(true);
+  }
+
+  // ---- Updates ----
+  const newer = (a, b) => {
+    const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  let latest = '', latestAt = 0;
+  async function updateTick() {
+    if (Date.now() - latestAt < 60 * MIN) return;
+    latestAt = Date.now();
+    try { const r = await server('GET', 'scripts', null, session); if (r.status === 200 && r.json) latest = r.json['mentat-deals'] || ''; } catch (e) { /* next hour */ }
+  }
+  const updateReady = () => newer(latest, VERSION);
+  function updateHtml() {
+    if (!updateReady()) return '';
+    const how = isPda ? `Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page.`
+      : /userscripts/i.test(handler) ? 'Userscripts (Safari): open the script address in Safari, then the Userscripts extension, and install the update.'
+        : 'Your script manager opens its update screen: click <b>Update</b>, then reload this page.';
+    return `<div class="note update"><b>Update available: ${esc(latest)}</b> <span class="small">(you have ${VERSION})</span>
+      ${isPda ? '' : '<div class="join"><button class="btn primary" data-act="update">Update now</button></div>'}
+      <p class="small" style="margin:6px 0 0">${how}</p><div class="join"><input readonly value="${SCRIPT_URL}" aria-label="Script address"></div></div>`;
+  }
+
+  // ---- Views ----
+  function signInHtml() {
+    return `<p>The Deal finder is for members of the faction's Mentat server. Sign in once with your Torn API key: the Mentat server checks your faction and forgets the key.</p>
+      ${pdaKey ? '<p class="muted">Using the API key you gave Torn PDA.</p><div class="join"><button class="btn primary" data-act="signin">Sign in</button></div>'
+        : `<p class="small">In a browser the key stays on this device (the script's own storage) to read market values and item market prices from Torn; it's only ever sent to api.torn.com. A Public or Limited key is enough.</p>
+           <div class="join"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="API key" aria-label="Torn API key"><button class="btn primary" data-act="signin">Sign in</button></div>`}
+      ${signError ? `<div class="err">${esc(signError)}</div>` : ''}
+      <p class="small"><a href="${GUIDE}" target="_blank" rel="noopener">How it works and what it reads</a></p>`;
+  }
+  const types = () => {
+    const t = {};
+    if (catalog) for (const it of Object.values(catalog.items)) t[it[1]] = (t[it[1]] || 0) + 1;
+    return t;
+  };
+  const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const wherePill = w => `<span class="pill ${w === 'bazaar' ? 'info' : ''}">${w === 'bazaar' ? 'bazaar' : 'market'}</span>`;
+  const statusLine = () => [
+    !catalog ? (catalogBusy ? 'Loading market values from Torn…' : 'No market values yet.') : '',
+    bz ? `Bazaars: Weav3r ${ago(bz.at)}.` : bzBusy ? 'Loading bazaar prices…' : '',
+    bzError ? `<span class="bad">${esc(bzError)}</span>` : '',
+    tornError ? `<span class="bad">${esc(tornError)}</span>` : '',
+  ].filter(Boolean).join(' ');
+
+  function dealsHtml() {
+    const T = types();
+    const rows = [];
+    if (catalog) {
+      const ids = new Set([...(bz ? Object.keys(bz.items).map(Number) : []), ...live.keys()]);
+      for (const id of ids) {
+        const it = catalog.items[id];
+        if (!it || (cfg.type !== '*' && it[1] !== cfg.type) || (cfg.minValue && it[2] < cfg.minValue)) continue;
+        const b = best(id);
+        if (!b || !it[2]) continue;
+        const disc = 1 - b.price / it[2];
+        if (disc * 100 < cfg.minDisc) continue;
+        rows.push({ id, b, mv: it[2], disc, gain: b.total !== null && b.total !== undefined ? b.total : it[2] - b.price });
+      }
+    }
+    rows.sort(cfg.sort === 'gain' ? (a, b) => b.gain - a.gain : (a, b) => b.disc - a.disc);
+    return `<div class="opts">
+        <select data-cfg="type">${opt('*', cfg.type, `All categories`)}${Object.keys(T).sort().map(t => opt(t, cfg.type, `${t} (${T[t]})`)).join('')}</select>
+        <label>at least <input type="number" min="0" max="100" data-cfg="minDisc" value="${cfg.minDisc}">% off</label>
+        <label>worth $<input type="number" min="0" step="1000" data-cfg="minValue" value="${cfg.minValue || ''}" placeholder="any">+</label>
+        <select data-cfg="sort">${opt('disc', cfg.sort, 'Biggest discount')}${opt('gain', cfg.sort, 'Biggest gain')}</select>
+      </div>
+      <div class="small" style="margin-bottom:6px">${statusLine()} Prices from ${esc({ both: 'bazaars + item market', bazaar: 'bazaars', market: 'the item market' }[cfg.src])}; item market prices only for items you check.</div>
+      ${rows.length ? `<ul class="list">${rows.slice(0, 80).map(r => itemRow(r)).join('')}</ul>${rows.length > 80 ? `<p class="small">Top 80 of ${num(rows.length)}.</p>` : ''}`
+        : `<p class="muted">${catalog && bz ? `Nothing at ${cfg.minDisc}% or more under value right now.` : 'Loading…'}</p>`}
+      <p class="small">Market value is Torn's estimate, so check recent sales before buying. Bazaar prices can be minutes old; a cheap bazaar may already be sold out.</p>`;
+  }
+  function itemRow(r) {
+    const open = openItem === r.id;
+    const l = live.get(r.id), bl = bzl.get(r.id);
+    return `<li><div class="top"><a class="nm" data-item="${r.id}">${esc(nameOf(r.id))}</a><span class="small">${esc(typeOf(r.id))}</span>
+        <span class="sc big ok">${(r.disc * 100).toFixed(1)}% off</span></div>
+      <div class="line"><b>${money(r.b.price, true)}</b> ${wherePill(r.b.where)} <span class="small">value ${money(r.mv)}</span>
+        <span class="small">${r.b.total !== null && r.b.total !== undefined ? `gain ${money(r.b.total)} total` : `+${money(r.mv - r.b.price)} a unit`}</span>
+        ${r.b.bazaars ? `<span class="small">${r.b.bazaars} bazaars</span>` : ''}<span class="small">${ago(r.b.at)}</span></div>
+      ${open ? `<div class="det">
+        <div class="join"><a class="btn sm primary" href="${esc(linkOf({ ...r.b, id: r.id }))}">${r.b.where === 'bazaar' && r.b.player ? 'Open the bazaar' : 'Open item market'}</a>
+          <button class="btn sm" data-bz="${r.id}" ${bzlBusy.has(r.id) ? 'disabled' : ''}>${bzlBusy.has(r.id) ? 'Loading…' : 'Bazaars'}</button>
+          <button class="btn sm" data-mk="${r.id}" ${liveBusy.has(r.id) ? 'disabled' : ''}>${liveBusy.has(r.id) ? 'Checking…' : 'Check item market'}</button>
+          <button class="btn sm" data-alertfor="${r.id}">🔔 Alert</button></div>
+        ${bl ? (bl.listings.length ? `<table><tr><th>Bazaar</th><th>Price</th><th>Qty</th></tr>${bl.listings.slice(0, 8).map(x => `<tr><td><a href="https://www.torn.com/bazaar.php?userId=${x.player}#/">${esc(x.name || `#${x.player}`)}</a></td><td>${money(x.price, true)}</td><td>${num(x.quantity)}</td></tr>`).join('')}</table>` : `<div class="small">${esc(bl.error || 'No bazaars list it.')}</div>`) : ''}
+        ${l ? (l.listings.length ? `<table><tr><th>Item market</th><th>Price</th><th>Qty</th></tr>${l.listings.slice(0, 6).map(x => `<tr><td></td><td>${money(x.price, true)}</td><td>${num(x.amount)}</td></tr>`).join('')}</table><div class="small">Checked ${ago(l.at)}</div>` : `<div class="small">${esc(l.error || 'No item market listings.')}</div>`) : ''}
+      </div>` : ''}</li>`;
+  }
+
+  function alertsHtml() {
+    const T = types();
+    const d = draft;
+    const matchRows = [];
+    for (const r of rules) for (const m of (matches[r.id] || []).slice(0, r.scope === 'item' ? 1 : 15)) matchRows.push({ r, m });
+    matchRows.sort((a, b) => (b.m.mv ? 1 - b.m.price / b.m.mv : 0) - (a.m.mv ? 1 - a.m.price / a.m.mv : 0));
+    return `${rulesError ? `<div class="note bad">${esc(rulesError)}</div>` : ''}${cutsError ? `<div class="note warn">${esc(cutsError)}</div>` : ''}
+      <p class="small" style="margin-top:0">Every threshold you fill in must be met. These are the same alerts as in Mentat's Market → Deal finder; changes here show there too. Alerts go off while a Torn page is open here.</p>
+      ${rules.length ? `<ul class="list">${rules.map(r => {
+        const n = (matches[r.id] || []).length;
+        return `<li><div class="top"><input type="checkbox" data-on="${esc(r.id)}" ${r.on ? 'checked' : ''} aria-label="On"><span class="nm" style="cursor:default">${esc(r.name || scopeText(r))}</span>${r.urgent ? '<span class="pill warn">urgent</span>' : ''}
+          <span class="sc ${n ? 'ok' : 'muted'}">${r.on ? `${num(n)} now` : 'off'}</span></div>
+          <div class="line small">${r.name ? `${esc(scopeText(r))} · ` : ''}${esc(ruleText(r))}${r.market && r.scope !== 'any' ? ` · item market every ${r.every} min` : ''}${r.on && waiting[r.id] ? ` · ${num(waiting[r.id])} checking` : ''}</div>
+          <div class="join"><button class="btn sm" data-edit="${esc(r.id)}">Edit</button><button class="btn sm danger" data-del="${esc(r.id)}">Delete</button></div></li>`;
+      }).join('')}</ul>` : '<p class="muted">No deal alerts yet.</p>'}
+      <div class="form">
+        <b>${editing ? 'Edit alert' : 'New alert'}</b>
+        <div class="opts" style="margin-top:6px"><label>For <select data-f="scope">${opt('any', d.scope, 'Any item')}${opt('item', d.scope, 'One item')}${opt('type', d.scope, 'A category')}</select></label>
+          ${d.scope === 'item' ? `<input data-f="itemText" list="mentat-deal-items" placeholder="Item name" value="${esc(d.itemText || (d.item ? nameOf(d.item) : ''))}" spellcheck="false" style="flex:1;min-width:150px">` : ''}
+          ${d.scope === 'type' ? `<select data-f="type">${opt('', d.type, 'Pick a category')}${Object.keys(T).sort().map(t => opt(t, d.type, t)).join('')}</select>` : ''}
+          ${d.scope !== 'item' ? `<label>worth $<input type="number" min="0" step="1000" data-f="minValue" value="${d.minValue || ''}" placeholder="any">+</label>` : ''}</div>
+        <div class="small">When (leave a box empty to skip it):</div>
+        <div class="opts"><label><input type="number" min="0" max="100" step="0.5" data-f="pct" value="${d.pct || ''}">% under value</label>
+          <label>price ≤ $<input type="number" min="0" data-f="price" value="${d.price || ''}" style="width:110px"></label>
+          <label>gain a unit $<input type="number" min="0" step="1000" data-f="unit" value="${d.unit || ''}"></label>
+          <label>total gain $<input type="number" min="0" step="10000" data-f="total" value="${d.total || ''}" style="width:110px"></label>
+          <label>cheapest <select data-f="hist">${opt(0, d.hist, '–')}${PCTS.map(p => opt(p, d.hist, `${p}%`)).join('')}</select> of <select data-f="days">${DAYS.map(n => opt(n, d.days, `${n} days`)).join('')}</select></label></div>
+        <div class="opts">${d.scope !== 'any' ? `<label><input type="checkbox" data-f="market" ${d.market ? 'checked' : ''}> check item market every <input type="number" min="2" max="120" data-f="every" value="${d.every || 10}" style="width:56px"> min</label>` : ''}
+          <label><input type="checkbox" data-f="urgent" ${d.urgent ? 'checked' : ''}> urgent</label>
+          <input data-f="name" placeholder="Name (optional)" maxlength="60" value="${esc(d.name || '')}" style="flex:1;min-width:120px"></div>
+        <div class="join"><button class="btn primary" data-act="save">${editing ? 'Save' : 'Add alert'}</button>${editing ? '<button class="btn" data-act="cancel">Cancel</button>' : ''}</div>
+        ${formError ? `<div class="err">${esc(formError)}</div>` : ''}
+        <datalist id="mentat-deal-items">${d.scope === 'item' && catalog ? Object.values(catalog.items).map(it => `<option value="${esc(it[0])}">`).join('') : ''}</datalist>
+      </div>
+      ${matchRows.length ? `<h3>Matching now</h3><ul class="list">${matchRows.slice(0, 30).map(({ r, m }) => `<li><div class="top"><a class="nm" href="${esc(linkOf(m))}">${esc(nameOf(m.id))}</a><span class="sc ok big">${off(m) || money(m.price, true)}</span></div>
+        <div class="line"><b>${money(m.price, true)}</b> ${wherePill(m.where)} <span class="small">value ${money(m.mv)}${m.cut ? ` · ≤ ${money(m.cut)} is the cheapest ${r.hist}%` : ''} · ${esc(r.name || scopeText(r))}</span></div></li>`).join('')}</ul>` : ''}
+      ${hits.length ? `<h3>Recent alerts <a class="small" data-act="clearhits" style="float:right;cursor:pointer">clear</a></h3><ul class="list">${hits.slice(0, 25).map(h => `<li><div class="top"><a class="nm" href="${esc(linkOf(h))}">${esc(nameOf(h.id))}</a><span class="small">${ago(h.at)}</span><span class="sc">${money(h.price, true)} ${wherePill(h.where)}</span></div>
+        <div class="line small">${h.mv ? `${((1 - h.price / h.mv) * 100).toFixed(1)}% off · ` : ''}${esc(h.label)}</div></li>`).join('')}</ul>` : ''}`;
+  }
+
+  function settingsHtml() {
+    return `<div class="settings">
+      <label class="chk"><span style="flex:1">Prices from</span><select data-cfg="src">${opt('both', cfg.src, 'Bazaars + item market')}${opt('bazaar', cfg.src, 'Bazaars only')}${opt('market', cfg.src, 'Item market only')}</select></label>
+      <label class="chk"><input type="checkbox" data-cfgb="sound" ${cfg.sound ? 'checked' : ''}> Sound for alerts</label>
+      <label class="chk"><input type="checkbox" data-cfgb="vibrate" ${cfg.vibrate ? 'checked' : ''}> Vibrate for alerts (phones that allow it)</label>
+      ${isPda ? '' : `<label class="chk"><input type="checkbox" data-cfgb="notify" ${cfg.notify ? 'checked' : ''}> Desktop notifications (where the script manager has them)</label>`}
+      <p class="small">${me && me.name ? `Signed in as ${esc(me.name)}${me.faction && me.faction.name ? ` · ${esc(me.faction.name)}` : ''}.` : ''} ${pdaKey ? 'Using Torn PDA\'s API key.' : ''}</p>
+      <div class="join"><button class="btn" data-act="signout">Sign out</button><a class="btn" href="${GUIDE}" target="_blank" rel="noopener">Guide</a><button class="btn" data-act="back">Back</button></div>
+      <p class="small">${esc(SCRIPT_NAME)} ${VERSION}${typeof MENTAT_ALL !== 'undefined' ? ` (Deal finder ${VERSION})` : ''}${latest ? (updateReady() ? ` · <b>${esc(latest)} is available</b>` : ' · up to date') : ''}. Bazaar prices from Weav3r (weav3r.dev); market values and item market listings from Torn with your key. It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`;
+  }
+
+  let lastHtml = '';
+  function render(force = false) {
+    renderFab();
+    if (panel.hidden) return;
+    const tab = cfg.tab === 'alerts' ? 'alerts' : 'deals';
+    $('tabs').innerHTML = session && view === 'main' ? `<button data-tab="deals" class="${tab === 'deals' ? 'on' : ''}">Deals</button><button data-tab="alerts" class="${tab === 'alerts' ? 'on' : ''}">Alerts${rules.filter(r => r.on).length ? ` (${rules.filter(r => r.on).length})` : ''}</button>` : '';
+    const html = !session ? signInHtml() : view === 'settings' ? settingsHtml() : updateHtml() + (tab === 'alerts' ? alertsHtml() : dealsHtml());
+    if (!force && html === lastHtml) return;
+    const body = $('body');
+    const a = root.activeElement;
+    if (!force && a && body.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't redraw under someone typing
+    const scroll = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = scroll;
+    lastHtml = html;
+  }
+  function renderFab() {
+    const t = fab.querySelector('.t');
+    const n = new Set(Object.values(matches).flatMap(m => m.map(x => x.id))).size;
+    t.textContent = n ? String(n) : '';
+    fab.className = `fab${n ? ' ok' : ''}${updateReady() ? ' upd' : ''}`;
+    fab.title = !session ? 'Deal finder: sign in' : n ? `Deal finder: ${n} item${n === 1 ? '' : 's'} match your alerts` : 'Deal finder';
+    fab.setAttribute('aria-label', fab.title);
+  }
+
+  // ---- Taps and edits (no inline handlers: Torn's pages don't allow them) ----
+  function readForm() {
+    const f = k => panel.querySelector(`[data-f="${k}"]`);
+    if (f('scope')) draft.scope = f('scope').value;
+    if (f('itemText')) {
+      draft.itemText = f('itemText').value;
+      const t = draft.itemText.trim().toLowerCase();
+      const hit = catalog && Object.entries(catalog.items).find(([, it]) => it[0].toLowerCase() === t);
+      draft.item = hit ? Number(hit[0]) : (/^\d+$/.test(t) && catalog && catalog.items[t] ? Number(t) : 0);
+    }
+    if (f('type')) draft.type = f('type').value;
+    if (f('minValue')) draft.minValue = Number(f('minValue').value) || 0;
+    for (const k of ['pct', 'price', 'unit', 'total', 'hist', 'days', 'every']) if (f(k)) draft[k] = Number(f(k).value) || 0;
+    if (f('market')) draft.market = f('market').checked;
+    draft.urgent = !!(f('urgent') && f('urgent').checked);
+    if (f('name')) draft.name = f('name').value;
+  }
+  panel.addEventListener('click', async e => {
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) { cfg.tab = tabBtn.dataset.tab; saveCfg(); return render(true); }
+    const it = e.target.closest('[data-item]');
+    if (it) { const id = Number(it.dataset.item); openItem = openItem === id ? 0 : id; return render(true); }
+    const bzb = e.target.closest('[data-bz]');
+    if (bzb) return loadBazaars(Number(bzb.dataset.bz));
+    const mkb = e.target.closest('[data-mk]');
+    if (mkb) return loadMarket(Number(mkb.dataset.mk));
+    const af = e.target.closest('[data-alertfor]');
+    if (af) {
+      const id = Number(af.dataset.alertfor);
+      const b = best(id), mv = mvOf(id);
+      draft = { ...BLANK, scope: 'item', item: id, itemText: nameOf(id), pct: b && mv ? Math.max(1, Math.floor((1 - b.price / mv) * 100)) : 10, market: cfg.src !== 'bazaar' };
+      editing = ''; formError = ''; cfg.tab = 'alerts'; saveCfg();
+      render(true);
+      const f = panel.querySelector('.form');
+      if (f) f.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const ed = e.target.closest('[data-edit]');
+    if (ed) {
+      const r = rules.find(x => x.id === ed.dataset.edit);
+      if (r) { draft = { ...BLANK, ...r, itemText: r.item ? nameOf(r.item) : '' }; editing = r.id; formError = ''; render(true); const f = panel.querySelector('.form'); if (f) f.scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      if (!confirm('Delete this deal alert?')) return;
+      try { await saveRules(rules.filter(r => r.id !== del.dataset.del)); } catch (x) { rulesError = x.message; }
+      if (editing === del.dataset.del) { editing = ''; draft = { ...BLANK }; }
+      return render(true);
+    }
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'close') return togglePanel(false);
+    if (act === 'settings') { view = view === 'settings' ? 'main' : 'settings'; return render(true); }
+    if (act === 'back') { view = 'main'; return render(true); }
+    if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(latest)}`, '_blank'); return; }
+    if (act === 'signout') return signOut();
+    if (act === 'clearhits') { hits = []; store.set('hits', hits); return render(true); }
+    if (act === 'cancel') { editing = ''; formError = ''; draft = { ...BLANK }; return render(true); }
+    if (act === 'save') {
+      readForm();
+      if (draft.scope === 'item' && !draft.item) { formError = 'No item with that name.'; return render(true); }
+      b.disabled = true;
+      try {
+        const { itemText, ...given } = draft;
+        const prev = editing ? rules.find(r => r.id === editing) : null;
+        const rule = cleanRule({ ...given, id: editing || undefined, createdAt: prev ? prev.createdAt : undefined, on: prev ? prev.on : true });
+        if (!editing && rules.length >= 50) throw new Error('Up to 50 deal alerts.');
+        await saveRules(editing ? rules.map(r => (r.id === editing ? rule : r)) : [...rules, rule]);
+        if (editing) { delete alerted[editing]; store.set('alerted', alerted); }
+        formError = ''; editing = '';
+        draft = { ...BLANK, scope: rule.scope, type: rule.type };
+      } catch (x) { formError = x.message; }
+      return render(true);
+    }
+    if (act === 'signin') {
+      const k = pdaKey || String(($('key') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!/^[A-Za-z0-9]{16}$/.test(k)) { signError = 'A Torn API key is 16 letters and numbers.'; return render(true); }
+      b.disabled = true;
+      if (await signIn(k)) loadRules(true);
+      return render(true);
+    }
+  });
+  panel.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.dataset.f) { readForm(); if (t.dataset.f === 'scope') render(true); return; }
+    if (t.dataset.cfg) { cfg[t.dataset.cfg] = t.type === 'number' ? Number(t.value) || 0 : t.value; saveCfg(); dirty = true; return render(true); }
+    if (t.dataset.cfgb) { cfg[t.dataset.cfgb] = t.checked; saveCfg(); return; }
+    if (t.dataset.on) {
+      try { await saveRules(rules.map(r => (r.id === t.dataset.on ? { ...r, on: t.checked, updatedAt: Date.now() } : r))); } catch (x) { rulesError = x.message; }
+      render(true);
+    }
+  });
+  panel.addEventListener('input', e => { if (e.target.dataset.f) readForm(); });
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'key') panel.querySelector('[data-act="signin"]').click();
+    if (e.key === 'Escape') togglePanel(false);
+  });
+
+  // ---- Item market checks the alerts ask for: one request every few seconds at most ----
+  const marketAt = new Map();
+  let marketNext = 0;
+  function marketTick() {
+    if (cfg.src === 'bazaar' || Date.now() < marketNext || !catalog || liveBusy.size) return;
+    for (const r of rules) {
+      if (!r.on || !r.market || r.scope === 'any') continue;
+      const ids = scopeIds(r).sort((a, b) => mvOf(b) - mvOf(a)).slice(0, 40);
+      for (const id of ids) {
+        const k = `${r.id}:${id}`;
+        if (Date.now() - (marketAt.get(k) || 0) < r.every * MIN) continue;
+        marketAt.set(k, Date.now());
+        const l = live.get(id);
+        if (l && Date.now() - l.at < r.every * MIN) continue;
+        marketNext = Date.now() + 4 * SEC;
+        loadMarket(id);
+        return;
+      }
+    }
+  }
+
+  // ---- Start ----
+  function start() {
+    setInterval(async () => {
+      if (stopped || document.hidden || !session) return;
+      const active = !panel.hidden || rules.some(r => r.on);
+      catalogTick();
+      loadRules();
+      updateTick();
+      if (!active) return;
+      bazaarTick();
+      cutsTick();
+      marketTick();
+      if ((dirty && Date.now() - evalAt > 3 * SEC) || Date.now() - evalAt > 30 * SEC) await evaluate();
+      else render();
+    }, 2 * SEC);
+  }
+  // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
+  if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
+  if (!session && pdaKey) await signIn(pdaKey);
+  start();
+  if (cfg.open) togglePanel(true); else render();
+})();

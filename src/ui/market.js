@@ -380,6 +380,104 @@ function renderWatch(body) {
   }
 }
 
+// ---- Deal alerts (features/deals.js) ----
+// Rules: any item, one item or a category; thresholds: % under value, price at or below, gain per
+// unit, total gain, cheapest N% of recent prices. Every threshold that's filled in must be met.
+const DEAL_BLANK = { scope: 'type', item: 0, itemText: '', type: '', minValue: 0, pct: 15, price: 0, unit: 0, total: 0, hist: 0, days: 14, market: false, every: 10, urgent: false, name: '' };
+function dealDraft() {
+  if (!S.dealDraft) S.dealDraft = { ...DEAL_BLANK };
+  return S.dealDraft;
+}
+const dealScopeText = r => (r.scope === 'item' ? itemName(r.item) : r.scope === 'type' ? r.type : 'Any item') + (r.scope !== 'item' && r.minValue ? ` worth ${money(r.minValue, true)}+` : '');
+function dealRuleText(r) {
+  const t = [];
+  if (r.pct) t.push(`${r.pct}% under value`);
+  if (r.price) t.push(`at or below ${money(r.price)}`);
+  if (r.unit) t.push(`+${money(r.unit, true)} a unit`);
+  if (r.total) t.push(`+${money(r.total, true)} in total`);
+  if (r.hist) t.push(`cheapest ${r.hist}% of ${r.days} days`);
+  return t.join(' · ');
+}
+
+function dealAlertsHtml(types) {
+  const D = S.features.deals;
+  if (!D) return '';
+  const open = prefs.get('market.dealAlertsOpen', true);
+  const rules = D.rules || [];
+  const on = rules.filter(r => r.on).length;
+  const head = `<div class="row between wrap" style="margin:4px 0 6px"><h3 style="margin:0">Deal alerts</h3>${rules.length ? `<span class="muted small" style="margin-left:8px">${on} of ${rules.length} on</span>` : ''}<span style="flex:1"></span>
+    <span class="row"><button data-mdealtoggle>${open ? 'Hide' : 'Show'}</button></span></div>`;
+  if (!open) return `<div class="card" style="margin-bottom:10px">${head}</div>`;
+  const d = dealDraft();
+  const editing = S.dealEditing || '';
+  const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const src = priceSource();
+  const matchRows = [];
+  for (const r of rules) for (const m of ((D.matches || {})[r.id] || []).slice(0, r.scope === 'item' ? 1 : 15)) matchRows.push({ r, m });
+  matchRows.sort((a, b) => (b.m.mv ? 1 - b.m.price / b.m.mv : 0) - (a.m.mv ? 1 - a.m.price / a.m.mv : 0));
+  const hits = D.hits || [];
+  return `<div class="card" style="margin-bottom:10px">${head}
+    <div class="note" style="margin-top:0">Get an alert when any item, one item, or a whole category hits your deal. Every threshold you fill in must be met. Prices come from <b>${esc(SOURCE_LABEL[src].toLowerCase())}</b> (the setting above). Bazaar prices for every item arrive from Weav3r every 10 minutes at no cost; item market prices cost one Torn request per item, so they're only checked for rules that ask. The same alerts run in the Mentat Deal finder script in Torn PDA.</div>
+    ${rules.length ? `<div class="table-wrap"><table class="data">
+      <tr><th>On</th><th>Alert</th><th>When</th><th class="num">Matching now</th><th>Item market</th><th></th></tr>
+      ${rules.map(r => {
+        const st = (D.status || {})[r.id] || {};
+        return `<tr><td><input type="checkbox" data-mdealon="${esc(r.id)}" ${r.on ? 'checked' : ''}></td>
+          <td>${r.name ? `<b>${esc(r.name)}</b><div class="muted small">${esc(dealScopeText(r))}</div>` : esc(dealScopeText(r))}${r.urgent ? ' <span class="pill warn">urgent</span>' : ''}</td>
+          <td class="small">${esc(dealRuleText(r))}</td>
+          <td class="num">${r.on ? num(st.matches || 0) : '–'}${r.on && st.waiting ? `<div class="muted small" title="Items whose total gain or price history isn't known yet">${num(st.waiting)} checking</div>` : ''}</td>
+          <td class="small">${r.market && r.scope !== 'any' ? `every ${r.every} min${r.scope === 'type' ? ` (top ${D.marketCap || 40})` : ''}` : '<span class="muted">bazaars + recent checks</span>'}</td>
+          <td class="row"><button data-mdealedit="${esc(r.id)}">Edit</button><button class="danger" data-mdealrm="${esc(r.id)}" title="Delete this alert">&times;</button></td></tr>`;
+      }).join('')}</table></div>` : ''}
+    <form class="alert-form" data-mdealform style="margin-top:8px">
+      <b>${editing ? 'Edit alert' : 'New alert'}</b>
+      <span>for</span>
+      <select name="scope">${opt('any', d.scope, 'Any item')}${opt('item', d.scope, 'One item')}${opt('type', d.scope, 'A category')}</select>
+      ${d.scope === 'item' ? `<input list="item-names" name="itemText" placeholder="Item name or ID" value="${esc(d.itemText || (d.item ? itemName(d.item) : ''))}" spellcheck="false" style="width:200px">` : ''}
+      ${d.scope === 'type' ? `<select name="type">${opt('', d.type, 'Pick a category')}${Object.keys(types).sort().map(t => opt(t, d.type, t)).join('')}</select>` : ''}
+      ${d.scope !== 'item' ? `<label title="Skip items worth less than this">worth at least $<input type="number" name="minValue" min="0" step="1000" style="width:100px" value="${d.minValue || ''}" placeholder="any"></label>` : ''}
+      <span class="muted small" style="flex-basis:100%">when (leave a box empty to skip it):</span>
+      <label><input type="number" name="pct" min="0" max="100" step="0.5" style="width:64px" value="${d.pct || ''}">% under market value</label>
+      <label>price at or below $<input type="number" name="price" min="0" step="1" style="width:110px" value="${d.price || ''}"></label>
+      <label>gain a unit $<input type="number" name="unit" min="0" step="1000" style="width:100px" value="${d.unit || ''}"></label>
+      <label title="Market value minus price, over every listing under value (needs listing quantities: item market listings, or bazaar listings loaded from Weav3r)">total gain $<input type="number" name="total" min="0" step="10000" style="width:110px" value="${d.total || ''}"></label>
+      <label title="The price is among the cheapest N% of this item's recorded prices (Mentat's price history: bazaar lows every 2 hours, item market lows when checked)">in the cheapest <select name="hist">${opt(0, d.hist, '–')}${(D.percentiles || []).map(p => opt(p, d.hist, `${p}%`)).join('')}</select> of the last <select name="days">${(D.days || []).map(n => opt(n, d.days, `${n} days`)).join('')}</select></label>
+      <span class="muted small" style="flex-basis:100%"></span>
+      ${d.scope !== 'any' ? `<label title="Uses one Torn API request per item per check (a category: its ${D.marketCap || 40} most valuable items)"><input type="checkbox" name="market" ${d.market ? 'checked' : ''}> check the item market every <input type="number" name="every" min="2" max="120" style="width:56px" value="${d.every || 10}"> min</label>` : ''}
+      <label title="A large popup in the middle of the screen that stays until you dismiss it"><input type="checkbox" name="urgent" ${d.urgent ? 'checked' : ''}> urgent</label>
+      <input name="name" placeholder="Name (optional)" value="${esc(d.name || '')}" maxlength="60" style="width:160px">
+      <button class="primary">${editing ? 'Save' : 'Add alert'}</button>${editing ? '<button type="button" data-mdealcancel>Cancel</button>' : ''}
+      <span class="neg small" data-mdealerr>${esc(S.dealError || '')}</span>
+    </form>
+    ${matchRows.length ? `<div class="chart-title">Matching now</div><div class="table-wrap list-scroll"><table class="data">
+      <tr><th>Item</th><th class="num">Price</th><th class="num">Value</th><th class="num">Discount</th><th>Alert</th><th></th></tr>
+      ${matchRows.slice(0, 40).map(({ r, m }) => `<tr><td>${itemLink(m.id, esc(itemName(m.id)))}</td><td class="num"><b>${money(m.price)}</b> ${wherePill(m.where)}</td><td class="num">${money(m.mv)}</td>
+        <td class="num pos">${m.mv ? `${((1 - m.price / m.mv) * 100).toFixed(1)}% off` : '–'}${m.cut ? `<div class="muted small">≤ ${money(m.cut, true)} = cheapest ${r.hist}%</div>` : ''}</td>
+        <td class="small">${esc(r.name || dealScopeText(r))}</td><td>${m.where === 'bazaar' && m.player ? link(bazaarUrl(m.player), 'Bazaar') : link(marketUrl(m.id), m.where === 'bazaar' ? 'Market' : 'Market')}</td></tr>`).join('')}
+    </table></div>` : ''}
+    ${hits.length ? `<div class="row between" style="margin-top:8px"><div class="chart-title" style="margin:0">Recent alerts</div><a data-mdealclear>clear</a></div>
+      <div class="table-wrap list-scroll"><table class="data"><tr><th>When</th><th>Item</th><th class="num">Price</th><th class="num">Discount</th><th>Alert</th><th></th></tr>
+      ${hits.slice(0, 30).map(h => `<tr><td class="muted small">${fmtAgo(h.at)}</td><td>${itemLink(h.id, esc(itemName(h.id)))}</td><td class="num">${money(h.price)} ${wherePill(h.where)}</td>
+        <td class="num">${h.mv ? `${((1 - h.price / h.mv) * 100).toFixed(1)}%` : '–'}</td><td class="small">${esc(h.label)}</td>
+        <td>${h.where === 'bazaar' && h.player ? link(bazaarUrl(h.player), 'Bazaar') : link(marketUrl(h.id), 'Market')}</td></tr>`).join('')}</table></div>` : ''}
+  </div>`;
+}
+
+// The form's current values -> the draft (kept across redraws).
+function readDealForm(form) {
+  const d = dealDraft();
+  const f = n => form.elements.namedItem(n);
+  d.scope = f('scope') ? f('scope').value : d.scope;
+  if (f('itemText')) { d.itemText = f('itemText').value; d.item = findItem(d.itemText); }
+  if (f('type')) d.type = f('type').value;
+  if (f('minValue')) d.minValue = Number(f('minValue').value) || 0;
+  for (const k of ['pct', 'price', 'unit', 'total', 'hist', 'days', 'every']) if (f(k)) d[k] = Number(f(k).value) || 0;
+  if (f('market')) d.market = f('market').checked;
+  d.urgent = f('urgent').checked;
+  d.name = f('name').value;
+  return d;
+}
+
 // ---- Deal finder ----
 function renderDeals(body) {
   const m = S.features.market;
@@ -441,7 +539,7 @@ function renderDeals(body) {
   const done = scan ? scan.ids.length - scan.left : 0;
   const needDetail = shown.filter(r => r.best.where === 'bazaar' && r.underGain === null).slice(0, 6).map(r => r.id);
 
-  body.innerHTML = `
+  body.innerHTML = `${dealAlertsHtml(types)}
     <div class="toolbar">
       <select data-mpref="scanType">
         <option value="*" ${sel === '*' ? 'selected' : ''}>All categories (${Object.values(types).reduce((a, b) => a + b, 0)})</option>
@@ -473,7 +571,7 @@ function renderDeals(body) {
         <td class="num">${r.underQty !== null ? num(r.underQty) : '–'}</td>
         <td class="num">${r.underGain !== null ? money(r.underGain, true) : `${money(r.perUnit, true)}<div class="muted small">per unit</div>`}</td>
         <td class="num muted small">${fmtAgo(r.best.at)}</td>
-        <td>${r.best.where === 'bazaar' && r.best.player ? link(bazaarUrl(r.best.player), 'Bazaar') : link(marketUrl(r.id), 'Market')}</td></tr>`).join('') || `<tr><td colspan="12" class="muted">No prices at ≥ ${minDisc}% under value${scan && scan.left ? ' yet' : ''}.</td></tr>`}
+        <td class="row">${r.best.where === 'bazaar' && r.best.player ? link(bazaarUrl(r.best.player), 'Bazaar') : link(marketUrl(r.id), 'Market')}<button class="icon-btn" data-mdealfor="${r.id}" title="Make a deal alert for this item">&#128276;</button></td></tr>`).join('') || `<tr><td colspan="12" class="muted">No prices at ≥ ${minDisc}% under value${scan && scan.left ? ' yet' : ''}.</td></tr>`}
     </table></div>
     <div class="note">"Gain" = (market value − price) × quantity for every listing under value; "per unit" when only the cheapest price is known (load bazaar details for the full picture). Market value is Torn's estimate, so check recent sales before buying. Bazaar prices come from Weav3r and can be minutes old; a cheap bazaar may already be sold out or closed.</div>`
     : `<div class="empty">${src === 'market' ? 'Scan the item market to find listings priced under market value. Each item uses one Torn API request.' : 'Waiting for bazaar prices from Weav3r…'}</div>`}`;
@@ -520,7 +618,21 @@ function renderTrade(body) {
 // ---- Events ----
 function initMarket() {
   const el = panel('market');
+  // Typing in the deal alert form keeps the draft, so a redraw doesn't lose it.
+  el.addEventListener('input', e => { const df = e.target.closest('[data-mdealform]'); if (df) readDealForm(df); });
   el.addEventListener('submit', e => {
+    const df = e.target.closest('[data-mdealform]');
+    if (df) {
+      e.preventDefault();
+      const d = readDealForm(df);
+      const rule = { ...d };
+      delete rule.itemText;
+      if (d.scope === 'item' && !d.item) { S.dealError = 'No item with that name.'; renderMarket(); return; }
+      const job = S.dealEditing ? cmd('market.deal.update', S.dealEditing, rule) : cmd('market.deal.add', rule);
+      Promise.resolve(job).then(() => { S.dealEditing = ''; S.dealError = ''; S.dealDraft = { ...DEAL_BLANK, scope: d.scope, type: d.type }; renderMarket(); })
+        .catch(err => { S.dealError = String((err && err.message) || err).replace(/^Error( invoking remote method '[^']+')?: (Error: )?/, ''); renderMarket(); });
+      return;
+    }
     const f = e.target.closest('[data-mform]');
     if (!f) return;
     e.preventDefault();
@@ -537,10 +649,32 @@ function initMarket() {
     }
   });
   el.addEventListener('click', e => {
-    const t = e.target.closest('[data-msub],[data-mlive],[data-mrefresh],[data-mbzload],[data-mwatch],[data-mtrade],[data-mremove],[data-mshow],[data-mscan],[data-mtraderm],[data-mtradeclear],[data-mtradecopy]');
+    const t = e.target.closest('[data-msub],[data-mlive],[data-mrefresh],[data-mbzload],[data-mwatch],[data-mtrade],[data-mremove],[data-mshow],[data-mscan],[data-mtraderm],[data-mtradeclear],[data-mtradecopy],[data-mdealtoggle],[data-mdealedit],[data-mdealrm],[data-mdealcancel],[data-mdealclear],[data-mdealfor]');
     if (!t) return;
     const d = t.dataset;
     if (itemButton(t)) return;
+    if (d.mdealtoggle !== undefined) { prefs.set('market.dealAlertsOpen', !prefs.get('market.dealAlertsOpen', true)); renderMarket(); return; }
+    if (d.mdealedit) {
+      const r = ((S.features.deals || {}).rules || []).find(x => x.id === d.mdealedit);
+      if (r) { S.dealEditing = r.id; S.dealError = ''; S.dealDraft = { ...DEAL_BLANK, ...r, itemText: r.item ? itemName(r.item) : '' }; prefs.set('market.dealAlertsOpen', true); renderMarket(); }
+      return;
+    }
+    if (d.mdealrm) { if (confirm('Delete this deal alert?')) cmd('market.deal.remove', d.mdealrm); if (S.dealEditing === d.mdealrm) S.dealEditing = ''; return; }
+    if (d.mdealcancel !== undefined) { S.dealEditing = ''; S.dealError = ''; S.dealDraft = { ...DEAL_BLANK }; renderMarket(); return; }
+    if (d.mdealclear !== undefined) { cmd('market.deal.hitsClear'); return; }
+    if (d.mdealfor) {
+      // Prefill an alert for this item at (about) today's discount.
+      const id = Number(d.mdealfor);
+      const best = cheapest(id), mv = itemMV(id);
+      const disc = best.price && mv ? Math.max(1, Math.floor((1 - best.price / mv) * 100)) : 10;
+      S.dealEditing = ''; S.dealError = '';
+      S.dealDraft = { ...DEAL_BLANK, scope: 'item', item: id, itemText: itemName(id), pct: disc, market: priceSource() !== 'bazaar' };
+      prefs.set('market.dealAlertsOpen', true);
+      renderMarket();
+      const f = $('[data-mdealform]');
+      if (f) f.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (d.msub) { prefs.set('market.sub', d.msub); renderMarket(); }
     else if (d.mlive) {
       const ids = d.mlive.split(',').map(Number);
@@ -566,6 +700,9 @@ function initMarket() {
   });
   el.addEventListener('change', e => {
     const t = e.target;
+    const df = t.closest('[data-mdealform]');
+    if (df) { readDealForm(df); if (t.name === 'scope') renderMarket(); return; }
+    if (t.dataset.mdealon) { cmd('market.deal.update', t.dataset.mdealon, { on: t.checked }); return; }
     if (t.dataset.mbelow) cmd('market.watch.below', Number(t.dataset.mbelow), Number(t.value) || 0);
     else if (t.dataset.mpref) { prefs.set(`market.${t.dataset.mpref}`, t.type === 'number' ? Number(t.value) : t.value); renderMarket(); }
     else if (t.dataset.mtradeqty) { const rows = tradeRows(); rows[Number(t.dataset.mtradeqty)].qty = Math.max(1, Number(t.value) || 1); prefs.set('market.trade', rows); renderMarket(); }

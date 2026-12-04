@@ -21,7 +21,8 @@ const DEFAULTS = {
     restockInterval: 15, restockOffset: 0,
     override: {}, learned: {}, lastMethod: '', capacityApi: null,
   },
-  market: { watch: {}, watchInterval: 300, payoutPct: 95, bazaar: true, priceSource: 'both' },
+  // dealAlerts: deal alert rules (features/deals.js, synced); dealAlerted / dealHits: this device's alert state.
+  market: { watch: {}, watchInterval: 300, payoutPct: 95, bazaar: true, priceSource: 'both', dealAlerts: [], dealAlerted: {}, dealHits: [] },
   ffscouter: { keyEnc: '', account: null, acknowledgedAt: 0, stats: {}, intervalHours: 6, premiumUntil: 0, premiumReminded: 0 },
   alerts: { rules: [], volume: 0.6 },
   // live: seconds between enemy refreshes while you watch the War tab during a war (0 = off)

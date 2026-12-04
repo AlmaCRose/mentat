@@ -111,7 +111,7 @@
   <h2>Your key and your data</h2>
   <div class="card">
     <p>To check you're a member, your Torn API key is sent once to the Mentat server, which asks Torn who you are and forgets it. In a browser the script keeps the key on your device only (its own storage), to read your own data from Torn for Live, energy sharing and your stats; it's never sent anywhere else, and signing out removes it. A Limited key is recommended; energy sharing needs at least Minimal.</p>
-    <p>The board makes no Torn API calls with your key: the Mentat server reads the chain, the enemy and who hit with its own key, and everyone's board asks it every few seconds while open.</p>
+    <p>The board itself comes from the Mentat server: it reads the chain, the enemy and who hit with its own key, and everyone's board asks it every few seconds while open. Your key is used only for things you turn on, straight with Torn's API: your battle stats while FFScouter is on, the member lists while <b>Live</b> is on (off by default), where FFScouter search results are while that tab is open, and your energy while energy sharing is on (off by default).</p>
     <p>FFScouter is off until you turn it on in the board's settings. It then sends the board's player IDs and your FFScouter key to ffscouter.com only; their <a href="https://ffscouter.com/privacy">data policy</a> applies.</p>
     <p>The script only shows and links: it never reads, changes or clicks anything on Torn's pages. The attack-page warnings look only at the page address.</p>
   </div>

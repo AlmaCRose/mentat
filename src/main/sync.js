@@ -30,6 +30,7 @@ const AFTER_COMMAND = {
   'targets.add': ['targets.list'], 'targets.addCurrent': ['targets.list'], 'targets.remove': ['targets.list'], 'targets.clear': ['targets.list'],
   'alerts.add': ['alerts.rules'], 'alerts.update': ['alerts.rules'], 'alerts.remove': ['alerts.rules'],
   'market.watch.add': ['market.watch'], 'market.watch.below': ['market.watch'], 'market.watch.remove': ['market.watch'],
+  'market.deal.add': ['market.dealAlerts'], 'market.deal.update': ['market.dealAlerts'], 'market.deal.remove': ['market.dealAlerts'],
   'war.watch': ['war.watchId'], 'war.pin': ['war.pinned'], 'research.watch': ['research.watchId'],
   'travel.learned.clear': ['travel.learned'],
   'casino.log.add': ['gamble.log'], 'casino.log.update': ['gamble.log'], 'casino.log.remove': ['gamble.log'], 'casino.log.clear': ['gamble.log'],

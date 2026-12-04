@@ -16,7 +16,7 @@ const SYNC_UNITS = [
   'travel.yata', 'travel.method', 'travel.capacity', 'travel.sellMode', 'travel.feePct', 'travel.book',
   'travel.outbound', 'travel.restockInterval', 'travel.restockOffset',
   'travel.override', 'travel.learned',
-  'market.watch', 'market.watchInterval', 'market.payoutPct', 'market.bazaar', 'market.priceSource',
+  'market.watch', 'market.watchInterval', 'market.payoutPct', 'market.bazaar', 'market.priceSource', 'market.dealAlerts',
   'alerts.rules', 'alerts.volume',
   'gamble.log', 'gamble.session',
   'planner.items', 'planner.days',
@@ -169,7 +169,7 @@ function joinUnit(unit, local, remote) {
     return { ...(isObj(local) ? local : {}), ...(isObj(remote) ? remote : {}) };
   }
   if (unit === 'war.pinned') return [...new Set([...(Array.isArray(remote) ? remote : []), ...(Array.isArray(local) ? local : [])])].slice(-500);
-  if (unit === 'alerts.rules') {
+  if (unit === 'alerts.rules' || unit === 'market.dealAlerts') {
     const out = Array.isArray(remote) ? [...remote] : [];
     for (const r of Array.isArray(local) ? local : []) if (r && !out.some(x => x && x.id === r.id)) out.push(r);
     return out;

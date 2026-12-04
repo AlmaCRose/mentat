@@ -4,87 +4,220 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>Mentat bubbles for Torn PDA</title>
-  <meta name="description" content="Add Mentat's floating bubbles (landing time, chain timer, energy, nerve, cooldowns, war lead) to Torn PDA.">
+  <title>Mentat tools for Torn PDA and browsers</title>
+  <meta name="description" content="Every Mentat tool for Torn PDA and browsers: war board, Mugger and Deal finder, what each does, how to install it, and the Mentat button that switches them on and off.">
   <link rel="icon" href="/assets/mentat-mark.png">
   <style>
-    :root { --bg: #181614; --card: #221f1b; --line: #3a342c; --text: #ece4d8; --muted: #a99d8c; --accent: #c99a4a; --accent-2: #9a6a1f; --ok: #8fd17f; }
-    @media (prefers-color-scheme: light) { :root { --bg: #f4efe6; --card: #fffdf9; --line: #ddd2c0; --text: #2a2219; --muted: #6b5b46; --accent: #8a5a10; --accent-2: #8a5a10; --ok: #2f7d32; } }
+    :root { --bg: #181614; --card: #221f1b; --card-2: #2a2621; --line: #3a342c; --text: #ece4d8; --muted: #a99d8c; --accent: #c99a4a; --accent-2: #9a6a1f; --ok: #8fd17f; --info: #9cc9f5; }
+    @media (prefers-color-scheme: light) { :root { --bg: #f4efe6; --card: #fffdf9; --card-2: #f6f0e6; --line: #ddd2c0; --text: #2a2219; --muted: #6b5b46; --accent: #8a5a10; --accent-2: #8a5a10; --ok: #2f7d32; --info: #1f5f99; } }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; }
-    main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
     header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
     header img { width: 34px; height: auto; }
-    h1 { margin: 0; font-size: 24px; letter-spacing: .02em; }
-    h2 { font-size: 18px; margin: 28px 0 8px; }
+    h1 { margin: 0; font-size: 25px; letter-spacing: .02em; }
+    h2 { font-size: 19px; margin: 32px 0 8px; }
+    h3 { font-size: 18px; margin: 0; }
     p { margin: 8px 0; }
     .lead { color: var(--muted); margin-top: 0; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+    nav.jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+    nav.jump a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); text-decoration: none; font-size: 14px; }
+    .tool-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .tool-head .icon { width: 42px; height: 42px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; display: flex; align-items: center; justify-content: center; flex: none; }
+    .tool-head .icon svg { width: 22px; height: 22px; fill: #e9cf9f; }
+    .tool-head .what { flex: 1; min-width: 200px; }
+    .tool-head .what p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+    .chip { font-size: 12.5px; padding: 2px 9px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); white-space: nowrap; }
+    .chip.ok { color: var(--ok); }
+    .chip.no { color: var(--muted); text-decoration: line-through; }
+    ul { padding-left: 22px; margin: 8px 0; }
+    li { margin: 5px 0; }
     ol { padding-left: 22px; margin: 8px 0; }
-    li { margin: 8px 0; }
-    li b { color: var(--text); }
+    ol li { margin: 8px 0; }
     .path { color: var(--accent); font-weight: 600; }
     .url { display: flex; gap: 8px; margin: 10px 0 4px; }
-    .url input { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px ui-monospace, Consolas, monospace; }
-    button { padding: 11px 14px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--accent-2); color: #fff; font: 600 15px inherit; font-family: inherit; }
-    .copied { color: var(--ok); font-size: 14px; min-height: 1.4em; }
-    .bubbles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; padding: 0; list-style: none; }
-    .bubbles li { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
-    .bubbles b { display: block; font-size: 15px; }
+    .url input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 13.5px ui-monospace, Consolas, monospace; }
+    button { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--accent-2); color: #fff; font: 600 15px inherit; font-family: inherit; cursor: pointer; }
+    .copied { color: var(--ok); font-size: 14px; min-height: 1.3em; }
+    .links { display: flex; flex-wrap: wrap; gap: 14px; font-size: 15px; margin-top: 4px; }
     .muted { color: var(--muted); font-size: 14px; }
     a { color: var(--accent); }
+    .hub { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 560px) { .hub { grid-template-columns: 1fr; } }
+    /* A picture of the Mentat button's list (the real one is drawn by the scripts, web/pda/hub.js) */
+    .mock { width: 270px; max-width: 100%; background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; padding: 10px 12px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+    .mock .top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .mock .m { width: 30px; height: 30px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; display: flex; align-items: center; justify-content: center; flex: none; }
+    .mock .m svg { width: 9px; height: 16px; }
+    .mock b { color: #e9cf9f; }
+    .mock .row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #2f2c27; }
+    .mock .nm { flex: 1; font-weight: 600; }
+    .mock .v { color: #a99d8c; font-size: 11.5px; font-weight: 400; }
+    .mock .open { font-size: 11.5px; padding: 3px 7px; border-radius: 6px; border: 1px solid #6b6052; background: #2c2924; }
+    .mock .sw { width: 34px; height: 20px; border-radius: 10px; background: #57a64a; position: relative; flex: none; }
+    .mock .sw::after { content: ''; position: absolute; top: 3px; left: 17px; width: 14px; height: 14px; border-radius: 50%; background: #f6f1e9; }
+    .mock .sw.off { background: #4a4339; }
+    .mock .sw.off::after { left: 3px; }
+    .mock .opt { margin-top: 8px; font-size: 12px; color: #ded4c6; }
+    table.data { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.data th, table.data td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    table.data th { color: var(--muted); font-weight: 600; }
     footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
+    /* Work in progress: hard to miss (the user's request, 2026-12-04) */
+    .card.wip { border: 2px solid #e0912d; box-shadow: 0 0 0 4px rgba(224,145,45,.18); padding-top: 0; overflow: hidden; }
+    .wip-banner { margin: 0 -16px 14px; padding: 10px 16px; background: repeating-linear-gradient(-45deg, #e0912d 0 14px, #c97a17 14px 28px); color: #1a1208;
+      font-weight: 800; letter-spacing: .06em; text-transform: uppercase; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .wip-banner .sign { font-size: 22px; line-height: 1; }
+    .wip-banner span.sub { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 14px; flex-basis: 100%; }
+    nav.jump a.wip { border-color: #e0912d; color: #e0912d; font-weight: 700; }
   </style>
 </head>
 <body>
 <main>
-  <header><img src="/assets/mentat-mark.png" alt=""><h1>Mentat bubbles for Torn PDA</h1></header>
-  <p class="lead">Small floating bubbles over your Torn pages with live countdowns, the same ones Mentat shows on the desktop. For members of the faction's Mentat server.</p>
+  <header><img src="/assets/mentat-mark.png" alt=""><h1>Mentat tools for Torn PDA and browsers</h1></header>
+  <p class="lead">Free tools for members of the faction's Mentat server. Each one is a script that runs on your Torn pages in Torn PDA, a desktop browser or Safari on iPad and iPhone. Install the ones you want, or get all of them in one script and switch off what you don't need. They only show and link: they never read, change or click anything on Torn's pages.</p>
 
-  <ul class="bubbles">
-    <li><b>Landing</b>Countdown while you fly, "abroad" while you're away.</li>
-    <li><b>Chain</b>The timer while a chain runs: amber under 2 minutes, red under 1.</li>
-    <li><b>Energy and nerve</b>Current value, green when full. Life is optional.</li>
-    <li><b>Cooldowns</b>Drug, then booster, then medical, while one is running.</li>
-    <li><b>Ranked war</b>Countdown to the start, then your lead.</li>
-  </ul>
-  <p class="muted">Bubbles only show when there's something to show. Tap one to open its Torn page, drag it anywhere, and hold it for settings (turn bubbles on or off, reset their places, sign out).</p>
-  <p class="muted"><b>Also:</b> the <a href="war.html">Mentat war board</a>, with the enemy faction, dibs and the faction's hit queue, and <a href="mugger.html">Mentat Mugger</a>, mug targets where you are abroad (Torn PDA, desktop browsers and Safari).</p>
-  <p class="muted"><b>The Mentat button</b> at the top of the stack hides or shows every bubble with one tap. While they're hidden it shows the most urgent countdown (the chain timer, else your landing time). Drag it and the bubbles follow; you can turn it off in the settings.</p>
+  <nav class="jump" aria-label="On this page">
+    <a href="#hub">The Mentat button</a>
+    <a href="#war">War board</a>
+    <a href="#mugger" class="wip">Mugger ⚠ work in progress</a>
+    <a href="#deals">Deal finder</a>
+    <a href="#all">All in one</a>
+    <a href="#install">How to install</a>
+    <a href="#data">Your key and data</a>
+  </nav>
 
-  <h2>Add it to Torn PDA</h2>
+  <h2 id="hub">The Mentat button</h2>
+  <div class="card hub">
+    <div class="mock" aria-hidden="true">
+      <div class="top"><span class="m"><svg viewBox="0 0 15 27" fill="none" stroke="#e9cf9f" stroke-width="2.6" stroke-linejoin="round"><path d="M7.5 9.2 12.6 14.3 7.5 19.4 2.4 14.3Z"/><path d="M7.5 9.2 12.9 3.8M7.5 19.4 2.1 24.8"/></svg></span><b>Mentat tools</b></div>
+      <div class="row"><span class="nm">War board <span class="v">1.1.0</span></span><span class="open">Open</span><span class="sw"></span></div>
+      <div class="row"><span class="nm">Mugger <span class="v">1.1.0</span></span><span class="open">Open</span><span class="sw off"></span></div>
+      <div class="row"><span class="nm">Deal finder <span class="v">1.0.0</span></span><span class="open">Open</span><span class="sw"></span></div>
+      <div class="opt">☐ One button: hide each tool's own button</div>
+    </div>
+    <div>
+      <p>Every Mentat script carries the same small round button with the Mentat mark, on the left edge of your Torn pages. However many Mentat tools you install, there's only one of it. Drag it anywhere.</p>
+      <ul>
+        <li><b>Tap it</b> for the tools you have, with their versions.</li>
+        <li><b>The switch</b> turns a tool off or on. Off takes it off the page at once and it stays off on every page until you turn it back on. On starts it when the page reloads (the list offers a Reload button).</li>
+        <li><b>Open</b> opens that tool's panel.</li>
+        <li><b>One button</b> hides each tool's own button, so everything opens from the Mentat button and your screen stays clear.</li>
+      </ul>
+      <p class="muted">The switches are kept on your device, per browser or app. Nothing about them is sent anywhere.</p>
+    </div>
+  </div>
+
+  <h2>The tools</h2>
+
+  <div class="card" id="war">
+    <div class="tool-head">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.9 3 3 6.9l4.6 4.6-1.9 1.9 1.4 1.4 1.4-1.4 2.1 2.1-3.2 3.2a1.5 1.5 0 0 0 2.1 2.1l3.2-3.2 2.1 2.1-1.4 1.4 1.4 1.4 1.9-1.9 4.6 4.6L21 17.1 6.9 3zm10.2 0-5.3 5.3 3.9 3.9L21 6.9V3h-3.9z"/></svg></span>
+      <div class="what"><h3>War board</h3><p>The enemy faction with dibs, and the faction's hit queue with the time each person hits.</p></div>
+    </div>
+    <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Limited key recommended</span></div>
+    <ul>
+      <li><b>Enemy:</b> your war opponent's members with status, hospital and jail countdowns, landing estimates and last action, sorted and filtered like Mentat's War tab, and <b>dibs</b> showing who's going for whom.</li>
+      <li><b>Hit queue:</b> join with or without a target; everyone gets an estimated hit time that follows the real chain timer. Chain leads set the hit speed.</li>
+      <li><b>Attack pages:</b> a red, amber or green light for whether it's your turn, and a warning not to hit outside the war on a bonus hit.</li>
+      <li><b>FFScouter</b> (optional, your own FFScouter key): fair fight and estimated stats, and target searches you can add straight to the queue.</li>
+    </ul>
+    <div class="url"><input id="u-war" readonly value="https://mentat.example.com/pda/mentat-war.user.js" aria-label="War board script address"><button type="button" data-copy="u-war" data-note="c-war" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-war" role="status"></div>
+    <div class="links"><a href="war.html">Full guide and install steps</a><a href="war.html#ffscouter">Adding FFScouter</a></div>
+  </div>
+
+  <div class="card wip" id="mugger">
+    <div class="wip-banner" role="note"><span class="sign" aria-hidden="true">⚠</span>Work in progress<span class="sub">Mugger is still being built and tested. Its cash-on-hand and mug figures are estimates that may be wrong, and how it works may change between updates.</span></div>
+    <div class="tool-head">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 2h6l-1.6 3.2C17.4 6.6 20 10.6 20 15c0 4.4-3.6 7-8 7s-8-2.6-8-7c0-4.4 2.6-8.4 6.6-9.8zm2.2 8v1.1c-1.3.3-2.2 1.2-2.2 2.4 0 1.4 1.1 2 2.6 2.4 1 .3 1.3.5 1.3.9 0 .4-.4.7-1.1.7-.8 0-1.3-.3-1.5-.9l-1.6.5c.3 1 1.2 1.7 2.5 1.9V20h1.6v-1.1c1.4-.3 2.3-1.2 2.3-2.4 0-1.5-1.1-2.1-2.6-2.5-1-.3-1.3-.5-1.3-.8 0-.4.4-.6 1-.6.6 0 1.1.3 1.3.8l1.5-.6c-.3-.9-1.1-1.5-2.2-1.7V10z"/></svg></span>
+      <div class="what"><h3>Mugger</h3><p>Mug targets where you are abroad: traders in (or flying to) your country and what a mug would take.</p></div>
+    </div>
+    <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Limited key recommended</span></div>
+    <ul>
+      <li><b>Who trades:</b> a 90-day market database of who sells costly abroad items, kept by the Mentat server.</li>
+      <li><b>Only abroad:</b> starts once you fly out, and looks players up with your own key to see who's there or on the way.</li>
+      <li><b>Cash on hand and mug take</b> (estimates), with flags for 7★ Clothing Store staff and anyone who may be mug-protected.</li>
+      <li><b>The fight:</b> your stats against FFScouter's estimate of theirs (optional FFScouter key). Paste Torn's People list to check exactly who's in the country.</li>
+    </ul>
+    <div class="url"><input id="u-mugger" readonly value="https://mentat.example.com/pda/mentat-mugger.user.js" aria-label="Mugger script address"><button type="button" data-copy="u-mugger" data-note="c-mugger" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-mugger" role="status"></div>
+    <div class="links"><a href="mugger.html">Full guide and install steps</a></div>
+  </div>
+
+  <div class="card" id="deals">
+    <div class="tool-head">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.6 11.4 12.6 3.4A2 2 0 0 0 11.2 3H5a2 2 0 0 0-2 2v6.2c0 .5.2 1 .6 1.4l8 8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8zM7.5 9A1.5 1.5 0 1 1 7.5 6a1.5 1.5 0 0 1 0 3z"/></svg></span>
+      <div class="what"><h3>Deal finder</h3><p>Items listed under market value in bazaars and the item market, and alerts when your deal turns up.</p></div>
+    </div>
+    <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Public key is enough</span></div>
+    <ul>
+      <li><b>Deals:</b> every item priced under its market value, biggest discount or gain first, by category. Tap one for its cheapest bazaars and a live item market check.</li>
+      <li><b>Alerts</b> for any item, one item or a whole category, when it's a set % under value, at or below a price, worth a set gain (a unit or in total), or among the cheapest 1–50% of its prices over the last 3 to 30 days.</li>
+      <li>The <b>same alerts as Mentat's Deal finder</b> on your computer: set them in either place.</li>
+      <li>An alert is a card on the page with a link to the bazaar or market, plus a sound and a buzz. Alerts run while a Torn page is open.</li>
+    </ul>
+    <div class="url"><input id="u-deals" readonly value="https://mentat.example.com/pda/mentat-deals.user.js" aria-label="Deal finder script address"><button type="button" data-copy="u-deals" data-note="c-deals" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-deals" role="status"></div>
+    <div class="links"><a href="deals.html">Full guide and install steps</a></div>
+  </div>
+
+  <h2 id="all">All of them in one script</h2>
   <div class="card">
+    <p><b>Mentat (all tools)</b> has the war board, Mugger and the Deal finder in one script: install it once, then switch off what you don't want with the Mentat button. New Mentat tools are added to it as they come out.</p>
+    <div class="url"><input id="u-all" readonly value="https://mentat.example.com/pda/mentat-all.user.js" aria-label="Mentat (all tools) script address"><button type="button" data-copy="u-all" data-note="c-all" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-all" role="status"></div>
+    <ul class="muted">
+      <li>Install either this or the single scripts. If you end up with both, each tool still runs only once.</li>
+      <li>Each tool signs you in by itself the first time, as it would on its own.</li>
+    </ul>
+  </div>
+
+  <h2 id="install">How to install a script</h2>
+  <p class="muted">The same steps for every tool: copy its address above. Each tool's full guide has these steps with its own address.</p>
+  <div class="card">
+    <h3>Torn PDA</h3>
     <ol>
-      <li>Make sure your <b>API key</b> is set in Torn PDA (a Limited key).</li>
-      <li>Open Torn PDA's <span class="path">Settings → Advanced browser settings</span> and turn on <b>Enable custom user scripts</b>.</li>
-      <li>Tap <span class="path">Manage scripts</span>.</li>
-      <li>Press <b>+</b> to add a script.</li>
-      <li>Tap <span class="path">Configure</span> and paste this link into <b>Remote URL</b>:
-        <div class="url"><input id="u" readonly value="https://mentat.example.com/pda/mentat-bubbles.user.js" aria-label="Script address"><button id="copy" type="button">Copy</button></div>
-        <div class="copied" id="copied" role="status"></div>
-      </li>
-      <li>Fetch the script, check its name is <b>Mentat bubbles</b>, and save it.</li>
-      <li>Open any Torn page in Torn PDA. The first time, the bubbles check you're in the faction (a few seconds); after that they appear straight away.</li>
+      <li>Make sure your <b>API key</b> is set in Torn PDA.</li>
+      <li>Open <span class="path">Settings → Advanced browser settings</span> and turn on <b>Enable custom user scripts</b>.</li>
+      <li>Tap <span class="path">Manage scripts</span>, press <b>+</b>, then <span class="path">Configure</span>, and paste the address into <b>Remote URL</b>.</li>
+      <li>Fetch the script, check its name, and save it. Open any Torn page: it signs you in with Torn PDA's key. Torn PDA keeps it up to date from that address.</li>
     </ol>
-    <p class="muted">Torn PDA keeps the script up to date from that address, and tells you when there's a new version if you turned on its script update notices.</p>
   </div>
-
-  <h2>Your key and your data</h2>
   <div class="card">
-    <p>The script uses the API key you already gave Torn PDA (Torn PDA fills it in; you don't type it here).</p>
-    <p>To check you're a member, the key is sent once to the Mentat server, which asks Torn who you are and which faction you're in, then forgets the key. It isn't stored or logged there. The sign-in it gets back is kept in Torn PDA's own script storage.</p>
-    <p>The bubbles get your bars, cooldowns, travel and chain from Torn's API with your key once a minute, and your faction's ranked war every 5 minutes. Nothing goes anywhere else.</p>
-    <p>They only display: the script never reads, changes or clicks anything on Torn's pages, and tapping a bubble just opens the matching page.</p>
+    <h3>Desktop browser (Tampermonkey, Violentmonkey, Greasemonkey)</h3>
+    <ol>
+      <li>Install <a href="https://www.tampermonkey.net/">Tampermonkey</a> (or Violentmonkey; Greasemonkey on Firefox).</li>
+      <li>Chrome and Edge only: open <span class="path">chrome://extensions</span> (Edge: <span class="path">edge://extensions</span>), click <b>Details</b> under Tampermonkey and turn on <b>Allow User Scripts</b>.</li>
+      <li>In Tampermonkey's <b>Dashboard</b>, go to <span class="path">Utilities</span>, paste the address under <b>Install from URL</b> and click <b>Install</b>. (In Violentmonkey or Greasemonkey, opening the address shows the install screen.)</li>
+      <li>Open a Torn page, tap the tool's button (or the Mentat button) and sign in with your Torn API key.</li>
+    </ol>
   </div>
-
-  <h2>If something's wrong</h2>
   <div class="card">
-    <p><b>No bubbles?</b> They only show when there's something to show; hold any visible bubble for the settings. Check <b>Enable custom user scripts</b> is on and the script is switched on in <span class="path">Manage scripts</span>.</p>
-    <p><b>"Mentat is for members of …"</b> Your key belongs to someone outside the faction. If you should have access, ask an officer to add you to Mentat's allow-list. The bubbles try again after 12 hours, or remove and re-add the script.</p>
-    <p><b>"Check the API key in Torn PDA"</b> Torn rejected the key. Set a working key in Torn PDA's settings and reload a page.</p>
+    <h3>iPad or iPhone (Safari)</h3>
+    <ol>
+      <li>Install <a href="https://apps.apple.com/app/userscripts/id1463298887">Userscripts</a> from the App Store (free), and turn it on in the Settings app under Safari's <b>Extensions</b>, allowed on www.torn.com.</li>
+      <li>Open the script address in Safari, then open the <b>Userscripts</b> extension from the address bar and tap <b>Install</b>.</li>
+      <li>Open Torn in Safari, tap the tool's button and sign in with your Torn API key.</li>
+    </ol>
+    <p class="muted">If you use Torn PDA on your phone, use the Torn PDA steps instead.</p>
   </div>
 
-  <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; this script uses its documented userscript features.</footer>
+  <h2 id="data">Your key and your data</h2>
+  <div class="card">
+    <p>Every tool checks you're a member the same way: your key is sent once to the Mentat server, which asks Torn who you are and which faction you're in, then forgets it. It isn't stored or logged there.</p>
+    <table class="data">
+      <tr><th>Tool</th><th>Uses your key on Torn for</th><th>Other services</th></tr>
+      <tr><td>War board</td><td>Only what you turn on: Live member lists, your stats for FFScouter, energy sharing, search result status</td><td>The Mentat server (the board itself); FFScouter if you turn it on</td></tr>
+      <tr><td>Mugger</td><td>Only while you're flying out or abroad: traders' status, job and trading stats; your stats and merits</td><td>The Mentat server (who trades); Weav3r; FFScouter if you turn it on</td></tr>
+      <tr><td>Deal finder</td><td>The item list every 6 hours; item market listings when you or your alerts check them</td><td>Weav3r (bazaar prices); the Mentat server (your alert rules)</td></tr>
+    </table>
+    <p class="muted">In Torn PDA the tools use the key you gave Torn PDA. In a browser, a tool that needs your key keeps it in its own storage on your device and sends it only to api.torn.com; signing out removes it. Each tool's guide has the details.</p>
+  </div>
+
+  <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; FFScouter and Weav3r are separate services.</footer>
 </main>
 <script src="guide.js"></script>
 </body>

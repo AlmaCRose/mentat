@@ -74,6 +74,13 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
   - Flights & settings: wiki flight times, auto-measured from your own flights, overrides
 - Market: item lookup (live listings, spread, depth, Torn shop prices, price history chart),
   watchlist with desktop price alerts, category deal finder, trade calculator, points market
+  - Deal alerts (Deal finder): any item, one item or a category; thresholds % under value,
+    price at or below, gain a unit, total gain, cheapest N% of the last 3/7/14/30 days'
+    prices. Synced (`market.dealAlerts`), shared with the Deal finder userscript
+- Userscripts for Torn PDA and browsers (`web/pda`): war board, Mugger, Deal finder (bubbles shelved in `shelved/`),
+  each on its own or all in `mentat-all.user.js`. They share the Mentat hub button (on/off
+  switch per tool), copied into each from `web/pda/hub.js` by `npm run pda`, which also builds
+  the all-in-one (run it after editing any of them; `npm run check` fails when it's stale)
 
 Data sources: api.torn.com, and YATA's public abroad-stock export (no key sent). Price and
 stock history is recorded locally (`history.json`, `travel-history.json`) to build trends.

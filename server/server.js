@@ -44,6 +44,7 @@ const { ResearchFeature } = require(path.join(LIB, 'features', 'research'));
 const { TravelFeature, COUNTRIES } = require(path.join(LIB, 'features', 'travel'));
 const { MarketFeature } = require(path.join(LIB, 'features', 'market'));
 const { BazaarFeature } = require(path.join(LIB, 'features', 'bazaar'));
+const { histPrices, cutoff: dealCutoff, PERCENTILES: DEAL_PCTS, DAYS: DEAL_DAYS } = require(path.join(LIB, 'features', 'deals'));
 const { ScoutFeature } = require(path.join(LIB, 'features', 'scout'));
 const { ActivityStore } = require(path.join(LIB, 'activity'));
 const { WarArchive } = require(path.join(LIB, 'warchive'));
@@ -82,7 +83,9 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const WEB_DIR = path.join(__dirname, '..', 'web');
 const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-core.js, host.js, …)
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy)|mugger\/traders)$/;
+// Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
+// history cut-offs and the scripts' versions.
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy)|mugger\/traders|settings|deals\/history|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -484,6 +487,7 @@ async function run(file) {
   // Torn's bazaar directories with the server key every 12 h (about 73 calls, lowest priority).
   // Weav3r gets the server's key too (registered there by the user, who OK'd it 2026-11-25): 25 reads a
   // minute instead of 10, and every page.
+  const dealCuts = new Map(); // `${days}:${src}` -> { at, body } (deals/history, 30 min)
   const muggerDb = new MuggerDb({ dataDir: cfg.dataDir, travel, api, key: () => api.getKey(), log });
   const war = new WarFeature({ api, store: settings, dataDir: cfg.dataDir });
   const activity = new ActivityStore(cfg.dataDir, { keepDays: cfg.activityKeepDays });
@@ -821,7 +825,7 @@ async function run(file) {
       let v;
       if (!mine) v = theirs;
       else if (u === 'planner.items') v = mergePlan(settings.get(u), theirs);
-      else if (['targets.list', 'market.watch', 'travel.learned', 'travel.override', 'gamble.log', 'war.pinned', 'alerts.rules'].includes(u)) v = (meta.at || 0) >= (mine.at || 0) ? joinUnit(u, settings.get(u), theirs) : joinUnit(u, theirs, settings.get(u));
+      else if (['targets.list', 'market.watch', 'travel.learned', 'travel.override', 'gamble.log', 'war.pinned', 'alerts.rules', 'market.dealAlerts'].includes(u)) v = (meta.at || 0) >= (mine.at || 0) ? joinUnit(u, settings.get(u), theirs) : joinUnit(u, theirs, settings.get(u));
       else v = (meta.at || 0) > (mine.at || 0) ? theirs : settings.get(u);
       settings.set(u, v);
       od.units[u] = { rev, at: Math.max(meta.at || 0, (mine && mine.at) || 0) };
@@ -1042,6 +1046,37 @@ async function run(file) {
         return send(req, res, e.status || 500, { error: e.status ? e.message : 'Claims failed. Try again.' });
       }
       return send(req, res, 405, { error: 'Method not allowed' });
+    }
+
+    // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).
+    if (route === 'scripts' && req.method === 'GET') {
+      const out = {};
+      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-all']) out[n] = scriptVersion(n);
+      return send(req, res, 200, out);
+    }
+
+    // Deal finder userscript (web/pda/mentat-deals.user.js): price-history cut-offs for its "cheapest
+    // N%" alerts, from the price history this server collects (bazaar lows for every item every 2 h,
+    // item market lows when fetched). ?days=3|7|14|30&src=market|bazaar|both. For each item with
+    // enough history: [readings, cut-off at each of `p`] (the same test as the app, features/deals.js).
+    if (route === 'deals/history' && req.method === 'GET') {
+      if (!who.pid && !who.owner) return send(req, res, 400, { error: 'Sign in with your API key.' });
+      const days = DEAL_DAYS.includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 14;
+      const src = ['market', 'bazaar', 'both'].includes(url.searchParams.get('src')) ? url.searchParams.get('src') : 'both';
+      const key = `${days}:${src}`;
+      let c = dealCuts.get(key);
+      if (!c || Date.now() - c.at > 30 * 60e3) {
+        const now = Date.now();
+        const items = {};
+        const ids = new Set([...Object.keys(history.store.data.low || {}), ...Object.keys(history.baz.data.baz || {})]);
+        for (const id of ids) {
+          const sorted = histPrices(history.item(id), src, days, now);
+          if (sorted) items[id] = [sorted.length, ...DEAL_PCTS.map(p => dealCutoff(sorted, p))];
+        }
+        c = { at: now, body: { at: now, days, src, p: DEAL_PCTS, items } };
+        dealCuts.set(key, c);
+      }
+      return send(req, res, 200, c.body);
     }
 
     // The war board (web/pda/mentat-war.user.js): the enemy's members, claims (dibs) and the hit
@@ -1327,11 +1362,14 @@ async function run(file) {
       const doc = st.data.sync;
       if (req.method === 'GET') {
         const since = Number(url.searchParams.get('since')) || 0;
+        // ?units=market.dealAlerts: just those (the Deal finder userscript reads only its rules).
+        const only = url.searchParams.get('units') ? new Set(url.searchParams.get('units').split(',')) : null;
         const units = {};
-        for (const [u, meta] of Object.entries(doc.units)) if (meta.rev > since) units[u] = { v: st.get(u) ?? null, rev: meta.rev };
+        for (const [u, meta] of Object.entries(doc.units)) if (meta.rev > since && (!only || only.has(u))) units[u] = { v: st.get(u) ?? null, rev: meta.rev };
         return send(req, res, 200, { rev: doc.rev, units });
       }
-      if (req.method === 'PUT') {
+      // POST works like PUT: Torn PDA's userscript handlers only send GET and POST (the Deal finder script).
+      if (req.method === 'PUT' || req.method === 'POST') {
         const body = await readBody(req);
         const given = body && typeof body.units === 'object' && body.units ? body.units : {};
         const revs = {};

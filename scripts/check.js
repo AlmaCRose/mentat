@@ -42,5 +42,8 @@ for (const page of fs.readdirSync(UI).filter(n => n.endsWith('.html'))) {
     }
   }
 }
+// The userscripts carry a copy of the Mentat hub, and the all-in-one is built from them: both up to date?
+try { const r = require('./pda-build').build({ check: true }); if (r.changed.length) { failed++; console.error(`Userscripts out of date (run npm run pda): ${r.changed.join(', ')}`); } }
+catch (e) { failed++; console.error(`Userscripts: ${e.message}`); }
 if (failed) console.error('Checks failed.');
 process.exit(failed ? 1 : 0);

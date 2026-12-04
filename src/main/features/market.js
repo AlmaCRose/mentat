@@ -24,6 +24,7 @@ class MarketFeature extends EventEmitter {
     this.notify = notify;
     this.history = history;
     this.bazaar = null;         // set by main.js (BazaarFeature)
+    this.extraKeep = null;      // item ids to keep live prices for (deal alerts)
     this.scan = null;           // { type, ids, queue, startedAt }
     this.catalogInFlight = false;
     this.catalogTriedAt = 0;
@@ -108,6 +109,7 @@ class MarketFeature extends EventEmitter {
       });
       this.history.recordLowest(id, Date.now(), listings.length ? listings[0].price : 0);
       this.checkWatch(id);
+      this.emit('live', id); // deal alerts (deals.js) re-check
     } catch (e) {
       if (e.kind === 'soft') this.live.set(id, { fetchedAt: Date.now(), lowest: 0, average: 0, listings: [], error: e.message });
     } finally {
@@ -253,7 +255,8 @@ class MarketFeature extends EventEmitter {
       if (st.usedLastMinute < st.maxPerMinute * 0.8) this.requestLive(this.scan.queue.splice(0, 3 - this.pending.size), 8);
     }
 
-    const keep = new Set(this.scan ? this.scan.ids : []);
+    // Kept: scanned items and the ones deal alerts check (deals.js).
+    const keep = new Set([...(this.scan ? this.scan.ids : []), ...(this.extraKeep ? this.extraKeep() : [])]);
     for (const [id, l] of this.live) if (now - l.fetchedAt > LIVE_KEEP && !w[id] && !keep.has(id)) this.live.delete(id);
   }
 

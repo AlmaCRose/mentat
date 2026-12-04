@@ -254,7 +254,7 @@ const TOUR = [
 // On the web and phones some steps read differently (no Torn browser window, chat window or pop-outs).
 const TOUR_WEB = {
   'Your tabs': 'Every tool has a tab. Right-click (or long-press) a tab to hide it or customise the bar; your layout follows you between devices.',
-  'Pop-outs and bubbles': 'In Torn PDA you can have Mentat bubbles over Torn pages: the chain timer, landing time, energy and more. Settings → This device shows how to add them.',
+  'Pop-outs and bubbles': 'In Torn PDA and browsers you can add Mentat tools to your Torn pages: the war board, Mugger and the Deal finder. Settings → This device shows how.',
   'The Torn browser': 'Torn links open in a new tab here, or in Torn PDA on a phone (Settings → This device).',
 };
 const TOUR_PHONE = {

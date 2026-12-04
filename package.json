@@ -11,6 +11,7 @@
   "scripts": {
     "start": "node scripts/start.js",
     "check": "node scripts/check.js",
+    "pda": "node scripts/pda-build.js",
     "pack": "node scripts/dist.js --dir",
     "dist": "node scripts/dist.js",
     "pack-server": "node scripts/pack-server.js",

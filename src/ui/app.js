@@ -212,7 +212,7 @@ function renderApi() {
     const parts = [`this device ${a.usedLastMinute}`, `the server ${d.server || 0}`];
     if (d.push) parts.push(`phone alerts ${d.push}`);
     parts.push(`other devices ${d.devices || 0}${d.deviceCount ? ` (${d.deviceCount})` : ''}`);
-    const tip = `Calls made with your key in the last minute: ${parts.join(', ')}. Torn allows ${a.tornLimit} per minute across all your keys; Mentat keeps everything together under 95. Other tools (Torn PDA, TornTools, the Mentat PDA bubbles) aren't counted.`;
+    const tip = `Calls made with your key in the last minute: ${parts.join(', ')}. Torn allows ${a.tornLimit} per minute across all your keys; Mentat keeps everything together under 95. Other tools (Torn PDA, TornTools, the Mentat userscripts) aren't counted.`;
     const near = a.total >= 80;
     all = ` · <span title="${esc(tip)}"${near ? ' style="color:var(--text);font-weight:700"' : ''}>all Mentat ${a.total}/${a.tornLimit}${near ? ' (near limit)' : ''}</span>`;
   }
@@ -770,7 +770,7 @@ function popupStyleSettings() {
 
 function renderSettingsShell() {
   const el = panel('settings');
-  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price' };
+  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price and deal alerts' };
   const notifyLabels = { energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', travel: 'Landed', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages' };
   el.innerHTML = `
     <div class="set-layout">
@@ -929,7 +929,7 @@ function renderSettingsShell() {
       <div class="setting"><label>Open Torn links in Torn PDA<div class="note" style="margin:0">Automatic: on Android, Torn links open in Torn PDA when it's installed and in the browser when it isn't. iPhones can't tell, so pick "Always" there if you have Torn PDA.</div></label>
         <select data-set="ui.pdaLinks"><option value="auto">Automatic (Android)</option><option value="on">Always: I have Torn PDA</option><option value="off">Never: open in the browser</option></select></div>
       <div class="setting"><label>Install Mentat as an app<div class="note" style="margin:0" id="web-install-note">Adds Mentat to your home screen or desktop, opening full screen like an app.</div></label><button data-web="install">Install</button></div>
-      <div class="setting"><label>Mentat bubbles in Torn PDA<div class="note" style="margin:0">Floating bubbles over Torn pages in Torn PDA: landing time, chain timer, energy and nerve, cooldowns, war lead.</div></label><a href="/pda/" target="_blank" rel="noopener">How to add them</a></div>
+      <div class="setting"><label>Mentat tools for Torn PDA and browsers<div class="note" style="margin:0">War board, Mugger and Deal finder as scripts on your Torn pages, one by one or all in one, with on/off switches.</div></label><a href="/pda/" target="_blank" rel="noopener">See the tools</a></div>
     </div>
     <h3>Updates</h3>
     <div id="updates-box"></div>
@@ -1383,6 +1383,7 @@ const RENDER = {
     renderSafe('travel', renderTravel); // the planner uses live prices
     renderItemModal();
   },
+  deals: () => renderSafe('market', renderMarket), // Deal finder → Deal alerts
   bazaar: () => loadBazaar().then(() => { renderSafe('market', renderMarket); renderSafe('travel', renderTravel); renderItemModal(); }),
   ffscouter: () => { renderTargets(); renderFFSAccount(); renderSafe('mugger', renderMugger); renderSafe('war', renderWar); renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
   research: () => { renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
