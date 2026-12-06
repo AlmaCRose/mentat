@@ -57,6 +57,8 @@ const { Leadership, payoutPage } = require('./leadership');
 const { FactionCalendar } = require('./calendar');
 const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
+const { WarEnergy } = require('./warenergy');
+const { MedDeals } = require('./meddeals');
 const { WarReportFeature } = require(path.join(LIB, 'features', 'warreport'));
 const warpage = require('./warpage');
 const { buildComparison } = require('./compare');
@@ -88,7 +90,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy)|mugger\/traders|settings|deals\/history|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/traders|settings|deals\/history|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -525,6 +527,10 @@ async function run(file) {
   queue.onStatus = list => claims.observe(list); // queued targets' statuses clear dibs too
   // Members' shared energy (opt-in on the war board; see energy.js).
   const energy = new EnergyShare({ dataDir: cfg.dataDir });
+  // Each side's hits since the ranked war began, for the board's energy estimate (warenergy.js).
+  const warEnergy = new WarEnergy({ dataDir: cfg.dataDir, api, log });
+  // Med deals flagged on enemies (meddeals.js): anyone sets their own, chain leads and admins clear any.
+  const medDeals = new MedDeals({ dataDir: cfg.dataDir });
   war.viewing = panel => panel === 'war' && queue.watching().length > 0;
   // A queued target landing in hospital takes that entry off the queue (hitqueue.js observeTarget).
   war.on('members', (fid, list) => { try { queue.observeMembers(list); } catch (e) { log('Hit queue error:', e.stack || e.message); } });
@@ -777,7 +783,7 @@ async function run(file) {
     members.noteMembers(list);
     const nameOf = pid => now.get(Number(pid)) || '';
     let n = 0;
-    for (const s of [queue, claims, energy, cal, wt, lead]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
+    for (const s of [queue, claims, energy, cal, wt, lead, medDeals]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
     if (n) log(`Names: ${n} stored name${n === 1 ? '' : 's'} updated to current Torn names.`);
   };
   members.onMembers = syncNames;
@@ -890,6 +896,8 @@ async function run(file) {
     try { activity.flush(); archive.flush(); } catch (e) { /* next time */ }
     queue.flush();
     energy.flush();
+    warEnergy.flush();
+    medDeals.flush();
     try { warreport.flush(); ffsShared.flush(); avatars.db.flush(); } catch (e) { /* next time */ }
   };
   const cloud = new CloudBackup(cfg.cloud, cfg.dataDir, log, flushAll);
@@ -908,6 +916,13 @@ async function run(file) {
     try { queueDibs(now); } catch (e) { log('Queue dibs error:', e.stack || e.message); }
     try { claims.tick(now); } catch (e) { log('Dibs error:', e.stack || e.message); }
     try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Dibs/Queue Tracker error:', e.message); }
+    try {
+      const rw = war.ranked();
+      const en = war.state.enemy;
+      // The enemy's members only: our side isn't estimated (the user, 2026-12-06).
+      warEnergy.tick(rw, war.phase(now), now, en && rw && rw.factions.some(f => f.id === en.id) ? en.members : null, war.state.own && war.state.own.id);
+    } catch (e) { log('War energy error:', e.message); }
+    try { const rw = war.ranked(); if (rw) medDeals.forWar(rw.id); } catch (e) { log('Med deals error:', e.message); }
     try { avatars.tick(now); } catch (e) { log('Pictures error:', e.message); }
     if (C.war) { try { autoReport(now); } catch (e) { log('War report error:', e.stack || e.message); } }
     try { cloud.tick(now); } catch (e) { log('Cloud backup error:', e.message); }
@@ -1304,6 +1319,13 @@ async function run(file) {
         energy: ours ? energy.view() : null,
         me: { id: who.pid, name, lead: isLead(who), role: roleOf(who), admin: isAdminWho(who), position: positionOf(who.pid) },
         live: { inWar: war.inWar() },
+        // A rough estimate of the enemy's energy for the ranked war, and our members' shared energy (warenergy.js).
+        warEnergy: lite ? null : warEnergy.board({
+          r, phase: war.phase(), ownId: war.state.own && war.state.own.id,
+          ours: war.state.ours && !war.state.ours.denied ? war.state.ours.members : null,
+          enemy: e && r && r.factions.some(f => f.id === e.id) ? e.members : null,
+          shared: energy.view().members,
+        }),
         script: { version: scriptVersion('mentat-war') },
         positions: (who.owner || who.admin || isOwnerPid(who.pid)) && war.state.ours ? [...new Set(war.state.ours.members.map(m => m.position).filter(Boolean))] : null,
         roster: !lite && isLead(who) ? factionRoster() : null,
@@ -1311,6 +1333,7 @@ async function run(file) {
         war: { phase: war.phase(), ranked: r ? { id: r.id, start: r.start, end: r.end, target: r.target || 0, factions: r.factions.map(f => ({ id: f.id, name: f.name, score: f.score, chain: f.chain || 0 })) } : null },
         enemy,
         claims: lite ? null : claims.list(),
+        medDeals: lite ? null : medDeals.list().deals,
         queue: queue.view(),
         notices: queue.noticesFor(who.pid), // for this person only: e.g. taken off the queue
       });
@@ -1390,6 +1413,20 @@ async function run(file) {
       ffsShared.set('factions', all);
       pagesFor.clear();
       return send(req, res, 200, { ok: true, factions: n });
+    }
+    // Med deals (meddeals.js): { target, on } sets or takes off the signed-in member's; chain leads
+    // and admins can take off anyone's.
+    if (route === 'war/meddeal' && req.method === 'POST') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to flag med deals.' });
+      const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
+      try {
+        const body = await readBody(req);
+        const role = roleOf(who);
+        const r = medDeals.set(who.pid, name, body.target, !!body.on, role === 'admin' || role === 'lead');
+        return send(req, res, 200, { now: Date.now(), medDeals: r.deals });
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'Med deal failed. Try again.' });
+      }
     }
     // Energy sharing (opt-in): a member's own reading, or { off: true } to stop and delete it.
     if (route === 'war/energy' && req.method === 'POST') {

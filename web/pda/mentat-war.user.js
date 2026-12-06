@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.2
+// @version      1.1.3
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.2';
+  const VERSION = '1.1.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
   const PDA_KEY = '###PDA-APIKEY###';
@@ -613,6 +613,13 @@
       font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     @media (max-width: 640px) { .panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; } }
     .panel[hidden] { display: none; }
+    .rsz { position: absolute; z-index: 3; touch-action: none; }
+    .rsz.l, .rsz.r { top: 0; bottom: 14px; width: 8px; cursor: ew-resize; }
+    .rsz.l { left: 0; } .rsz.r { right: 0; }
+    .rsz.b { left: 14px; right: 14px; bottom: 0; height: 8px; cursor: ns-resize; }
+    .rsz.br { right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
+      background: linear-gradient(135deg, transparent 55%, #8a7d6b 55%, #8a7d6b 62%, transparent 62%, transparent 74%, #8a7d6b 74%, #8a7d6b 81%, transparent 81%); }
+    :host(.embed) .rsz { display: none; }
     .head { padding: 10px 12px 8px; border-bottom: 1px solid #3a342c; background: #23201c; }
     .row1 { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
     .row1 .iconbtn { cursor: pointer; }
@@ -626,6 +633,12 @@
     .chain .score { margin-left: auto; font-size: 22px; font-weight: 700; white-space: nowrap; color: #f6f1e9; }
     .chain .score .lead { font-size: 15px; margin-left: 4px; }
     .warline { margin-top: 4px; color: #c4b8a8; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .eline { margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .eline[hidden] { display: none; }
+    .eline .erow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; }
+    .eline .ebar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #3a342c; margin-top: 4px; cursor: pointer; }
+    .eline .ebar .u { background: #7fbf6e; } .eline .ebar .t { background: #d9706a; }
+    .eline .enote { margin-top: 4px; }
     .ok { color: #9fde8e; } .warn { color: #ffcf8f; } .bad { color: #ff8a84; } .info { color: #9cc9f5; } .muted { color: #c4b8a8; }
     .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
     .tabs button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 14px inherit; font-family: inherit; cursor: pointer; }
@@ -668,6 +681,29 @@
     .enemy .nm a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
     .enemy .st { font-size: 13px; font-variant-numeric: tabular-nums; }
     .enemy .dibs { grid-column: 1 / 3; font-size: 12.5px; color: #ffcf8f; }
+    .enemy li.on-Online, .enemy li.on-Idle, .enemy li.meddeal { border-radius: 6px; padding-left: 8px; padding-right: 6px; }
+    .enemy li.on-Online { box-shadow: inset 0 0 0 2px #5fc94f; }
+    .enemy li.on-Idle { box-shadow: inset 0 0 0 2px #e8b04a; }
+    .enemy li.meddeal { box-shadow: inset 0 0 0 2px #4f9ff0; }
+    .enemy .med { grid-column: 1 / 3; font-size: 12.5px; color: #8cc4ff; }
+    .enemy li.tappable { cursor: pointer; }
+    .enemy .use { grid-column: 1 / 3; font-size: 12px; color: #ded4c6; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 15px; padding: 0 4px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; }
+    .pill.drug.on { background: #7a4bd1; color: #fff; }
+    .pill.drug.maybe { border: 1px dashed #a98be6; color: #c9b5f3; line-height: 13px; }
+    .pill.refill { background: #2f7d43; color: #fff; }
+    .eE { color: #6fdc5f; font-weight: 700; }
+    .panel.nohelp .help { display: none; }
+    .info { margin-top: 12px; }
+    .infohead { width: 100%; text-align: left; }
+    .infobody { margin-top: 6px; }
+    .infobody ul { margin: 4px 0 8px; padding-left: 18px; }
+    .infobody li { margin: 3px 0; }
+    .dinfo { border-collapse: collapse; margin: 4px 0 8px; }
+    .dinfo td { padding: 2px 8px 2px 0; }
+    .einfo { display: inline-block; width: 15px; height: 15px; line-height: 15px; text-align: center; border-radius: 50%; border: 1px solid #8a7d6b; font-size: 10px; font-weight: 700; color: #e9cf9f; margin-left: 2px; }
+    .btn.mbtn { min-width: 0; width: 30px; padding-left: 0; padding-right: 0; font-weight: 700; }
+    .btn.mbtn.on { background: #2c5f93; border-color: #4f9ff0; color: #fff; }
     .enemy .side { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: #8a8178; }
     .dot.Online { background: #6fdc5f; } .dot.Idle { background: #f0b44c; }
@@ -909,6 +945,7 @@
     else if (board && board.energy) b.energy = board.energy;
     if (b.claims) localClaims(b.claims, skew);
     else if (board && board.claims) b.claims = board.claims;
+    if (!b.medDeals && board && board.medDeals) b.medDeals = board.medDeals;
     if (b.war && b.war.ranked) { b.war.ranked.start = L(b.war.ranked.start); b.war.ranked.end = L(b.war.ranked.end); }
     board = b;
     applyLive('enemy');
@@ -959,6 +996,7 @@
     if (board && r.json) {
       const skew = r.json.now ? Date.now() - r.json.now : board.skew;
       if (path === 'war/claims') board.claims = localClaims(r.json, skew);
+      else if (path === 'war/meddeal') board.medDeals = r.json.medDeals || {};
       else if (r.json.queue) board.queue = localQueue(r.json.queue, skew);
       // The action is done: let go of the field it came from (phones keep focus in it after a
       // tap on a button), so the board redraws with the change instead of waiting for typing.
@@ -1348,9 +1386,9 @@
   panel.setAttribute('aria-label', 'War board');
   panel.innerHTML = `<div class="head">
       <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">War board</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
-      <div class="chain" id="chain"></div><div class="warline" id="warline"></div>
+      <div class="chain" id="chain"></div><div class="warline" id="warline"></div><div class="eline" id="eline" hidden></div>
       <div class="tabs" role="tablist"><button role="tab" data-tab="queue">Queue</button><button role="tab" data-tab="enemy">Enemy</button><button role="tab" data-tab="faction">Faction</button><button role="tab" data-tab="targets">FFScouter</button></div>
-    </div><div class="body" id="body"></div>`;
+    </div><div class="body" id="body"></div><div class="rsz l" data-rsz="l"></div><div class="rsz r" data-rsz="r"></div><div class="rsz b" data-rsz="b"></div><div class="rsz br" data-rsz="br" title="Drag to resize"></div>`;
   root.appendChild(panel);
   const $ = id => panel.querySelector(`#${id}`);
   let view = 'main'; // 'main' | 'settings'
@@ -1358,17 +1396,59 @@
   // Drag the title bar to move the board (the user's request, 2026-11-22). The place is kept as a
   // share of the screen (so it survives rotating and resizing) and always keeps the whole board
   // on screen; Settings → Reset places puts it back.
+  const MIN_W = 300, MIN_H = 220; // the smallest the board can be resized to
   function placePanel() {
     if (EMBED) return; // fills Mentat's tab
     const p = cfg.panelPos;
     const st = panel.style;
-    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = ''; return; }
-    const w = Math.min(p.w || 430, window.innerWidth - 8);
+    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = st.height = ''; return; }
+    const w = Math.max(MIN_W, Math.min(p.w || 430, window.innerWidth - 8));
     const left = Math.max(4, Math.min(window.innerWidth - w - 4, p.x * window.innerWidth));
     const top = Math.max(4, Math.min(window.innerHeight - 120, p.y * window.innerHeight));
-    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${Math.max(160, window.innerHeight - top - 8)}px` });
+    const room = Math.max(160, window.innerHeight - top - 8);
+    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${room}px`, height: p.h ? `${Math.max(MIN_H, Math.min(p.h, room))}px` : '' });
   }
   window.addEventListener('resize', placePanel);
+  // Resize by dragging an edge or the corner (the user's request, 2026-12-06): left and right edges
+  // change the width, the bottom edge the height, the corner both. Kept with the place (cfg.panelPos
+  // w and h); Settings → Reset places puts the size back too.
+  (function resizePanel() {
+    if (EMBED) return;
+    let start = null;
+    panel.querySelectorAll('[data-rsz]').forEach(h => {
+      h.addEventListener('pointerdown', e => {
+        if (e.button > 0) return;
+        e.preventDefault();
+        const r = panel.getBoundingClientRect();
+        start = { edge: h.dataset.rsz, x: e.clientX, y: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height };
+        try { h.setPointerCapture(e.pointerId); } catch (err) { /* moves still reach the handle while over it */ }
+        panel.classList.add('dragging');
+      });
+      h.addEventListener('pointermove', e => {
+        if (!start) return;
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        let { left, w, h: ht } = start;
+        if (start.edge === 'r' || start.edge === 'br') w = start.w + dx;
+        if (start.edge === 'l') { w = start.w - dx; left = start.left + dx; }
+        w = Math.max(MIN_W, Math.min(w, window.innerWidth - 8));
+        if (start.edge === 'l') left = start.left + start.w - w;
+        if (start.edge === 'b' || start.edge === 'br') ht = Math.max(MIN_H, start.h + dy);
+        const p = cfg.panelPos || {};
+        cfg.panelPos = { x: left / window.innerWidth, y: start.top / window.innerHeight, w: Math.round(w), h: start.edge === 'b' || start.edge === 'br' ? Math.round(ht) : p.h || 0 };
+        placePanel();
+      });
+      const end = () => {
+        if (!start) return;
+        start = null;
+        panel.classList.remove('dragging');
+        const r = panel.getBoundingClientRect();
+        cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width), h: (cfg.panelPos && cfg.panelPos.h) || 0 };
+        saveCfg();
+      };
+      h.addEventListener('pointerup', end);
+      h.addEventListener('pointercancel', end);
+    });
+  })();
   (function dragPanel() {
     if (EMBED) return;
     const handle = panel.querySelector('.row1');
@@ -1384,7 +1464,7 @@
       if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
       start.moved = true;
       panel.classList.add('dragging');
-      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w) };
+      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w), h: (cfg.panelPos && cfg.panelPos.h) || 0 };
       placePanel();
     });
     const end = () => {
@@ -1393,7 +1473,7 @@
       if (start.moved) {
         // Save where it really ended up (after keeping it on screen).
         const r = panel.getBoundingClientRect();
-        cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width) };
+        cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width), h: (cfg.panelPos && cfg.panelPos.h) || 0 };
         saveCfg();
       }
       start = null;
@@ -1479,6 +1559,7 @@
   const toneFor = s => (s < 60 ? 'bad' : s < 120 ? 'warn' : 'ok');
 
   function renderHead() {
+    panel.classList.toggle('nohelp', hidden('help'));
     const tabs = panel.querySelectorAll('[data-tab]');
     tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === cfg.tab && view === 'main')));
     const q = board && board.queue;
@@ -1515,6 +1596,25 @@
         $('warline').innerHTML = `${esc(us.name)} vs ${esc(them.name)}${r.target ? ` · target ${num(r.target)}` : ''}`;
       }
     }
+    renderEnergy();
+  }
+
+  // Energy (the user's requests, 2026-12-04 and 12-06): the enemy's online and idle members'
+  // energy, a rough estimate worked out by the server (server/warenergy.js), against the energy our
+  // members share themselves (no estimate for our side). Tap for how.
+  function renderEnergy() {
+    const el = $('eline');
+    const w = board && board.warEnergy;
+    if (!w || !w.us || !w.them || hidden('eline')) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    const k = n => n >= 1e4 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : num(n);
+    const t = w.them, u = w.us;
+    const total = u.energy + t.energy;
+    const pct = total ? Math.round(u.energy / total * 100) : 50;
+    const rest = t.online + t.idle - t.counted;
+    el.innerHTML = `<div class="erow" data-act="enote" title="The enemy's figure is an estimate, not real energy: tap for how it's worked out"><span class="muted">Energy <span class="einfo" aria-label="How this is worked out">i</span></span><span>Them <b>~${k(t.energy)}E</b> <span class="muted">(est., ~${num(t.attacks)} hits)</span></span><span>Us <b>${k(u.energy)}E</b> <span class="muted">(${u.sharing ? `${num(u.sharing)} sharing` : 'nobody sharing'})</span></span></div>
+      <div class="ebar" data-act="enote" aria-hidden="true"><i class="t" style="width:${100 - pct}%"></i><i class="u" style="width:${pct}%"></i></div>
+      ${cfg.enote ? `<div class="enote small muted"><b>The enemy's energy is an estimate, not anyone's real energy.</b> Them: ${num(t.online)} online${t.idle ? ` + ${num(t.idle)} idle` : ''} of ${num(t.members)}. The server reads each enemy's public stats as they were 72 hours before the war (Torn's daily figures) and again just before it starts. Their stack at the start is a full bar plus ${num(w.xanE)}E per Xanax, ${num(w.canE)}E per energy drink (cans give 5–30E; which one isn't known) in those 3 days, less ${num(w.cost)}E per attack, with natural regen in between, a refill topping them up to their bar (never past it): what they'd have if none of it went to the gym. Since the start, each attack (won, lost, stalemated or escaped, outside hits too) takes ${num(w.cost)}E off and each Xanax, energy drink and refill adds the same again. A refill they haven't used yet today isn't counted: the green R shows it (once a day, from 00:00 TCT). Below their bar, energy regenerates by itself up to it: donators 5E every 10 minutes (150 bar), others 5E every 15 minutes (100 bar), from their profile (unknown counts as a donator). Online and idle enemies are read about every 10–20 minutes, and Torn's figures trail real play by a few minutes. ${num(t.counted)} counted this way${t.counted ? ` (${num(t.stacked)} with their stack read${t.late ? `; ${num(t.late)} only from when first read, after the start` : ''}; ${num(t.attacksMade)} attacks, ${num(t.xanax)} Xanax, ${num(t.cans)} energy drinks since the start)` : ''}${rest > 0 ? `; ${num(rest)} not read yet, at about ${num(t.perMember)}E each (a ${num(w.stack)}E stack${t.hits ? `, less ${num(t.hits)} chain hits spread over all members` : ''})` : ''}. Nobody holds more than ${num(w.cap || 1000)}E, so stacks and estimates stop there. Us: only the energy our members share on the board (readings from the last 30 minutes), no estimate.<br><b>On each enemy:</b> <span class="eE">E</span> energy now (est.) · a purple letter is the drug they're likely on (dashed: maybe): X Xanax, V Vicodin, L LSD, K Ketamine, C Cannabis, Ec Ecstasy, O Opium, P PCP, Sh Shrooms, Sp Speed, taken to last its cooldown · R a refill still to use today. Tap an enemy for more: Stacked: Yes/No: their energy at the start (Yes when they took Xanax, energy drinks or a refill in the 3 days before; ? not read) · ⚔ attacks this war (* from their first reading) · drug and refill times. <a href="${GUIDE}#enemy-energy">More in the guide</a>.</div>` : ''}`;
   }
 
   // Countdowns between redraws.
@@ -1645,6 +1745,85 @@
     return `<div class="filters" role="group" aria-label="Mode"><span class="small" style="align-self:center">Mode:</span>
       <button data-act="mode" data-mode="queue" aria-pressed="${!willMode()}">Queue</button><button data-act="mode" data-mode="will" aria-pressed="${willMode()}">Hit at will</button>${by}</div>`;
   }
+  // Med deals (the user's request, 2026-12-06): a small M button on each enemy flags them as
+  // med-dealt with you; the row gets a blue border and says who with. Tap again to take yours off;
+  // chain leads and admins can take off anyone's (server/meddeals.js).
+  const medDeal = id => (board && board.medDeals && board.medDeals[id]) || null;
+  const canClearDeals = () => !!board && (board.me.role === 'admin' || board.me.role === 'lead');
+  // A row's outline (the user's request, 2026-12-06): blue for a med deal, else green online,
+  // yellow idle ("away"); the gold left edge for dibs stays either way.
+  function rowClass(m, claimed) {
+    const c = [];
+    if (claimed) c.push('claimed');
+    if (medDeal(m.id)) c.push('meddeal');
+    else if ((m.last === 'Online' || m.last === 'Idle') && !hidden('outline')) c.push(`on-${m.last}`);
+    return c.join(' ');
+  }
+  // What an enemy stacked and used (the user's requests, 2026-12-06), from the server's readings of
+  // their public personal stats (server/warenergy.js), kept small (the user: "minimalism, symbols and
+  // single letters"): pills by the name for the drug they're likely on (solid) or may be on (dashed)
+  // and R for a refill still to use today; one line: a green E with their energy now · Stacked:
+  // Yes/No: their energy at the start · ⚔ attacks this war. Tap the line for times and details.
+  // Boosters aren't shown (the user, 2026-12-06): the counter can't say which booster, and energy
+  // drinks, the ones that matter for energy, have their own.
+  const USE_NAMES = { x: 'Xanax', v: 'Vicodin', can: 'Cannabis', ecs: 'Ecstasy', ket: 'Ketamine', lsd: 'LSD', opi: 'Opium', pcp: 'PCP', shr: 'Shrooms', spe: 'Speed', e: 'Energy drink', r: 'Refill' };
+  const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const useOpen = new Set();
+  const useOf = id => { const w = board && board.warEnergy; return (w && w.use && w.use[id]) || null; };
+  const kE = n => (n >= 1000 ? `${(n / 1000).toFixed(n % 1000 ? 1 : 0)}k` : num(n));
+  const hmOf = t => tct(t).slice(0, 5);
+  function usePills(id) {
+    const u = useOf(id);
+    if (!u || hidden('pills')) return '';
+    let h = '';
+    const d = u.drug;
+    if (d) h += `<span class="pill drug ${d.state}" title="${esc(`${d.name} taken ${hmOf(d.from)}–${hmOf(d.to)} TCT: ${d.state === 'on' ? 'likely' : 'maybe'} still on it (till ~${hmOf(d.from + d.lo * 60e3)}–${hmOf(d.to + d.hi * 60e3)})`)}">${esc(d.letter)}</span>`;
+    if (u.refillToday === false) h += '<span class="pill refill" title="Refill not used today">R</span>';
+    return h;
+  }
+  // ~Energy on the status line (always shown).
+  function useEnergy(id) {
+    const u = useOf(id);
+    return u && !hidden('e') ? ` · <span class="eE">E</span>~${kE(u.energy)}` : '';
+  }
+  // The rest only when the row is tapped open (the user, 2026-12-06): Stacked, attacks, times.
+  function useLine(id) {
+    const w = board && board.warEnergy;
+    const u = useOf(id);
+    if (!u || !useOpen.has(id) || hidden('details')) return '';
+    const now = Date.now();
+    const p = u.pre;
+    // Stacked (the user, 2026-12-06: "Stacked: Yes/No: Energy"): yes when they took Xanax, energy
+    // drinks or a refill in the 3 days before and came out above a full bar.
+    const stacked = p ? (p.x || p.e || p.r) && u.stack > w.bar : null;
+    const bits = [p ? `Stacked: ${stacked ? 'Yes' : 'No'}: ${kE(u.stack)}` : 'Stacked: ?'];
+    if (now >= w.start && u.since.a) bits.push(`⚔${num(u.since.a)}${u.late ? '*' : ''}`);
+    const win = e => `${hmOf(e[2])}–${hmOf(e[3])}`;
+    const lines = [bits.join(' · ')];
+    if (u.drug) lines.push(`${esc(u.drug.name)} ${win([0, 0, u.drug.from, u.drug.to])}: ${u.drug.state === 'on' ? 'likely' : 'maybe'} on it till ~${hmOf(u.drug.from + u.drug.lo * 60e3)}–${hmOf(u.drug.to + u.drug.hi * 60e3)}`);
+    lines.push(`Refill: ${u.refillToday === false ? 'not used today' : u.refillToday ? 'used today' : 'not seen today'}`);
+    lines.push(u.donator === false ? 'Not a donator: 100 bar, regen 5E per 15 min' : u.donator ? 'Donator: 150 bar, regen 5E per 10 min' : 'Donator status not read: counted as one (150 bar)');
+    if (now >= w.start) {
+      const used = Object.keys(USE_NAMES).filter(k => u.since[k]).map(k => {
+        const e = (u.ev || []).filter(x => x[0] === k && x[3] >= w.start).pop();
+        return `${USE_NAMES[k]}${u.since[k] > 1 ? ` ×${u.since[k]}` : ''}${e ? ` ${win(e)}` : ''}`;
+      });
+      if (used.length) lines.push(`This war: ${used.join(' · ')}`);
+    }
+    return `<div class="use">${lines.join('<br>')}</div>`;
+  }
+  function medLine(id) {
+    const d = medDeal(id);
+    return d ? `<div class="med">Med deal with ${d.by === board.me.id ? 'you' : esc(d.name)}</div>` : '';
+  }
+  function medButton(id, name) {
+    if (hidden('med')) return '';
+    const d = medDeal(id);
+    const mine = d && d.by === board.me.id;
+    const tip = !d ? `Flag a med deal between you and ${name}` : mine ? 'Your med deal: tap to take it off' : canClearDeals() ? `Med deal with ${d.name}: tap to clear it` : `Med deal with ${d.name} (only they, chain leads and admins can clear it)`;
+    return `<button class="btn mbtn ${d ? 'on' : ''}" data-act="meddeal" data-target="${id}" data-on="${d ? 0 : 1}" aria-pressed="${!!d}" title="${esc(tip)}" aria-label="${esc(tip)}"${d && !mine && !canClearDeals() ? ' disabled' : ''}>M</button>`;
+  }
+
   // Hit at will: the queue page shows who has dibs on whom.
   function dibsHtml() {
     const q = board.queue;
@@ -1658,14 +1837,14 @@
         const m = members.get(id);
         const mine = list.some(c => c.by === myId);
         const st = m ? statusOf(m, now) : null;
-        return `<li class="claimed"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${id}">${m ? esc(m.name) : `[${id}]`}</a>${m ? ` <span class="small">Lv ${m.level}</span>` : ''}${ffText(id)}</div>
+        return `<li class="${m ? rowClass(m, true) : `claimed${medDeal(id) ? ' meddeal' : ''}`}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${id}">${m ? esc(m.name) : `[${id}]`}</a>${m ? ` <span class="small">Lv ${m.level}</span>` : ''}${ffText(id)}${usePills(id)}</div>
           ${st ? `<div class="st"><span class="${st.tone}">${st.html}</span></div>` : ''}
           <div class="dibs">Dibs: ${list.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}</div></div>
           <div class="side">${mine ? `<button class="btn on" data-act="dibs" data-target="${id}" data-on="0" aria-pressed="true">Dibs ✓</button>` : `<button class="btn" data-act="dibs" data-target="${id}" data-on="1">Dibs</button>`}
-            <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div></li>`;
+            <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div>${medLine(id)}</li>`;
       }).join('');
     return `${modeHtml()}
-      <p class="small" style="margin:0 0 8px">Hit at will: no queue, hit when you're ready. Dib a target on the Enemy tab so others know who you're going for.</p>
+      <p class="small help" style="margin:0 0 8px">Hit at will: no queue, hit when you're ready. Dib a target on the Enemy tab so others know who you're going for.</p>
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody has dibs right now.</p>'}
       ${q.paused ? `<p class="small">${q.paused} queue ${q.paused === 1 ? 'entry is' : 'entries are'} kept for when the queue is switched back on.</p>` : ''}`;
   }
@@ -1704,7 +1883,7 @@
       ${rows ? `<div class="join" style="margin-top:8px"><button class="btn" data-act="copyq" title="Copies the queue, with targets and times, as one line for Torn chat">Copy queue for chat</button></div><ol class="q">${rows}</ol>` : '<p class="muted">The queue is empty.</p>'}
       <div class="join"><input id="jt" inputmode="numeric" autocomplete="off" placeholder="Target ID or profile link (optional)" aria-label="Target ID or profile link (optional)"><button class="btn primary" data-act="join">Join the queue</button></div>
       ${addMemberHtml()}
-      <div class="small" style="margin-top:4px">Your hit comes off the queue by itself when the chain report shows it. Times move with the real timer, so a late or early hit shifts everyone after it. Someone in hospital who won't be out by their turn moves back to where they will be (worked out with hits at 1:30 left). A queued target who lands in hospital takes that person off the queue, and they're told.</div>
+      <div class="small help" style="margin-top:4px">Your hit comes off the queue by itself when the chain report shows it. Times move with the real timer, so a late or early hit shifts everyone after it. Someone in hospital who won't be out by their turn moves back to where they will be (worked out with hits at 1:30 left). A queued target who lands in hospital takes that person off the queue, and they're told.</div>
       ${recent ? `<h3>Recent hits</h3><ul class="recent">${recent}</ul>` : ''}
       ${watching ? `<p class="small" style="margin-top:10px">On the board now: ${watching}</p>` : ''}`;
   }
@@ -1725,6 +1904,13 @@
   // Filters and sorting as in Mentat's War tab (src/ui/war.js memberRows), plus Dibs.
   const FILTERS = [['all', 'All'], ['range', 'Around your range'], ['hittable', 'Hittable now'], ['soon', 'Out or landing within 15 min'], ['hospital', 'Hospital'], ['travel', 'Traveling / abroad'], ['online', 'Online / idle'], ['dibs', 'Dibs']];
   const SORTS = [['status', 'Status (hittable first)'], ['out', 'Out of hospital soonest'], ['level', 'Level'], ['stats', 'Est. stats'], ['active', 'Last active'], ['name', 'Name']];
+  // Each sort's order in words, as it is (dir 1) and reversed (-1), for the order toggles (the
+  // user's request, 2026-12-04: high to low / low to high for the second sort).
+  const SORT_ORDER = {
+    status: ['Hittable first', 'Hittable last'], out: ['Soonest first', 'Latest first'], level: ['High → low', 'Low → high'],
+    stats: ['Low → high', 'High → low'], active: ['Recent first', 'Longest ago first'], name: ['A → Z', 'Z → A'],
+  };
+  const orderText = (key, d) => (SORT_ORDER[key] || SORT_ORDER.status)[d === -1 ? 1 : 0];
   function sortMembers(rows, p = '') {
     const o = { sort: cfg[`${p}sort`], dir: cfg[`${p}dir`], sort2: cfg[`${p}sort2`], dir2: cfg[`${p}dir2`] };
     const rank = m => (m.state === 'Okay' ? 0 : m.state === 'Hospital' ? 1 : m.state === 'Jail' ? 2 : m.state === 'Traveling' ? 3 : m.state === 'Abroad' ? 4 : 5);
@@ -1830,7 +2016,7 @@
       </div>
       ${finder.error ? `<p class="err">${esc(finder.error)}</p>` : ''}
       ${finder.results.length ? `<p class="small" style="margin:8px 0 0">${finder.results.length} found ${ago(finder.at)}.</p>${statusNote}${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Everyone found is abroad or flying. Try another search.</p>'}` : ''}
-      <p class="small">Target lists from <a href="https://ffscouter.com">FFScouter</a> (${ffs.premium ? 'premium' : 'free'} account), with your FFScouter key. Searching doesn't use your Torn API limit; checking where each player is does (one request per player, only while this tab is open). Fair fight: higher = tougher fight, more respect.</p>`;
+      <p class="small help">Target lists from <a href="https://ffscouter.com">FFScouter</a> (${ffs.premium ? 'premium' : 'free'} account), with your FFScouter key. Searching doesn't use your Torn API limit; checking where each player is does (one request per player, only while this tab is open). Fair fight: higher = tougher fight, more respect.</p>`;
   }
 
   function enemyHtml() {
@@ -1869,30 +2055,33 @@
     const list = sortMembers(e.members.filter(m => pick(m) && activityOk(m, '')));
     const filters = `<select id="efilter" aria-label="Show">${FILTERS.map(([id, label]) => `<option value="${id}" ${cfg.filter === id ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
     const sorts = `<label>Sort <select id="esort">${SORTS.map(([k, l]) => `<option value="${k}" ${cfg.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <button class="btn" data-act="sortdir" title="Reverse" aria-label="Reverse the order">${cfg.dir === -1 ? '↑' : '↓'}</button>
-      <label>then <select id="esort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.sort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>`;
+      <button class="btn" data-act="sortdir" title="${esc(orderText(cfg.sort, cfg.dir))}: tap to reverse" aria-label="Reverse the order">${cfg.dir === -1 ? '↑' : '↓'}</button>
+      <label>then <select id="esort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.sort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>
+      ${cfg.sort2 && cfg.sort2 !== cfg.sort ? `<button class="btn" data-act="sortdir2" title="Tap to reverse the second sort" aria-label="Second sort: ${esc(orderText(cfg.sort2, cfg.dir2))}. Tap to reverse.">${esc(orderText(cfg.sort2, cfg.dir2))}</button>` : ''}`;
     const queued = new Set(board.queue.entries.filter(x => x.by === myId).map(x => x.target));
     const rows = list.map(m => {
       const cl = claims[m.id] || [];
       const mine = cl.some(c => c.by === myId);
       const st = statusOf(m, now);
       const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}</div>` : '';
-      return `<li class="${cl.length ? 'claimed' : ''}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}</div>
-        <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span></div></div>
-        <div class="side"><button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
+      return `<li class="${rowClass(m, cl.length)}${useOf(m.id) && !hidden('details') ? ' tappable" data-act="usex" data-target="' + m.id : ''}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}${usePills(m.id)}</div>
+        <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span>${useEnergy(m.id)}</div></div>
+        <div class="side">${medButton(m.id, m.name)}<button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
           ${willMode() ? '' : `<button class="btn" data-act="queueT" data-target="${m.id}" ${queued.has(m.id) ? 'disabled' : ''} title="Join the hit queue with this target">+ Queue</button>`}
-          <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${m.id}">Attack</a></div>${dibs}</li>`;
+          <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${m.id}">Attack</a></div>${dibs}${medLine(m.id)}${useLine(m.id)}</li>`;
     }).join('');
     const age = e.fetchedAt ? Math.round((now - e.fetchedAt) / SEC) : null;
     return `<div class="small" style="margin-bottom:6px">${esc(e.name)} · ${e.counts ? `${e.counts.okay} okay, ${e.counts.hospital} in hospital, ${e.counts.travel + e.counts.abroad} away` : ''}${age !== null && age > 20 ? ` · updated ${ago(e.fetchedAt)}` : ''}</div>
       <div class="filters" role="group" aria-label="Live refresh"><span class="small" style="align-self:center">Live:</span>${LIVE.map(([v, l]) => `<button data-live="${v}" aria-pressed="${cfg.live === v}">${l}</button>`).join('')}</div>
-      <div class="small" style="margin:-2px 0 8px">${liveNote()}</div>
+      <div class="small help" style="margin:-2px 0 8px">${liveNote()}</div>
       <div class="sortrow">${filters}${sorts}</div>
       ${activityHtml('')}
-      ${cfg.filter === 'range' ? `<p class="small" style="margin:-2px 0 8px">${rangeNote()}</p>` : ''}
+      ${cfg.filter === 'range' ? `<p class="small help" style="margin:-2px 0 8px">${rangeNote()}</p>` : ''}
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
       ${ffs.on ? `<p class="small">Fair fight and estimated stats from <a href="https://ffscouter.com">FFScouter</a>${ffs.error ? ` · <span class="err">${esc(ffs.error)}</span>` : ''}.</p>` : `<p class="small">Add FFScouter in ${FFS_WHERE} for fair fight scores and estimated stats.</p>`}
-      <p class="small">One dib at a time: dibbing someone else moves yours. Queuing with a target here dibs them for you, for as long as you wait in the queue. ${board.claims && board.claims.clearOn === 'hospital' ? "A dib ends when the player lands in hospital (the server's key can't read the faction attack log, so it can't see who hit), when you drop it, or after 15 minutes." : 'A dib ends when you hit that player, when they land in hospital, when you drop it, or after 15 minutes.'} Dibs are shared with Mentat's War tab claims.</p>`;
+      ${board.warEnergy && board.warEnergy.use ? `<p class="small help"><span class="eE">E</span>~ is an estimate of an enemy's energy, a purple letter the drug they're likely on, <b>R</b> a refill still to use today. Tap an enemy for more, or <b>Energy (i)</b> at the top for how it's worked out (<a href="${GUIDE}#enemy-energy">guide</a>).</p>` : ''}
+      <p class="small help"><b>M</b> flags a med deal between you and that player: their row turns blue and says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</p>
+      <p class="small help">One dib at a time: dibbing someone else moves yours. Queuing with a target here dibs them for you, for as long as you wait in the queue. ${board.claims && board.claims.clearOn === 'hospital' ? "A dib ends when the player lands in hospital (the server's key can't read the faction attack log, so it can't see who hit), when you drop it, or after 15 minutes." : 'A dib ends when you hit that player, when they land in hospital, when you drop it, or after 15 minutes.'} Dibs are shared with Mentat's War tab claims.</p>`;
   }
 
   // ---- Our faction (the user's request, 2026-11-22) ----
@@ -1925,8 +2114,9 @@
     const revivable = o.members.filter(m => m.revivable).length;
     const filters = `<select id="ofilter" aria-label="Show">${OFILTERS.map(([id, label]) => `<option value="${id}" ${f === id ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
     const sorts = `<label>Sort <select id="osort">${SORTS.map(([k, l]) => `<option value="${k}" ${cfg.osort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <button class="btn" data-act="osortdir" title="Reverse" aria-label="Reverse the order">${cfg.odir === -1 ? '↑' : '↓'}</button>
-      <label>then <select id="osort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.osort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>`;
+      <button class="btn" data-act="osortdir" title="${esc(orderText(cfg.osort, cfg.odir))}: tap to reverse" aria-label="Reverse the order">${cfg.odir === -1 ? '↑' : '↓'}</button>
+      <label>then <select id="osort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.osort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>
+      ${cfg.osort2 && cfg.osort2 !== cfg.osort ? `<button class="btn" data-act="osortdir2" title="Tap to reverse the second sort" aria-label="Second sort: ${esc(orderText(cfg.osort2, cfg.odir2))}. Tap to reverse.">${esc(orderText(cfg.osort2, cfg.odir2))}</button>` : ''}`;
     const shared = (board.energy && board.energy.members) || {};
     const eChip = m => {
       const r = shared[m.id];
@@ -1961,11 +2151,11 @@
     const age = o.fetchedAt ? Math.round((now - o.fetchedAt) / SEC) : null;
     return `${totalHtml}<div class="small" style="margin-bottom:6px">${esc((board.own && board.own.name) || 'Your faction')} · ${o.members.length} members · ${c.online} online, ${c.idle} idle · ${c.okay} okay, ${c.hospital} in hospital${revivable ? ` (${revivable} revivable)` : ''}, ${c.travel + c.abroad} away${age !== null && age > 20 ? ` · updated ${ago(o.fetchedAt)}` : ''}</div>
       <div class="filters" role="group" aria-label="Live refresh"><span class="small" style="align-self:center">Live:</span>${LIVE.map(([v, l]) => `<button data-live="${v}" aria-pressed="${cfg.live === v}">${l}</button>`).join('')}</div>
-      <div class="small" style="margin:-2px 0 8px">${liveNote()}</div>
+      <div class="small help" style="margin:-2px 0 8px">${liveNote()}</div>
       <div class="sortrow">${filters}${sorts}</div>
       ${activityHtml('o')}
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
-      ${ffs.on ? '<p class="small">Estimated stats from <a href="https://ffscouter.com">FFScouter</a>.</p>' : `<p class="small">Add FFScouter in ${FFS_WHERE} for estimated stats.</p>`}`;
+      ${ffs.on ? '<p class="small help">Estimated stats from <a href="https://ffscouter.com">FFScouter</a>.</p>' : `<p class="small">Add FFScouter in ${FFS_WHERE} for estimated stats.</p>`}`;
   }
 
   function signInHtml() {
@@ -2021,6 +2211,48 @@
       ${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
   }
 
+  // What the board's marks mean (the user's request, 2026-12-06: "all the info under settings in a
+  // collapsible"): enemy rows, the energy estimate, Stacked, drugs, the refill and med deals.
+  let infoOpen = false;
+  // Show on the board (the user's request, 2026-12-06: hide things to declutter if a player wants).
+  // Kept on this device in cfg.hide; everything shows unless switched off.
+  const hidden = k => !!(cfg.hide && cfg.hide[k]);
+  const SHOW_OPTS = [
+    ['med', 'Med deal button (M)'], ['outline', 'Online and idle outlines'], ['pills', 'Drug and refill letters by enemy names'],
+    ['e', 'Estimated energy on enemies (E~)'], ['eline', 'Energy line at the top'], ['details', 'Details when you tap an enemy'],
+    ['help', 'Explanation texts (like the note under Live)'],
+  ];
+  function showHtml() {
+    return `<h3>Show on the board</h3>${SHOW_OPTS.map(([k, l]) => `<label><input type="checkbox" data-hide="${k}" ${hidden(k) ? '' : 'checked'}> ${l}</label>`).join('')}`;
+  }
+  const DRUG_INFO = [['X', 'Xanax', '360–480 min', '+250 energy'], ['V', 'Vicodin', '240–360 min', '+25% battle stats'], ['L', 'LSD', '400–450 min', ''], ['K', 'Ketamine', '45–60 min', ''],
+    ['C', 'Cannabis', '60–90 min', ''], ['Ec', 'Ecstasy', '200–230 min', ''], ['O', 'Opium', '120–180 min', ''], ['P', 'PCP', '260–400 min', ''], ['Sh', 'Shrooms', '182–237 min', ''], ['Sp', 'Speed', '250–352 min', '']];
+  function infoHtml() {
+    const body = !infoOpen ? '' : `<div class="infobody small">
+      <p><b>Enemy rows</b></p>
+      <ul>
+        <li>Outline: <b style="color:#5fc94f">green</b> online, <b style="color:#e8b04a">yellow</b> idle, <b style="color:#4f9ff0">blue</b> a med deal (it wins over the others). A gold left edge: someone has dibs.</li>
+        <li><b>M</b>: flag a med deal between you and that player; the row says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</li>
+        <li><span class="eE">E</span>~840: their estimated energy now (never more than 1,000).</li>
+        <li>A purple letter by the name: the drug they're likely on now; dashed means maybe. A green <span class="pill refill">R</span>: today's refill not used yet (shown only when the server can tell for sure).</li>
+        <li>Tap an enemy for more: <b>Stacked: Yes/No</b> and their estimated energy at the war's start, <b>⚔</b> attacks this war (* counted from when first read, after the start), the drug and when they're likely on it until, the refill, and the Xanax and energy drinks used this war with the times (TCT).</li>
+      </ul>
+      <p><b>The energy estimate</b> (not anyone's real energy)</p>
+      <ul>
+        <li>Your faction's Mentat server reads each enemy's public Torn stats with its own key (attacks, drugs, energy drinks, refills), so everyone sees the same and your key isn't used. Torn's figures trail real play by a few minutes; energy spent in the gym can't be seen.</li>
+        <li>From 72 hours before the war, each enemy is read every 3 hours, and everyone again just before it starts. Their energy at the start: a full bar plus 250 per Xanax, 20 per energy drink (cans give 5–30; which one isn't known) in those 3 days, less 25 per attack, with natural regen in between, up to 1,000. A refill tops them up to their bar (150, or 100 for non-donators), never past it: at 140 it gives 10. <b>Stacked: Yes</b> when they took Xanax, energy drinks or a refill and came out above a full bar; <b>?</b> when their 3 days couldn't be read (counted as 1,000).</li>
+        <li>In the war, online and idle enemies are read about every 10–20 minutes: each attack (won, lost, stalemated or escaped, outside hits too) takes 25 off; Xanax, energy drinks and refills add as above. A refill they haven't used yet today isn't in E~: the green R shows it (once a day, from 00:00 TCT).</li>
+        <li>Natural regen: below their bar, energy comes back by itself, up to the bar (none above it): donators and subscribers 5 every 10 minutes up to 150, others 5 every 15 minutes up to 100. Donator status comes from their profile; unknown counts as a donator.</li>
+        <li>Anyone not read yet: 1,000, less the faction's chain hits spread over all its members.</li>
+        <li>The <b>Energy</b> line at the top adds up the online and idle enemies against <b>Us</b>: only the energy our members share themselves, never an estimate.</li>
+      </ul>
+      <p><b>Drugs</b>: only one works at a time, and each is taken to last its cooldown (from the Torn wiki and guides; how long the effect itself lasts isn't published). Solid letter: likely on it; dashed: maybe.</p>
+      <table class="dinfo">${DRUG_INFO.map(([l, n, cd, fx]) => `<tr><td><span class="pill drug on">${l}</span></td><td>${n}</td><td class="muted">${cd}</td><td class="muted">${fx}</td></tr>`).join('')}</table>
+      <p><a href="${GUIDE}#enemy-energy">The same in the guide</a></p>
+    </div>`;
+    return `<div class="info"><button class="btn infohead" data-act="info" aria-expanded="${infoOpen}">${infoOpen ? '▾' : '▸'} What the board's marks mean</button>${body}</div>`;
+  }
+
   function settingsHtml() {
     return `<div class="settings">
       <p class="muted" style="margin-top:0">${me && me.name ? `Signed in as ${esc(me.name)}` : ''}${me && me.faction && me.faction.name ? ` · ${esc(me.faction.name)}` : ''}${EMBED ? `${me && me.name ? ' · ' : ''}Uses Mentat's sign-in to your faction's server and the API key saved in Mentat.` : ''}</p>
@@ -2030,6 +2262,8 @@
       ${!EMBED && !pdaKey && liveKey ? "<p class=\"small\">This device keeps the API key you signed in with, for Live, energy sharing and your stats. It's only sent to api.torn.com. Signing out removes it.</p>" : ''}
       ${leadsHtml()}
       ${ffsHtml()}
+      ${showHtml()}
+      ${infoHtml()}
       ${EMBED ? '' : `<div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>`}
       <div class="join"${EMBED ? ' style="margin-top:12px"' : ''}><button class="btn primary" data-act="back">Back to the board</button></div>
       ${EMBED ? `<p class="small">War board ${VERSION}, built into Mentat (it updates with the app).</p></div>` : `<p class="small">Mentat war board ${VERSION}${latestVersion() ? (updateReady() ? ` · <b>${esc(latestVersion())} is available</b>` : ' · up to date') : ''}. <button class="btn" data-act="checkupdate">Check for updates</button> It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`}`;
@@ -2124,6 +2358,9 @@
     if (what === 'forgetlive') { liveKey = ''; liveData.enemy = liveData.ours = null; await store.set('liveKey', ''); return render(true); }
     if (what === 'osortdir') { cfg.odir = cfg.odir === -1 ? 1 : -1; saveCfg(); return render(true); }
     if (what === 'sortdir') { cfg.dir = cfg.dir === -1 ? 1 : -1; saveCfg(); return render(true); }
+    if (what === 'enote') { cfg.enote = !cfg.enote; saveCfg(); return renderEnergy(); }
+    if (what === 'sortdir2') { cfg.dir2 = cfg.dir2 === -1 ? 1 : -1; saveCfg(); return render(true); }
+    if (what === 'osortdir2') { cfg.odir2 = cfg.odir2 === -1 ? 1 : -1; saveCfg(); return render(true); }
     if (what === 'ffsoff') { await ffsOff(); return render(true); }
     if (what === 'tfsearch') { readTargetForm(); return ffsFind(); }
     if (what === 'ffson') {
@@ -2150,6 +2387,9 @@
     }
     a.disabled = true;
     setTimeout(() => { a.disabled = false; }, 1500);
+    if (what === 'info') { infoOpen = !infoOpen; return render(true); }
+    if (what === 'usex') { if (e.target.closest('a')) return; const id = Number(a.dataset.target); if (useOpen.has(id)) useOpen.delete(id); else useOpen.add(id); return render(true); }
+    if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
     if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
     if (what === 'mode') return act('war/queue', { act: 'mode', mode: a.dataset.mode });
@@ -2219,6 +2459,8 @@
     if (e.target.id === 'osort2') { cfg.osort2 = e.target.value; cfg.odir2 = 1; saveCfg(); render(true); }
     if (e.target.id === 'esort') { cfg.sort = e.target.value; cfg.dir = 1; saveCfg(); render(true); }
     if (e.target.id === 'esort2') { cfg.sort2 = e.target.value; cfg.dir2 = 1; saveCfg(); render(true); }
+    const hd = e.target.closest('[data-hide]');
+    if (hd) { cfg.hide = { ...(cfg.hide || {}), [hd.dataset.hide]: !hd.checked }; saveCfg(); render(true); }
     const s = e.target.closest('[data-set]');
     if (s) { cfg[s.dataset.set] = s.checked; saveCfg(); renderLight(); }
     if (e.target.closest('[data-lead]')) {

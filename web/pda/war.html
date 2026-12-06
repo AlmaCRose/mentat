@@ -45,6 +45,8 @@
       <li><b>Hit speed:</b> set by chain leads: the server owner, server admins and the faction positions the owner ticks in the board's settings.</li>
       <li><b>Attack pages:</b> a red light, <b>Warning: Not your turn</b>, while someone else is next in the queue; amber when you're next but it's early; green when it's your turn.</li>
       <li><b>Bonus hits:</b> during a war, when the next hit is a chain bonus (10, 25, 50, 100, 250 …) and the player you're about to attack isn't in the faction you're at war with: <b>BONUS HIT: DO NOT HIT OUTSIDE</b>.</li>
+      <li><b>Enemy energy, drugs and refills:</b> an estimate of each enemy's energy, whether they stacked for the war, the drug they're likely on and whether they still have today's refill, from their public Torn stats (<a href="#enemy-energy">what the marks mean</a>).</li>
+      <li><b>Med deals:</b> the small <b>M</b> on an enemy flags a med deal between you and them: their row turns blue and says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</li>
       <li><b>FFScouter</b> (optional): fair fight and estimated battle stats with your own FFScouter key (<a href="#ffscouter">how to add it</a>). The <b>FFScouter</b> tab searches FFScouter's target lists by level, fair fight and activity (or its best respect and level hunting lists), with <b>+ Queue</b> and <b>Attack</b> on each result. Each result is checked on Torn with your own API key: players abroad or flying are left out, and anyone in hospital shows how long until they're out.</li>
     </ul>
   </div>
@@ -114,6 +116,29 @@
     <p>The board itself comes from the Mentat server: it reads the chain, the enemy and who hit with its own key, and everyone's board asks it every few seconds while open. Your key is used only for things you turn on, straight with Torn's API: your battle stats while FFScouter is on, the member lists while <b>Live</b> is on (off by default), where FFScouter search results are while that tab is open, and your energy while energy sharing is on (off by default).</p>
     <p>FFScouter is off until you turn it on in the board's settings. It then sends the board's player IDs and your FFScouter key to ffscouter.com only; their <a href="https://ffscouter.com/privacy">data policy</a> applies.</p>
     <p>The script only shows and links: it never reads, changes or clicks anything on Torn's pages. The attack-page warnings look only at the page address.</p>
+  </div>
+
+  <h2 id="enemy-energy">Enemy energy, drugs and refills</h2>
+  <div class="card">
+    <p><b>These are estimates, not anyone's real energy.</b> Your faction's Mentat server reads each enemy's public Torn stats with its own key (attacks, drugs, energy drinks, refills), so everyone sees the same figures and your own key isn't used. Torn's figures trail real play by a few minutes, and anything that isn't in those stats, like energy spent in the gym, can't be seen.</p>
+    <p><b>On each enemy</b> (the row itself):</p>
+    <ul>
+      <li><b style="color:#5fc94f">E</b>~840: their estimated energy now (never more than 1,000).</li>
+      <li>A <b>purple letter</b> by the name: the drug they're likely on now; a <b>dashed</b> one means maybe. X Xanax, V Vicodin, L LSD, K Ketamine, C Cannabis, Ec Ecstasy, O Opium, P PCP, Sh Shrooms, Sp Speed. A drug is taken to last its cooldown (from the Torn wiki and guides; how long the effect itself lasts isn't published).</li>
+      <li>A green <b>R</b>: they haven't used today's energy refill (once a day, from 00:00 TCT). It only shows when the server can tell for sure.</li>
+      <li>The outline: <b>green</b> online, <b>yellow</b> idle, <b>blue</b> a med deal.</li>
+    </ul>
+    <p><b>Tap an enemy</b> for more: <b>Stacked: Yes/No</b> and their estimated energy when the war started, <b>⚔</b> attacks this war (* counted only from when they were first read, after the start), the drug and when they're likely on it until, the refill, and the Xanax and energy drinks they've used this war with the times (TCT, between two of the server's readings).</p>
+    <p><b>How the energy is worked out:</b></p>
+    <ul>
+      <li>From 72 hours before the war, the server reads each enemy every 3 hours, and everyone again just before it starts.</li>
+      <li>Their energy at the start: a full bar plus 250 per Xanax, 20 per energy drink (cans give 5–30 and which one isn't known) in those 3 days, less 25 per attack, with natural regen in between (below), up to 1,000. A refill tops them up to their bar (150, or 100 for non-donators), never past it: at 140 it gives 10. <b>Stacked: Yes</b> when they took Xanax, energy drinks or a refill and came out above a full bar. If their 3 days couldn't be read, they're counted at 1,000.</li>
+      <li>During the war, online and idle enemies are read about every 10–20 minutes: each attack (won, lost, stalemated or escaped, outside hits too) takes 25 off, each Xanax, energy drink and refill adds as above.</li>
+      <li>A refill they haven't used yet today isn't in E~: the green R shows it.</li>
+      <li>Natural regen: below their bar, energy comes back by itself, up to the bar (none above it): donators and subscribers 5 every 10 minutes up to 150, others 5 every 15 minutes up to 100. Whether they're a donator comes from their public profile; unknown counts as a donator.</li>
+      <li>Anyone not read yet counts as 1,000, less the faction's chain hits spread over all its members.</li>
+    </ul>
+    <p>The <b>Energy</b> line at the top adds up the online and idle enemies (tap it for the breakdown) against <b>Us</b>: only the energy our members share themselves (see below), never an estimate.</p>
   </div>
 
   <h2>Energy sharing (opt-in)</h2>

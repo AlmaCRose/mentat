@@ -19,6 +19,8 @@
 // at will, with people in it), every chain hit should come from the person whose turn it is. A hit
 // is in order when the hitter is first, or everyone ahead of them has just hit (within TRK_GRACE:
 // the queue moves up a few seconds after a hit); otherwise it's out of order, with who was due.
+// Hits on online or idle enemies never count either way: they're free game and should be hit as
+// soon as possible, whoever's turn it is (the user, 2026-12-04).
 //
 // Inputs: attacks are the compact rows of features/leadership.js ([started (s), attacker,
 // defender, defender faction, result index, respect, chain, flags]); srv is the server's
@@ -108,7 +110,9 @@ function trkCalc({ attacks, srv, enemyId, from, to, now = Date.now() }) {
     if (res === 'Assist' && onEnemy) { r.assists++; continue; }
     if (TRK_LOSS.has(res) && onEnemy) { r.losses++; continue; }
     if (!TRK_WIN.has(res)) continue;
-    const ord = pos ? trkOrder(queueLog, chainHits, att, t) : null;
+    // Online and idle enemies are free game: hit them as soon as possible, queue or not.
+    const status = flags & 1 ? trkStatusAt(srv, defFac, def, t) : '';
+    const ord = pos && status !== 'online' ? trkOrder(queueLog, chainHits, att, t) : null;
     if (ord) { if (ord.ok) r.queueOk++; else r.queueOut++; }
     if (!(flags & 1)) {
       r.outside++;
@@ -121,7 +125,6 @@ function trkCalc({ attacks, srv, enemyId, from, to, now = Date.now() }) {
     const active = (byTarget.get(def) || []).filter(d => d.from - 5e3 <= t && t <= (d.to || now) + TRK_GRACE);
     const mine = active.find(d => d.by === att);
     let kind;
-    const status = trkStatusAt(srv, defFac, def, t);
     if (mine) { kind = 'own'; usedDib.add(mine); }
     else if (active.length) kind = status === 'online' ? 'onlineDib' : status === 'offline' ? 'sniped' : 'unknown';
     else kind = status === 'online' ? 'online' : status === 'offline' ? 'undibbed' : 'unknown';
