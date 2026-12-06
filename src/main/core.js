@@ -366,7 +366,7 @@ function createCore(host) {
     },
     'warboard.torn': async p => {
       p = String(p || '');
-      const ok = /^\/v2\/(faction\/(\d+\/)?members|user\/battlestats|user\/\d+\/basic)(\?[A-Za-z0-9_=&]*)?$/.test(p) || p === '/v2/user?selections=bars,cooldowns';
+      const ok = /^\/v2\/(faction\/(\d+\/)?members|user\/battlestats|user\/\d+\/basic)(\?[A-Za-z0-9_=&]*)?$/.test(p) || p === '/v2/user?selections=bars,cooldowns' || p === '/v2/user?selections=bars,cooldowns,refills';
       if (!ok) return { error: { code: 0, error: 'Not allowed' } };
       try {
         // Priority 7: after the app's own features (chain, your status, war), so the board's Live

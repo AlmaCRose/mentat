@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.5
+// @version      1.0.6
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.4 ========
+// ======== Mentat war board 1.1.5 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -206,7 +206,7 @@ function mentatHub(tool) {
 //     the enemy's or your faction's members (/v2/faction/.../members) every 3/5/10 s while Live
 //     is on (off by default);
 //     the status of FFScouter target search results (/v2/user/{id}/basic) while that tab is open;
-//     your energy and drug cooldown (/v2/user?selections=bars,cooldowns) about once a minute while
+//     your energy and drug cooldown (/v2/user?selections=bars,cooldowns[,refills]) about once a minute while
 //     energy sharing is on (opt-in, off by default); these readings are sent to the Mentat server.
 // - FFScouter (optional, off until turned on) with your FFScouter key, to ffscouter.com only.
 // To check you're a member, your key is sent once to the Mentat server, which asks Torn who you
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.4';
+  const VERSION = '1.1.5';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -1128,7 +1128,7 @@ function mentatHub(tool) {
     ['Data Sharing', 'Faction (members signed in to your faction\'s Mentat server)'],
     ['Purpose of Use', 'Public community tools: faction chain and war planning'],
     ['Key Storage & Sharing', EMBED ? 'Not stored or shared by the server. Mentat app: the key saved in Mentat, kept encrypted on this PC and sent only to Torn.' : 'Not stored or shared by the server. Torn PDA: PDA\'s key. Browser: the key you signed in with, kept only on this device and sent only to Torn.'],
-    ['Key Access Level', 'Minimal (selections: bars, cooldowns)'],
+    ['Key Access Level', 'Minimal (selections: bars, cooldowns, refills)'],
   ];
   const tosHtml = () => `<table class="tos" aria-label="Torn API terms for energy sharing">${TOS_ROWS.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
   async function energyTick(force = false) {
@@ -1141,14 +1141,16 @@ function mentatHub(tool) {
     eBusy = true;
     eLast = now;
     try {
-      const d = await tornGet('/v2/user?selections=bars,cooldowns', key);
+      // The refill only for those who agreed to share it (added to the terms 2026-12-06).
+      const d = await tornGet(`/v2/user?selections=bars,cooldowns${cfg.shareRefill ? ',refills' : ''}`, key);
       if (d && d.error) {
         const code = d.error.code;
         eStatus = { at: eStatus.at, error: code === 16 ? "Your key is a Public key: sharing energy needs a Minimal key or higher." : code === 2 ? 'Torn rejected the key.' : `Torn says: ${d.error.error || 'error'}.` };
         ePausedUntil = Date.now() + ([2, 16].includes(code) ? 10 * 60 : 60) * SEC;
         return;
       }
-      const res = await server('POST', 'war/energy', { energy: d.bars && d.bars.energy, drug: d.cooldowns && d.cooldowns.drug }, session);
+      const refillUsed = cfg.shareRefill && d.refills && typeof d.refills.energy === 'boolean' ? d.refills.energy : undefined;
+      const res = await server('POST', 'war/energy', { energy: d.bars && d.bars.energy, drug: d.cooldowns && d.cooldowns.drug, refillUsed }, session);
       eStatus = res.status === 200 ? { at: Date.now(), error: '' } : { at: eStatus.at, error: (res.json && res.json.error) || `Mentat server error ${res.status}` };
     } catch (e) {
       eStatus = { at: eStatus.at, error: "Can't reach Torn or the Mentat server." };
@@ -1169,6 +1171,13 @@ function mentatHub(tool) {
     }
     render(true);
     load();
+  }
+  // A shared reading's energy refill (the user's request, 2026-12-06): available when Torn said it
+  // isn't used, or said used before today's 00:00 TCT (it resets then). Unknown (not shared): no.
+  // refills.energy true = used (the user checked with their own key, 2026-12-06; the spec doesn't say).
+  function refillAvail(r, now = Date.now()) {
+    if (!r || typeof r.refillUsed !== 'boolean') return false;
+    return !r.refillUsed || Math.floor(r.at / 86400e3) < Math.floor(now / 86400e3);
   }
   // A reading's energy now: Torn's bar regenerates `increment` every `interval` s (the first tick
   // `tick` s after the reading) up to the maximum; nothing regenerates above it.
@@ -1234,12 +1243,12 @@ function mentatHub(tool) {
     m.setAttribute('aria-label', 'Energy tracker');
     m.innerHTML = `<h2 title="Drag to move"><span class="grip" aria-hidden="true">⠿</span>New: energy tracker</h2>
       ${ENERGY_NOTE}
-      <p style="margin:0 0 6px">Share your <b>energy</b> and <b>drug cooldown</b> with your faction, so the Faction tab can show how much energy (and how many hits) online members have ready. It's off unless you turn it on.</p>
+      <p style="margin:0 0 6px">Share your <b>energy</b>, <b>drug cooldown</b> and whether you've used today's <b>energy refill</b> with your faction, so the Faction tab can show how much energy (and how many hits) online members have ready. It's off unless you turn it on.</p>
       <p class="small" style="margin:0">While it's on, this device reads them from Torn with your own key about once a minute while you have ${EMBED ? 'Mentat running' : 'Torn open'}, and sends them to your faction's Mentat server. Turn it off any time in Settings: your readings are deleted at once.</p>
       ${tosHtml()}
       ${me && me.keyLevel === 1 ? `<p class="err" style="margin:6px 0">Your API key is a <b>Public</b> key, which can't read energy. To share, sign out and sign in again with a Minimal or Limited key${pdaKey ? " (in Torn PDA: change the key in PDA's settings)" : ''}.</p>` : ''}
       ${energyKey() ? '' : `<div class="join"><input id="ekey" type="password" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Your API key (Minimal or higher)" aria-label="Your API key for energy sharing"></div><p class="small" style="margin:4px 0 0">Kept only on this device, used only to read your energy and cooldowns from Torn.</p>`}
-      <label class="agree"><input type="checkbox" id="eagree"> <span>I agree to share my energy and drug cooldown with my faction as described above.</span></label>
+      <label class="agree"><input type="checkbox" id="eagree"> <span>I agree to share my energy, drug cooldown and energy refill with my faction as described above.</span></label>
       <div class="join"><button class="btn primary" data-e="on">Share my energy</button><button class="btn" data-e="later">Not now</button></div>
       <p class="small err" id="emsg" style="margin:6px 0 0"></p>`;
     m.addEventListener('click', async e => {
@@ -1256,6 +1265,7 @@ function mentatHub(tool) {
         await store.set('liveKey', v);
       }
       m.remove();
+      cfg.shareRefill = true; // agreed to with the rest (the refill was added to the terms 2026-12-06)
       await setSharing(true);
       toast(eStatus.error ? `Energy sharing: ${eStatus.error}` : 'Thanks: your energy is now shared with the faction.', 6000);
     });
@@ -1270,6 +1280,7 @@ function mentatHub(tool) {
     return `<h3>Energy sharing</h3>
       ${ENERGY_NOTE}
       <label><input type="checkbox" data-share ${cfg.shareE ? 'checked' : ''}> Share my energy and drug cooldown with the faction</label>
+      ${cfg.shareE ? `<label><input type="checkbox" data-sharerefill ${cfg.shareRefill ? 'checked' : ''}> Also share whether I've used today's energy refill</label>` : ''}
       <p class="small" style="margin:4px 0">${st} ${cfg.shareE ? 'Turning it off deletes your readings from the server at once.' : 'Turning it on asks you to agree to the terms below first.'}</p>
       ${tosHtml()}`;
   }
@@ -2153,7 +2164,7 @@ function mentatHub(tool) {
       const e = energyNow(r, now);
       const old = now - r.at > E_FRESH;
       const drugUntil = r.drug ? r.at + r.drug * SEC : 0;
-      return `<div class="st"><span class="eng${old ? ' old' : ''}" title="Energy shared ${ago(r.at)}${old ? ' (too old to count in the total)' : ''}">E ${e}/${r.energy.maximum} · ${Math.floor(e / HIT_E)} hits</span> <span class="small">${drugUntil > now ? `Drug <span data-until="${drugUntil}"></span>` : 'No drug cooldown'} · ${ago(r.at)}</span></div>`;
+      return `<div class="st"><span class="eng${old ? ' old' : ''}" title="Energy shared ${ago(r.at)}${old ? ' (too old to count in the total)' : ''}">E ${e}/${r.energy.maximum} · ${Math.floor(e / HIT_E)} hits</span>${refillAvail(r, now) ? '<span class="pill refill" title="Energy refill not used today">R</span>' : ''} <span class="small">${drugUntil > now ? `Drug <span data-until="${drugUntil}"></span>` : 'No drug cooldown'} · ${ago(r.at)}</span></div>`;
     };
     // The total: members sharing, online or idle now, with a reading from the last 15 minutes.
     let eTotal = 0;
@@ -2265,6 +2276,7 @@ function mentatHub(tool) {
         <li><b>M</b>: flag a med deal between you and that player; the row says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</li>
         <li><span class="eE">E</span>~840: their estimated energy now (never more than 1,000).</li>
         <li>A purple letter by the name: the drug they're likely on now; dashed means maybe. A green <span class="pill refill">R</span>: today's refill not used yet (shown only when the server can tell for sure).</li>
+        <li>On the <b>Faction</b> tab, a green <span class="pill refill">R</span> by a member's shared energy: their energy refill is still there today (only for members who share it).</li>
         <li>Tap an enemy for more: <b>Stacked: Yes/No</b> and their estimated energy at the war's start, <b>⚔</b> attacks this war (* counted from when first read, after the start), the drug and when they're likely on it until, the refill, and the Xanax and energy drinks used this war with the times (TCT).</li>
       </ul>
       <p><b>The energy estimate</b> (not anyone's real energy)</p>
@@ -2487,6 +2499,7 @@ function mentatHub(tool) {
     if (e.target.id === 'efilter') { cfg.filter = e.target.value; saveCfg(); render(true); }
     if (e.target.closest('.tf')) { readTargetForm(); if (e.target.id === 'tfpreset') render(true); }
     if (e.target.id === 'ofilter') { cfg.ofilter = e.target.value; saveCfg(); render(true); }
+    if (e.target.closest('[data-sharerefill]')) { cfg.shareRefill = e.target.checked; saveCfg(); eLast = 0; energyTick(true); }
     if (e.target.closest('[data-share]')) {
       if (e.target.checked) { e.target.checked = false; cfg.energyAsked = false; energyPopup(); }
       else setSharing(false);

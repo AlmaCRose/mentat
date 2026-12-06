@@ -1,4 +1,4 @@
-// Mentat 0.1.39: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.40: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -542,7 +542,7 @@ function createCore(host) {
     },
     'warboard.torn': async p => {
       p = String(p || '');
-      const ok = /^\/v2\/(faction\/(\d+\/)?members|user\/battlestats|user\/\d+\/basic)(\?[A-Za-z0-9_=&]*)?$/.test(p) || p === '/v2/user?selections=bars,cooldowns';
+      const ok = /^\/v2\/(faction\/(\d+\/)?members|user\/battlestats|user\/\d+\/basic)(\?[A-Za-z0-9_=&]*)?$/.test(p) || p === '/v2/user?selections=bars,cooldowns' || p === '/v2/user?selections=bars,cooldowns,refills';
       if (!ok) return { error: { code: 0, error: 'Not allowed' } };
       try {
         // Priority 7: after the app's own features (chain, your status, war), so the board's Live
@@ -9270,5 +9270,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.39", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.40", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

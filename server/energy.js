@@ -45,6 +45,8 @@ class EnergyShare {
         full: int(e.full_time, 0, 7 * 86400) || 0,
       },
       drug: int(body.drug, 0, 30 * 86400) || 0,
+      // Today's energy refill used (Torn's refills.energy), for those who agreed to share it; else null.
+      refillUsed: typeof body.refillUsed === 'boolean' ? body.refillUsed : null,
       at: now,
     };
     this.db.data.members[pid] = m;
