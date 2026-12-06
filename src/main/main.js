@@ -184,7 +184,7 @@ function start() {
   popouts = new Popouts({
     store,
     preload: PRELOAD,
-    isTab: id => Object.prototype.hasOwnProperty.call(TAB_LABELS, id),
+    isTab: id => id !== 'warboard' && Object.prototype.hasOwnProperty.call(TAB_LABELS, id), // the War board tab is now on War
     label: id => TAB_LABELS[id] || id,
     openUrl: url => openAnywhere(url, true),
     onShortcut: popShortcut,

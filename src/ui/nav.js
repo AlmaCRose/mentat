@@ -8,9 +8,8 @@
 // tab in a later version, say) goes back to its default place.
 
 // Default order (the user's choice, 2026-11-18).
-const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['warboard', 'War board'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
-// The web app leaves out the War board: browsers and Torn PDA run the war board plugin itself.
-if (document.documentElement.classList.contains('web')) NAV_PANELS.splice(NAV_PANELS.findIndex(p => p[0] === 'warboard'), 1);
+const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
+// The War board tab is gone (2026-12-06): the board is on the War page; saved 'warboard' means War.
 // Sub-tabs. `pref` remembers the one last open when they sit under their tab.
 const NAV_SUBS = {
   targets: { pref: 'targets.sub', views: [['list', 'Targets'], ['abroad', 'Abroad']] },
@@ -102,6 +101,7 @@ const navSig = () => `${navActive}|${navCache.raw}|${navSubsInBar()}|${prefs.get
 // An entry that can be shown: a lifted sub-tab that has been put back opens under its tab.
 function navResolve(id) {
   id = String(id || '');
+  if (id === 'warboard') id = 'war';
   if (!NAV_KNOWN.has(id) || !navGateOk(id)) return 'overview';
   if (NAV_POP && id === NAV_POP) return id; // a popped-out sub-tab shows on its own
   if (!id.includes(':')) return id;

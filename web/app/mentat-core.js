@@ -1,4 +1,4 @@
-// Mentat 0.1.37: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.39: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -259,6 +259,9 @@ function createCore(host) {
   // Deal alerts: any item, one item or a category hitting a deal threshold (Market → Deal finder).
   const deals = new DealAlertsFeature({ store, notify, market, bazaar, history });
   const war = new WarFeature({ api, store, dataDir });
+  // The War page's own enemy table (and its Live mode, war.live) gave way to the war board, which
+  // has its own Live (the user's request, 2026-12-06): no fast enemy refreshes from here any more.
+  war.liveOn = () => false;
   // War members and points refresh while their tab is on show (see host.viewing).
   const viewing = host.viewing || (tab => String(store.get('ui.panel') || '').split(':')[0] === tab);
   war.viewing = viewing;
@@ -294,8 +297,9 @@ function createCore(host) {
   const alerts = new AlertsFeature({ store, notify, user, chain, targets, war, travel });
   travel.watchKeys = () => alerts.restockKeys(); // restock alerts: read YATA every 10 s
   // Casino tab: live odds come from the Mentat server (signed-in members).
-  // War claims, shared through the Mentat server (War tab → Claim).
-  const claims = new ClaimsFeature({ sync, war, viewing });
+  // War claims, shared through the Mentat server. The War page's enemy table that showed them gave
+  // way to the war board (2026-12-06), which reads dibs itself: no polling here (viewing → never).
+  const claims = new ClaimsFeature({ sync, war: { inWar: () => false }, viewing: () => false });
   // Post-war report: facts + accolades for Discord (War tab → War report)
   const warreport = new WarReportFeature({ api, war, dataDir });
   // Leadership tools (War payouts, and more to come): only for leadership, as the Mentat server decides.
@@ -533,7 +537,7 @@ function createCore(host) {
     'warboard.server': (method, p, body) => {
       method = method === 'POST' ? 'POST' : 'GET';
       p = String(p || '');
-      if (!/^war\/(board|queue|claims|energy)(\?[A-Za-z0-9_=&.-]*)?$/.test(p)) return { status: 400, json: { error: 'Not allowed' } };
+      if (!/^war\/(board|queue|claims|energy|meddeal)(\?[A-Za-z0-9_=&.-]*)?$/.test(p)) return { status: 400, json: { error: 'Not allowed' } };
       return sync.call(method, p, method === 'POST' ? (body && typeof body === 'object' ? body : {}) : null);
     },
     'warboard.torn': async p => {
@@ -9266,5 +9270,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.37", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.39", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

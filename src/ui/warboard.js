@@ -1,23 +1,23 @@
 'use strict';
-/* global S, cmd, showPanel, NAV_POP */
-// War board tab (the user's request, 2026-11-26): the war board plugin (web/pda/mentat-war.user.js,
-// the very file Torn PDA and Tampermonkey load) running inside Mentat, so the desktop app has the
-// hit queue, dibs, the enemy and faction lists, energy sharing and the FFScouter search too. Like any
-// tab it can be popped out into its own window and shrunk to a bubble, which shows your place in
-// the queue (or the chain timer).
+/* global S, cmd, showPanel, NAV_POP, warParts */
+// The war board in Mentat (the user's requests: its own tab 2026-11-26; on the War page in place of
+// the enemy table 2026-12-06, the separate tab gone): the war board plugin
+// (web/pda/mentat-war.user.js, the very file Torn PDA and Tampermonkey load) running inside Mentat,
+// with the hit queue, dibs, med deals, the enemy and faction lists, energy and the FFScouter search.
 // The plugin gets window.__mentatWarEmbed (below) instead of a userscript manager: no button and no
 // sign-in of its own; its Mentat server calls use this app's sign-in, its Torn reads go through the
 // app's API queue with the saved key, FFScouter uses the key in Settings → Integrations (core.js
 // 'warboard.*' commands). It keeps its own settings in this page's localStorage (mentat.war.*).
-// It's loaded the first time the tab is shown, or at start in the tools window when energy sharing
-// is on (sharing goes on while Mentat runs). Desktop only: the web app hides the tab (nav.js).
+// It's loaded the first time the War page is shown, or at start in the tools window when energy
+// sharing is on (sharing goes on while Mentat runs). The web app loads the copy its server hands out.
 
-const WB_SRC = '../../web/pda/mentat-war.user.js';
+const WB_WEB = document.documentElement.classList.contains('web');
+const WB_SRC = WB_WEB ? '/pda/mentat-war.user.js' : '../../web/pda/mentat-war.user.js';
 let wbLoaded = false;
 let wbBadge = null; // what the plugin's button would show: { text, tone, title }
 
-const wbSection = () => document.querySelector('#panels > section[data-panel="warboard"]');
-// On show here: its section is the active one and the window isn't hidden. A pop-out counts while
+const wbSection = () => document.querySelector('#panels > section[data-panel="war"]');
+// On show here: the War page is the active one and the window isn't hidden. A pop-out counts while
 // it's shrunk to its bubble too, so the bubble's badge stays current.
 function wbVisible() {
   const s = wbSection();
@@ -25,13 +25,18 @@ function wbVisible() {
 }
 
 function wbLoad() {
-  if (wbLoaded || document.documentElement.classList.contains('web')) return;
-  const s = wbSection();
-  if (!s) return;
+  if (wbLoaded) return;
+  const parts = typeof warParts === 'function' ? warParts() : null; // war.js: the board's place on the War page
+  if (!parts) return;
+  const s = parts.board;
   wbLoaded = true;
   s.innerHTML = '<div class="wb-mount"></div>';
+  // Where the board's guide links point: this web app's own server, else the member server.
+  const sy = S.features.sync || {};
+  const site = WB_WEB ? location.origin : String(sy.defaultServer || sy.url || '').replace(/\/+$/, '');
   window.__mentatWarEmbed = {
     mount: s.querySelector('.wb-mount'),
+    site: /^https:\/\//.test(site) ? site : '',
     visible: wbVisible,
     energyHere: () => !NAV_POP, // one window shares energy: the tools window
     me: () => {

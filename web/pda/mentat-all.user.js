@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.4
+// @version      1.0.5
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.3 ========
+// ======== Mentat war board 1.1.4 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,8 +217,9 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.3';
-  const SERVER = 'https://mentat.example.com';
+  const VERSION = '1.1.4';
+  // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
+  const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
   const PDA_KEY = '###PDA-APIKEY###';
   const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
@@ -262,7 +263,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, tab: 'queue', filter: 'all', vibrate: true, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
   if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
   if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
   const saveCfg = () => store.set('cfg', cfg);
@@ -697,6 +698,10 @@ function mentatHub(tool) {
     .enemy li.meddeal { box-shadow: inset 0 0 0 2px #4f9ff0; }
     .enemy .med { grid-column: 1 / 3; font-size: 12.5px; color: #8cc4ff; }
     .enemy li.tappable { cursor: pointer; }
+    .pin { background: none; border: 0; padding: 0 5px 0 0; margin: 0; font-size: 15px; line-height: 1; color: #8a7d6b; cursor: pointer; vertical-align: -1px; }
+    .pin.on { color: #e9b949; }
+    .pinhead { font-size: 12px; font-weight: 700; color: #e9cf9f; margin: 4px 0 2px; }
+    .pinhead.rest { color: #c4b8a8; font-weight: 600; margin-top: 10px; }
     .enemy .use { grid-column: 1 / 3; font-size: 12px; color: #ded4c6; font-variant-numeric: tabular-nums; }
     .pill { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 15px; padding: 0 4px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; }
     .pill.drug.on { background: #7a4bd1; color: #fff; }
@@ -1826,6 +1831,14 @@ function mentatHub(tool) {
     const d = medDeal(id);
     return d ? `<div class="med">Med deal with ${d.by === board.me.id ? 'you' : esc(d.name)}</div>` : '';
   }
+  // Pin an enemy to the top of the Enemy list (the user's request, 2026-12-06): a small star before
+  // the name, kept on this device (cfg.pins, at most 50).
+  const pinsOn = () => !hidden('pins');
+  function pinButton(id) {
+    if (!pinsOn()) return '';
+    const on = (cfg.pins || []).includes(id);
+    return `<button class="pin${on ? ' on' : ''}" data-act="pin" data-target="${id}" aria-pressed="${on}" title="${on ? 'Unpin' : 'Pin to the top'}" aria-label="${on ? 'Unpin' : 'Pin to the top'}">${on ? '★' : '☆'}</button>`;
+  }
   function medButton(id, name) {
     if (hidden('med')) return '';
     const d = medDeal(id);
@@ -2062,24 +2075,29 @@ function mentatHub(tool) {
       if (f === 'range') return inRange(m.id);
       return true;
     };
-    const list = sortMembers(e.members.filter(m => pick(m) && activityOk(m, '')));
+    // Pinned enemies (the user's request, 2026-12-06): always at the top, whatever the filters.
+    const pinSet = new Set(pinsOn() ? cfg.pins : []);
+    const pinnedList = sortMembers(e.members.filter(m => pinSet.has(m.id)));
+    const list = sortMembers(e.members.filter(m => !pinSet.has(m.id) && pick(m) && activityOk(m, '')));
     const filters = `<select id="efilter" aria-label="Show">${FILTERS.map(([id, label]) => `<option value="${id}" ${cfg.filter === id ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
     const sorts = `<label>Sort <select id="esort">${SORTS.map(([k, l]) => `<option value="${k}" ${cfg.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <button class="btn" data-act="sortdir" title="${esc(orderText(cfg.sort, cfg.dir))}: tap to reverse" aria-label="Reverse the order">${cfg.dir === -1 ? '↑' : '↓'}</button>
       <label>then <select id="esort2"><option value="">—</option>${SORTS.filter(([k]) => k !== 'out').map(([k, l]) => `<option value="${k}" ${cfg.sort2 === k ? 'selected' : ''}>${l.replace(' (hittable first)', '')}</option>`).join('')}</select></label>
       ${cfg.sort2 && cfg.sort2 !== cfg.sort ? `<button class="btn" data-act="sortdir2" title="Tap to reverse the second sort" aria-label="Second sort: ${esc(orderText(cfg.sort2, cfg.dir2))}. Tap to reverse.">${esc(orderText(cfg.sort2, cfg.dir2))}</button>` : ''}`;
     const queued = new Set(board.queue.entries.filter(x => x.by === myId).map(x => x.target));
-    const rows = list.map(m => {
+    const row = m => {
       const cl = claims[m.id] || [];
       const mine = cl.some(c => c.by === myId);
       const st = statusOf(m, now);
       const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}</div>` : '';
-      return `<li class="${rowClass(m, cl.length)}${useOf(m.id) && !hidden('details') ? ' tappable" data-act="usex" data-target="' + m.id : ''}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}${usePills(m.id)}</div>
+      return `<li class="${rowClass(m, cl.length)}${useOf(m.id) && !hidden('details') ? ' tappable" data-act="usex" data-target="' + m.id : ''}"><div><div class="nm">${pinButton(m.id)}<a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}${usePills(m.id)}</div>
         <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span>${useEnergy(m.id)}</div></div>
         <div class="side">${medButton(m.id, m.name)}<button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
           ${willMode() ? '' : `<button class="btn" data-act="queueT" data-target="${m.id}" ${queued.has(m.id) ? 'disabled' : ''} title="Join the hit queue with this target">+ Queue</button>`}
           <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${m.id}">Attack</a></div>${dibs}${medLine(m.id)}${useLine(m.id)}</li>`;
-    }).join('');
+    };
+    const rows = list.map(row).join('');
+    const pinnedRows = pinnedList.map(row).join('');
     const age = e.fetchedAt ? Math.round((now - e.fetchedAt) / SEC) : null;
     return `<div class="small" style="margin-bottom:6px">${esc(e.name)} · ${e.counts ? `${e.counts.okay} okay, ${e.counts.hospital} in hospital, ${e.counts.travel + e.counts.abroad} away` : ''}${age !== null && age > 20 ? ` · updated ${ago(e.fetchedAt)}` : ''}</div>
       <div class="filters" role="group" aria-label="Live refresh"><span class="small" style="align-self:center">Live:</span>${LIVE.map(([v, l]) => `<button data-live="${v}" aria-pressed="${cfg.live === v}">${l}</button>`).join('')}</div>
@@ -2087,6 +2105,7 @@ function mentatHub(tool) {
       <div class="sortrow">${filters}${sorts}</div>
       ${activityHtml('')}
       ${cfg.filter === 'range' ? `<p class="small help" style="margin:-2px 0 8px">${rangeNote()}</p>` : ''}
+      ${pinnedRows ? `<div class="pinhead">★ Pinned (${pinnedList.length})</div><ul class="enemy">${pinnedRows}</ul><div class="pinhead rest">Everyone else</div>` : ''}
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
       ${ffs.on ? `<p class="small">Fair fight and estimated stats from <a href="https://ffscouter.com">FFScouter</a>${ffs.error ? ` · <span class="err">${esc(ffs.error)}</span>` : ''}.</p>` : `<p class="small">Add FFScouter in ${FFS_WHERE} for fair fight scores and estimated stats.</p>`}
       ${board.warEnergy && board.warEnergy.use ? `<p class="small help"><span class="eE">E</span>~ is an estimate of an enemy's energy, a purple letter the drug they're likely on, <b>R</b> a refill still to use today. Tap an enemy for more, or <b>Energy (i)</b> at the top for how it's worked out (<a href="${GUIDE}#enemy-energy">guide</a>).</p>` : ''}
@@ -2228,7 +2247,7 @@ function mentatHub(tool) {
   // Kept on this device in cfg.hide; everything shows unless switched off.
   const hidden = k => !!(cfg.hide && cfg.hide[k]);
   const SHOW_OPTS = [
-    ['med', 'Med deal button (M)'], ['outline', 'Online and idle outlines'], ['pills', 'Drug and refill letters by enemy names'],
+    ['pins', 'Pin stars (☆) by enemy names'], ['med', 'Med deal button (M)'], ['outline', 'Online and idle outlines'], ['pills', 'Drug and refill letters by enemy names'],
     ['e', 'Estimated energy on enemies (E~)'], ['eline', 'Energy line at the top'], ['details', 'Details when you tap an enemy'],
     ['help', 'Explanation texts (like the note under Live)'],
   ];
@@ -2242,6 +2261,7 @@ function mentatHub(tool) {
       <p><b>Enemy rows</b></p>
       <ul>
         <li>Outline: <b style="color:#5fc94f">green</b> online, <b style="color:#e8b04a">yellow</b> idle, <b style="color:#4f9ff0">blue</b> a med deal (it wins over the others). A gold left edge: someone has dibs.</li>
+        <li><b>☆</b> before a name pins that enemy to the top of the Enemy list (★), whatever the filters; tap again to unpin. Pins are kept on this device.</li>
         <li><b>M</b>: flag a med deal between you and that player; the row says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</li>
         <li><span class="eE">E</span>~840: their estimated energy now (never more than 1,000).</li>
         <li>A purple letter by the name: the drug they're likely on now; dashed means maybe. A green <span class="pill refill">R</span>: today's refill not used yet (shown only when the server can tell for sure).</li>
@@ -2399,6 +2419,14 @@ function mentatHub(tool) {
     setTimeout(() => { a.disabled = false; }, 1500);
     if (what === 'info') { infoOpen = !infoOpen; return render(true); }
     if (what === 'usex') { if (e.target.closest('a')) return; const id = Number(a.dataset.target); if (useOpen.has(id)) useOpen.delete(id); else useOpen.add(id); return render(true); }
+    if (what === 'pin') {
+      const id = Number(a.dataset.target);
+      const pins = (cfg.pins || []).filter(x => x !== id);
+      if (pins.length === (cfg.pins || []).length) pins.unshift(id);
+      cfg.pins = pins.slice(0, 50);
+      saveCfg();
+      return render(true);
+    }
     if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
     if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
