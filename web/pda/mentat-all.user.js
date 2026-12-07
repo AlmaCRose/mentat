@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.9
+// @version      1.0.10
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -2572,7 +2572,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.2.2 ========
+// ======== Mentat Mugger 1.2.3 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2598,7 +2598,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.2';
+  const VERSION = '1.2.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -3010,7 +3010,7 @@ function mentatHub(tool) {
           // In hospital abroad: maybe mugged, so flagged for 12 hours from the first sighting (kept across trips).
           if (p.place.kind === 'hospital' && p.place.place && p.place.place !== 'Torn' && BY_PLAYER.test(p.status.details)) {
             const h = p.hosp, cont = wasHosp && h && h.place === p.place.place && now - h.seen < SAME_STAY;
-            p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place, text: p.status.details, mugged: /mugg/i.test(p.status.details) || !!(cont && h.mugged) };
+            p.hosp = { at: cont ? h.at : mugTime(p.status, now) ?? now, est: cont ? !!h.est : mugTime(p.status, now) !== null, seen: now, place: p.place.place, text: p.status.details, mugged: /mugg/i.test(p.status.details) || !!(cont && h.mugged) };
           }
           delete p.mugged;
           p.at = now;
@@ -3997,6 +3997,27 @@ function mentatHub(tool) {
     if (l && l.buys && l.buys.length) { const b = l.buys[0]; return { amt: b.cost * 28, kind: 'likely', conf: LIKELY_CONF[l.level] || 0.4, item: b.name, n: 28, cost: b.cost }; }
     return null;
   }
+  // A mug puts them in hospital for about 30–45 minutes (the user, 2026-12-07): seen in hospital with 45
+  // minutes or less left, the mug was at the latest ~30 minutes before release, so protection is timed from
+  // then (a rough guess, shown with ~). Otherwise from the sighting.
+  function mugTime(st, now) { // a function, not a const: background checks can run before this line does
+    const left = st && st.state === 'Hospital' ? (st.until || 0) - now : 0;
+    return left > 0 && left <= 45 * 60e3 ? Math.min(now, st.until - 30 * 60e3) : null;
+  }
+  // Below full life: base regen is 5% of maximum life every 5 minutes (Torn wiki "Life"; perks, a doctor and
+  // medical items add more), and a mug leaves 1 life (the user), so x% life ≈ x minutes since (the user's idea,
+  // 2026-12-07). A rough guess; with faster healing the fight was more recent.
+  // Hurt when scanned (the user, 2026-12-07): in hospital or below full life = maybe mug-protected, for
+  // 12 hours from the first scan that saw it (later scans at full life don't clear it).
+  function noteHurt(p, now) {
+    const l = p.life;
+    const why = p.status && p.status.state === 'Hospital' ? 'In hospital' : l && l[1] && l[0] < l[1] ? `Life ${num(l[0])}/${num(l[1])}` : '';
+    if (!why || hurtNow(p, now)) return;
+    let at = mugTime(p.status, now);
+    if (at === null && l && l[1] && l[0] < l[1]) at = now - Math.round(l[0] / l[1] * 100) * MIN;
+    p.hurt = { at: at ?? now, why, est: at !== null };
+  }
+  function hurtNow(p, now = Date.now()) { return p.hurt && now - p.hurt.at < PROTECT ? p.hurt : null; }
   function scanMark(p, now, cash = null) {
     const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null, wait: !!cash.wait } : null };
     const h = p.hosp;
@@ -4006,6 +4027,7 @@ function mentatHub(tool) {
     if (h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')) out.prot = { sure: !!h.mugged, ends: h.at + PROTECT, why: h.text };
     else if (ev) out.prot = { sure: false, ends: ev[1] + PROTECT, why: `Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between two scans` };
     else if (sinceDay > 0) out.prot = { sure: false, ends: now + PROTECT, why: `Lost ${sinceDay === 1 ? 'a fight' : `${sinceDay} fights`} since yesterday 00:00 TCT` };
+    else if (hurtNow(p, now)) { const hu = p.hurt; out.prot = { sure: false, ends: hu.at + PROTECT, why: `${hu.why}${hu.est ? ' · fight ~' : ' at '}${tct(hu.at)} TCT` }; }
     const j = p.scanJob;
     if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'Company'}: 7★ Clothing Store, −75% mugs`;
     return out.prot || out.job || out.cash ? out : null;
@@ -4032,7 +4054,11 @@ function mentatHub(tool) {
     marksFor(trip);
     if (!scanMarks) scanMarks = { trip: trip ? trip.key : '', ids: {} };
     for (const [k, v] of Object.entries(scanMarks.ids)) if (now - v.at > MARK_KEEP) delete scanMarks.ids[k];
-    const mk = scanMark(p, now, trip ? cashEstimate(id, trip.country) : null);
+    let mk = scanMark(p, now, trip ? cashEstimate(id, trip.country) : null);
+    // A mark found earlier stays until its protection would end (the user, 2026-12-07): a later scan at
+    // full life doesn't clear it, nor does a "maybe" replace a "sure".
+    const old = scanMarks.ids[id] && scanMarks.ids[id].prot;
+    if (old && now < old.ends && (!mk || !mk.prot || (old.sure && !mk.prot.sure))) { mk = mk || { at: now, prot: null, job: '', cash: null }; mk.prot = old; }
     if (mk) scanMarks.ids[id] = mk;
     else delete scanMarks.ids[id];
     await store.set('scanMarks', scanMarks);
@@ -4085,6 +4111,7 @@ function mentatHub(tool) {
       p.level = pr.level || p.level || 0;
       p.status = { state: st.state || '', description: st.description || '', details: String(st.details || '').replace(/<[^>]*>/g, ''), until: (st.until || 0) * 1000 };
       p.life = pr.life ? [pr.life.current, pr.life.maximum] : p.life || null;
+      noteHurt(p, now);
       p.last = pr.last_action ? { status: pr.last_action.status || '', at: (pr.last_action.timestamp || 0) * 1000 } : p.last || null;
       p.donator = pr.donator_status || '';
       const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
@@ -4092,7 +4119,7 @@ function mentatHub(tool) {
       p.place = placeOf(st, p.lastIn);
       if (st.state === 'Hospital' && BY_PLAYER.test(p.status.details)) {
         const h = p.hosp, cont = h && now - h.seen < SAME_STAY && h.text === p.status.details;
-        p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place || 'Torn', text: p.status.details, mugged: MUGGED_BY.test(p.status.details) || !!(cont && h.mugged) };
+        p.hosp = { at: cont ? h.at : mugTime(p.status, now) ?? now, est: cont ? !!h.est : mugTime(p.status, now) !== null, seen: now, place: p.place.place || 'Torn', text: p.status.details, mugged: MUGGED_BY.test(p.status.details) || !!(cont && h.mugged) };
       }
       p.scanAt = now;
       try {
@@ -4282,8 +4309,8 @@ function mentatHub(tool) {
     const life = p.life ? `${num(p.life[0])}/${num(p.life[1])}<span class="hp"><i style="width:${p.life[1] ? Math.round(p.life[0] / p.life[1] * 100) : 0}%"></i></span>` : '–';
     const h = p.hosp;
     const prot = h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')
-      ? (h.mugged ? `<span class="bad">Mugged ${ago(h.at)} · protected until ${tct(h.at + PROTECT)} TCT</span>`
-        : `<span class="warn">${esc(h.text)} ${ago(h.at)} · maybe protected until ${tct(h.at + PROTECT)} TCT</span>`)
+      ? (h.mugged ? `<span class="bad">Mugged ${ago(h.at)} · protected until ${h.est ? '~' : ''}${tct(h.at + PROTECT)} TCT</span>`
+        : `<span class="warn">${esc(h.text)} ${ago(h.at)} · maybe protected until ${h.est ? '~' : ''}${tct(h.at + PROTECT)} TCT</span>`)
       : '';
     // Fights lost (a mug is one): Mentat's readings, else Torn's daily count.
     const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
@@ -4292,7 +4319,9 @@ function mentatHub(tool) {
       : base === null ? '' : base > 0 ? `<span class="warn">Lost ${base === 1 ? 'a fight' : `${base} fights`} since yesterday 00:00 TCT · maybe protected</span>` : '<span class="ok">No fights lost since yesterday 00:00 TCT</span>';
     const mine = mugByMe(scanId);
     const mineLine = mine ? `<span class="bad">You mugged them ${ago(mine)} · protected until ${tct(mine + PROTECT)} TCT</span>` : '';
-    const protLine = mineLine || prot || lostLine || '<span class="muted">None seen</span>';
+    const hurt = hurtNow(p, now);
+    const hurtLine = hurt ? `<span class="warn">${esc(hurt.why)} · ${hurt.est ? 'fight ~' : 'seen '}${ago(hurt.at)} · maybe protected until ${hurt.est ? '~' : ''}${tct(hurt.at + PROTECT)} TCT</span>` : '';
+    const protLine = mineLine || prot || (ev || base > 0 ? lostLine : hurtLine || lostLine) || '<span class="muted">None seen</span>';
     const j = p.scanJob;
     const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
       : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="bad">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`

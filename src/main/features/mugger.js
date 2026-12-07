@@ -106,6 +106,29 @@ function cashTip(c) {
   // The user's wording, 2026-12-07: "Best Guess: Jaguar Plushie: 28 × $10k = $280k".
   return `Best Guess: ${c.item}: ${c.n} × ${m(c.cost)} = ${m(c.amt)}${c.wait ? ' · waiting for restock' : ''}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
 }
+// A mug puts them in hospital for about 30–45 minutes (the user, 2026-12-07): seen in hospital with 45
+// minutes or less left, the mug was at the latest ~30 minutes before release, so protection is timed from
+// then (a rough guess, shown with ~). Otherwise from the sighting.
+const MUG_STAY = [30 * 60e3, 45 * 60e3];
+function mugTime(st, now) {
+  const left = st && st.state === 'Hospital' ? (st.until || 0) - now : 0;
+  return left > 0 && left <= MUG_STAY[1] ? Math.min(now, st.until - MUG_STAY[0]) : null;
+}
+// Below full life: base regen is 5% of maximum life every 5 minutes (Torn wiki "Life"; perks, a doctor and
+// medical items add more), and a mug leaves 1 life (the user), so x% life ≈ x minutes since (the user's idea,
+// 2026-12-07). A rough guess; with faster healing the fight was more recent.
+// Hurt when scanned (the user, 2026-12-07): in hospital or below full life = maybe mug-protected, for
+// 12 hours from the first scan that saw it (later scans at full life don't clear it).
+function noteHurt(p, now) {
+  const l = p.life;
+  const why = p.status && p.status.state === 'Hospital' ? 'In hospital'
+    : l && l.maximum && l.current < l.maximum ? `Life ${l.current.toLocaleString('en-US')}/${l.maximum.toLocaleString('en-US')}` : '';
+  if (!why || hurtNow(p, now)) return;
+  let at = mugTime(p.status, now);
+  if (at === null && l && l.maximum && l.current < l.maximum) at = now - Math.round(l.current / l.maximum * 100) * 60e3;
+  p.hurt = { at: at ?? now, why, est: at !== null };
+}
+function hurtNow(p, now = Date.now()) { return p.hurt && now - p.hurt.at < PROTECT ? p.hurt : null; }
 function scanMark(p, now, cash = null) {
   const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null, wait: !!cash.wait } : null };
   const h = p.hosp;
@@ -115,6 +138,7 @@ function scanMark(p, now, cash = null) {
   if (h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')) out.prot = { sure: !!h.mugged, ends: h.at + PROTECT, why: h.text };
   else if (ev) out.prot = { sure: false, ends: ev[1] + PROTECT, why: `Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between two scans` };
   else if (sinceDay > 0) out.prot = { sure: false, ends: now + PROTECT, why: `Lost ${sinceDay === 1 ? 'a fight' : `${sinceDay} fights`} since yesterday 00:00 TCT` };
+  else if (hurtNow(p, now)) { const hu = p.hurt; out.prot = { sure: false, ends: hu.at + PROTECT, why: `${hu.why}${hu.est ? ' · fight ~' : ' at '}${new Date(hu.at).toISOString().slice(11, 16)} TCT` }; }
   const j = p.scanJob;
   if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'Company'}: 7★ Clothing Store, −75% mugs`;
   return out.prot || out.job || out.cash ? out : null;
@@ -544,6 +568,7 @@ class MuggerFeature extends EventEmitter {
       p.level = pr.level || p.level || 0;
       p.status = { state: st.state || '', description: st.description || '', details: String(st.details || '').replace(/<[^>]*>/g, ''), until: (st.until || 0) * 1000 };
       p.life = pr.life ? { current: pr.life.current, maximum: pr.life.maximum } : p.life || null;
+      noteHurt(p, now);
       p.lastAction = pr.last_action ? { status: pr.last_action.status || '', at: (pr.last_action.timestamp || 0) * 1000 } : p.lastAction || null;
       p.donator = pr.donator_status || '';
       const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
@@ -556,7 +581,7 @@ class MuggerFeature extends EventEmitter {
       if (st.state === 'Hospital' && BY_PLAYER.test(p.status.details)) {
         const h = p.hosp;
         const cont = h && now - h.seen < SAME_STAY && h.text === p.status.details;
-        p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place || 'Torn', text: p.status.details, mugged: MUGGED_BY.test(p.status.details) || !!(cont && h.mugged) };
+        p.hosp = { at: cont ? h.at : mugTime(p.status, now) ?? now, est: cont ? !!h.est : mugTime(p.status, now) !== null, seen: now, place: p.place.place || 'Torn', text: p.status.details, mugged: MUGGED_BY.test(p.status.details) || !!(cont && h.mugged) };
       }
       // Fights lost: the count now, and once a day the count at yesterday 00:00 TCT.
       try {
@@ -623,7 +648,11 @@ class MuggerFeature extends EventEmitter {
     const m = this.scanMarks(true);
     for (const [k, v] of Object.entries(m.ids)) if (now - v.at > DAY) delete m.ids[k];
     const trip = this.trip();
-    const mk = scanMark(p, now, trip ? this.cashEstimate(id, p, trip.country, now) : null);
+    let mk = scanMark(p, now, trip ? this.cashEstimate(id, p, trip.country, now) : null);
+    // A mark found earlier stays until its protection would end (the user, 2026-12-07): a later scan at
+    // full life doesn't clear it, nor does a "maybe" replace a "sure".
+    const old = m.ids[id] && m.ids[id].prot;
+    if (old && now < old.ends && (!mk || !mk.prot || (old.sure && !mk.prot.sure))) { mk = mk || { at: now, prot: null, job: '', cash: null }; mk.prot = old; }
     if (mk) m.ids[id] = mk;
     else delete m.ids[id];
   }
@@ -701,7 +730,7 @@ class MuggerFeature extends EventEmitter {
     let protect = null;
     const h = p.hosp;
     if (h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')) {
-      protect = { mugged: !!h.mugged, at: h.at, ends: h.at + PROTECT, left: Math.max(0, 1 - (now - h.at) / PROTECT), text: h.text, inHospital: p.status.state === 'Hospital' };
+      protect = { mugged: !!h.mugged, at: h.at, est: !!h.est, ends: h.at + PROTECT, left: Math.max(0, 1 - (now - h.at) / PROTECT), text: h.text, inHospital: p.status.state === 'Hospital' };
     }
     const place = p.place || {};
     // Fights lost: windows Mentat saw the count go up in (last 12 hours), and since yesterday 00:00 TCT.
@@ -717,7 +746,7 @@ class MuggerFeature extends EventEmitter {
     const here = country || (trip ? trip.country : '');
     return {
       id, at: s.at, error: s.error, name: p.name || '', level: p.level || 0, life: p.life || null, donator: p.donator || '',
-      status: p.status, place, protect, lost, mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
+      status: p.status, place, protect, lost, hurt: hurtNow(p, now), mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
       country: here, travel: this.travelOf(p, now) || (p.scanTravel && p.scanTravel.error ? { error: p.scanTravel.error } : null),
       cash: this.cashEstimate(id, p, here, now), cashNote: this.cashNote(here, now),
     };
@@ -939,7 +968,7 @@ class MuggerFeature extends EventEmitter {
       if (p.place.kind === 'hospital' && p.place.place && p.place.place !== 'Torn' && BY_PLAYER.test(p.status.details)) {
         const h = p.hosp;
         const cont = wasHosp && h && h.place === p.place.place && now - h.seen < SAME_STAY;
-        p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place, text: p.status.details, mugged: /mugg/i.test(p.status.details) || !!(cont && h.mugged) };
+        p.hosp = { at: cont ? h.at : mugTime(p.status, now) ?? now, est: cont ? !!h.est : mugTime(p.status, now) !== null, seen: now, place: p.place.place, text: p.status.details, mugged: /mugg/i.test(p.status.details) || !!(cont && h.mugged) };
       }
       delete p.mugged;
       p.at = now;

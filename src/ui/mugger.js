@@ -123,9 +123,11 @@ function mugScanCard(f) {
       : lo.sinceDay ? (lo.sinceDay.n > 0 ? `<span class="warn">Lost ${lo.sinceDay.n === 1 ? 'a fight' : `${lo.sinceDay.n} fights`} since yesterday 00:00 TCT · maybe protected</span>` : '<span class="pos">No fights lost since yesterday 00:00 TCT</span>')
         : '';
     const mineLine = v.mine ? `<span class="neg">You mugged them ${ago(v.mine)} · protected until ${tct(v.mine + 12 * 3600e3).slice(0, 5)} TCT</span>` : '';
-    const prot = mineLine ? mineLine : !pr ? (lostLine || '<span class="muted">None seen</span>')
-      : pr.mugged ? `<span class="neg">Mugged ${ago(pr.at)} · protected until ${tct(pr.ends).slice(0, 5)} TCT</span>`
-        : `<span class="warn">${esc(pr.text)} ${ago(pr.at)} · maybe protected until ${tct(pr.ends).slice(0, 5)} TCT</span>`;
+    const hurtLine = v.hurt ? `<span class="warn">${esc(v.hurt.why)} · ${v.hurt.est ? 'fight ~' : 'seen '}${ago(v.hurt.at)} · maybe protected until ${v.hurt.est ? '~' : ''}${tct(v.hurt.at + 12 * 3600e3).slice(0, 5)} TCT</span>` : '';
+    const lostBad = !!ev || !!(lo.sinceDay && lo.sinceDay.n > 0);
+    const prot = mineLine ? mineLine : !pr ? ((lostBad ? lostLine : hurtLine || lostLine) || '<span class="muted">None seen</span>')
+      : pr.mugged ? `<span class="neg">Mugged ${ago(pr.at)} · protected until ${pr.est ? '~' : ''}${tct(pr.ends).slice(0, 5)} TCT</span>`
+        : `<span class="warn">${esc(pr.text)} ${ago(pr.at)} · maybe protected until ${pr.est ? '~' : ''}${tct(pr.ends).slice(0, 5)} TCT</span>`;
     const j = v.job;
     const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
       : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="neg">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
