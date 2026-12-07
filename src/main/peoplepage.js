@@ -1,0 +1,162 @@
+'use strict';
+// Mugger buttons on Torn's abroad People list (the user's request, 2026-12-06), the fourth place
+// Mentat adds to a Torn page (README Rules), and only on that page (index.php?page=people).
+// Each player row gets a "Scan" button (shows that player in the Mugger tab's scan card), an Attack
+// link (opens the attack page; you attack yourself), their trader score and how likely they are to buy
+// costly items here (High/Medium/Low, from the market database the app already has: no Torn calls)
+// and, if you mugged them in the last 12 hours, a mark; once you've scanned them, any mug protection or
+// 7★ Clothing Store job the scan found, for the rest of your trip. Rows are found by their profile links; nothing else on the page is read or changed, nothing is
+// clicked or sent for you. It runs in an isolated world (Torn's scripts can't see it); a tap on "Scan"
+// goes to main.js as a console message, like the profile chat button.
+// The same rows and buttons as the Mugger userscript (web/pda/mentat-mugger.user.js decoratePeople).
+
+const PEOPLE_WORLD = 1003;
+const PEOPLE_TAG = '__mentat_mug__';
+
+// Runs in the page's isolated world: sets up the buttons once per page.
+function mentatPeople(tag) {
+  if (window.__mentatPeople) return 1;
+  window.__mentatPeople = true;
+  const MARK = 'data-mentat-mug';
+  const PROTECT = 12 * 3600e3;
+  const PB = 'font:600 11px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;padding:0 6px;border-radius:5px;cursor:pointer;text-decoration:none;';
+  let mugged = {};
+  let picked = 0;
+  let info = {}; // id -> { s: score (null = not in the database), l: 'H' | 'M' | 'L' | '', tip, bs, b, ff, bc/bp/bl: stats band, pr: 's' | 'm', pt, jb }
+  let opts = { sort: 'torn', show: 'all', hideMugged: false }; // the sort/filter bar (kept by the app)
+  let sentIds = '';
+  let seq = 0;
+  const RANK = { H: 3, M: 2, L: 1 };
+  const SORTS = [['torn', "Torn's order"], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
+  const SHOWS = [['all', 'Everyone'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  const LC = { H: '#9fde8e', M: '#ffcf8f', L: '#ff8a84' };
+  // Estimated stats coloured as on the war board (WTFight's bands, vs your stats; mugger.js estBand).
+  const BC = { g0: '#80868d', g1: '#9fb1c4', g2: '#cfd3d8', w: '#ffffff', gn: '#4cd964', bl: '#4a90ff', or: '#ff9a2e', rd: '#ff4545' };
+  const pct = r => (r >= 10 ? `${r >= 100 ? Math.round(r) : r.toFixed(1)}×` : `${Math.round(r * 100)}%`);
+  const pad = n => String(n).padStart(2, '0');
+  const tct = ms => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+  const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60e3)); return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`; };
+  function rows() {
+    const seen = new Map();
+    for (const a of document.querySelectorAll('a[href*="profiles.php?XID="]')) {
+      if (a.closest(`[${MARK}]`)) continue;
+      const m = /XID=(\d+)/.exec(a.getAttribute('href') || '');
+      const row = a.closest('tr') || a.closest('li');
+      if (!m || !row || seen.has(row)) continue;
+      seen.set(row, { id: Number(m[1]), a });
+    }
+    // Only lists: rows that share a parent with another row.
+    const byParent = new Map();
+    for (const [row, x] of seen) { const k = row.parentElement; if (!byParent.has(k)) byParent.set(k, []); byParent.get(k).push([row, x]); }
+    return [...byParent.values()].filter(g => g.length >= 2);
+  }
+  const facts = id => { const i = info[id] || {}; return { known: i.s !== null && i.s !== undefined, score: i.s !== null && i.s !== undefined ? i.s : -1, lv: RANK[i.l] || 0, bs: i.b || Infinity, mugged: !!(mugged[id] && Date.now() - mugged[id] < PROTECT) || i.pr === 's' }; }; // mugged by you, or a scan saw them "Mugged by" (the user, 2026-12-06)
+  // The sort/filter bar above the list: sorting moves the rows, hiding sets them out of view, and
+  // "Torn's order" puts them back as they first came.
+  function bar(group) {
+    const parent = group[0][0].parentElement;
+    const host = parent.tagName === 'TBODY' && parent.closest('table') ? parent.closest('table') : parent;
+    let b = host.previousElementSibling;
+    if (!b || !b.hasAttribute('data-mentat-bar')) {
+      b = document.createElement('div');
+      b.setAttribute('data-mentat-bar', '1');
+      b.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:5px 8px;border-radius:6px;background:#1e1c19;color:#f6f1e9;font:12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;';
+      const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
+      b.innerHTML = `<b style="color:#e9cf9f">Mentat</b><label>Sort <select data-mentat-psort style="${sel}">${SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label>Show <select data-mentat-pshow style="${sel}">${SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label title="Hides who you mugged and who a scan this trip saw in hospital &quot;Mugged by&quot; someone, until their protection ends"><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span>`;
+      host.insertAdjacentElement('beforebegin', b);
+    }
+    b.querySelector('[data-mentat-psort]').value = opts.sort;
+    b.querySelector('[data-mentat-pshow]').value = opts.show;
+    b.querySelector('[data-mentat-phide]').checked = !!opts.hideMugged;
+    return b;
+  }
+  function arrange(group) {
+    const parent = group[0][0].parentElement;
+    for (const [row] of group) if (!row.hasAttribute('data-mentat-i')) row.setAttribute('data-mentat-i', String(seq++));
+    const b = bar(group);
+    let shown = 0;
+    for (const [row, { id }] of group) {
+      const f = facts(id);
+      const ok = (opts.show === 'all' || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged);
+      if (ok) shown++;
+      const want = ok ? '' : 'none';
+      if (row.style.display !== want) row.style.display = want;
+    }
+    const c = b.querySelector('[data-mentat-pcount]');
+    const ct = shown < group.length ? `${shown} of ${group.length}` : `${group.length}`;
+    if (c.textContent !== ct) c.textContent = ct;
+    const torn = x => Number(x[0].getAttribute('data-mentat-i'));
+    const by = {
+      score: (x, y) => facts(y[1].id).score - facts(x[1].id).score,
+      buys: (x, y) => (facts(y[1].id).lv - facts(x[1].id).lv) || (facts(y[1].id).score - facts(x[1].id).score),
+      stats: (x, y) => facts(x[1].id).bs - facts(y[1].id).bs,
+    }[opts.sort];
+    const sorted = group.slice().sort((x, y) => (by ? by(x, y) : 0) || torn(x) - torn(y));
+    const cur = [...parent.children].filter(el => group.some(x => x[0] === el));
+    if (sorted.every((x, i) => x[0] === cur[i])) return;
+    const after = cur[cur.length - 1].nextSibling;
+    for (const [row] of sorted) parent.insertBefore(row, after);
+  }
+  function decorate() {
+    const groups = rows();
+    const list = groups.flat();
+    // Tell the app which players are on the page (for their trader scores), when that changes.
+    const ids = list.map(([, x]) => x.id).sort((a, b) => a - b).join(','); // the same players in a new order isn't news
+    if (ids !== sentIds) { sentIds = ids; console.debug(tag + JSON.stringify({ ids: list.map(([, x]) => x.id) })); }
+    for (const [row, { id, a }] of list) {
+      let box = row.querySelector(`[${MARK}]`);
+      if (!box) {
+        box = document.createElement('span');
+        box.setAttribute(MARK, String(id));
+        box.style.cssText = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
+        a.insertAdjacentElement('afterend', box);
+      }
+      const t = mugged[id] && Date.now() - mugged[id] < PROTECT ? mugged[id] : 0;
+      const inf = info[id];
+      const key = `${id}|${t}|${picked === id}|${inf ? `${inf.s}|${inf.l}${inf.bs}${inf.ff}${inf.bc || ''}|${inf.pr || ''}${inf.jb ? 'j' : ''}` : ''}`;
+      if (box.dataset.k === key) continue;
+      box.dataset.k = key;
+      box.innerHTML = `<button type="button" data-mentat-pick="${id}" title="Show in Mentat's Mugger tab" style="${PB}background:${picked === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
+        + `<a href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Open the attack page" style="${PB}background:#7a2a24;color:#fff;border:1px solid #c4554e;">Attack</a>`
+        + (inf && inf.bs ? `<span title="FFScouter: estimated battle stats ${inf.bs}${inf.bc ? `, ${pct(inf.bp)} of yours (the ${inf.bl} band)` : ' (your own stats not read yet, so not coloured)'}${inf.ff !== null && inf.ff !== undefined ? `; fair fight ${Number(inf.ff).toFixed(2)}` : ''}" style="${PB}cursor:default;background:#2c2924;color:${(inf.bc && BC[inf.bc]) || '#cfd3d8'};${inf.bc === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${inf.bs}</span>` : '')
+        + (!inf ? `<span title="Reading the market database…" style="${PB}cursor:default;background:#2c2924;color:#a99d8c;border:1px solid #6b6052;">…</span>`
+          : inf.s === null || inf.s === undefined ? `<span title="Not in the market database" style="${PB}cursor:default;background:#2c2924;color:#a99d8c;border:1px solid #6b6052;">N/A</span>`
+            : `<span title="${String(inf.tip || '').replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:#2c2924;color:#f6f1e9;border:1px solid #6b6052;">${inf.s}${inf.l ? ` <b style="color:${LC[inf.l]}">${inf.l}</b>` : ''}</span>`)
+        // What your scans this trip found (kept until you leave): mug protection and a 7★ Clothing Store job.
+        + (inf && inf.pr && !(t && inf.pr === 's') ? `<span title="${String(inf.pt || '').replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:${inf.pr === 's' ? '#45201d' : '#3a2c14'};color:${inf.pr === 's' ? '#ff9d96' : '#ffcf8f'};border:1px solid ${inf.pr === 's' ? '#c4554e' : '#b8893a'};">${inf.pr === 's' ? 'Mug prot.' : 'Prot.?'}</span>` : '')
+        + (inf && inf.jb ? `<span title="${String(inf.jb).replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">7★ Clothing</span>` : '')
+        + (t ? `<span title="You mugged them ${ago(t)}: protected until ${tct(t + PROTECT)} TCT" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">✓ mugged</span>` : '');
+    }
+    for (const g of groups) arrange(g);
+  }
+  // main.js passes in who you've mugged (the last 12 hours) and who's picked.
+  window.__mentatPeopleSet = (m, p, i, o) => { mugged = m || {}; picked = Number(p) || 0; if (i) info = i; if (o) opts = { ...opts, ...o }; decorate(); };
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (!el || !el.closest || !el.closest('[data-mentat-bar]')) return;
+    if (el.hasAttribute('data-mentat-psort')) opts.sort = el.value;
+    else if (el.hasAttribute('data-mentat-pshow')) opts.show = el.value;
+    else if (el.hasAttribute('data-mentat-phide')) opts.hideMugged = el.checked;
+    else return;
+    console.debug(tag + JSON.stringify({ opt: opts })); // the app keeps it
+    decorate();
+  }, true);
+  let timer = 0;
+  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(decorate, 300); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-mentat-pick]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    console.debug(tag + JSON.stringify({ pick: Number(b.dataset.mentatPick) }));
+  }, true);
+  decorate();
+  return 1;
+}
+
+const peopleScript = () => `(${mentatPeople.toString()})(${JSON.stringify(PEOPLE_TAG)})`;
+const peopleUpdate = (mugged, picked, info, opts) => `window.__mentatPeopleSet && window.__mentatPeopleSet(${JSON.stringify(mugged || {})}, ${Number(picked) || 0}, ${JSON.stringify(info || {})}, ${JSON.stringify(opts || null)}); 1`;
+
+module.exports = { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate, mentatPeople };

@@ -13,6 +13,8 @@ const { isTornUrl, allowInTabs, openExternal, HOME } = require('./tabs');
 const { Extensions, BRIDGE: EXT_BRIDGE } = require('./extensions');
 const { TornBrowser } = require('./browser');
 const { ChatWindow } = require('./chatwin');
+const { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate } = require('./peoplepage');
+const { isPeoplePage } = require('./features/mugger');
 const { Popouts } = require('./popouts');
 const { Updater } = require('./updater');
 const { CHAT_BUNDLE } = require('./chattrim');
@@ -140,7 +142,7 @@ function start() {
     preload: PRELOAD,
     onContextMenu: showContextMenu,
     onShortcut: browserShortcut,
-    onPageReady: wc => linkProfileChat(wc),
+    onPageReady: wc => { linkProfileChat(wc); linkPeople(wc); },
   });
   // "Start a chat" on a player's profile while chat is hidden in Torn tabs (the user's request,
   // 2026-11-21). Torn's profile button only sends a "chat.openChannel" event to the page's chat,
@@ -165,6 +167,65 @@ function start() {
       if (!Number.isInteger(id) || id <= 0) return;
       chatwin.openChannel(id, String(d.nickname || '').slice(0, 40)).catch(err => console.error('Open chat:', err.message));
     });
+  }
+  // Mugger buttons on Torn's abroad People list (the user's request, 2026-12-06; peoplepage.js): that page
+  // only. A "Scan" tap picks the player for the Mugger tab's scan card and shows the tab.
+  const peopleLinked = new WeakSet();
+  const peopleIds = new WeakMap(); // page -> the player ids on it (it says when they change)
+  const peopleSent = new WeakMap(); // page -> what was last pushed to it
+  // The core is made after the browser: a page that loads first just waits for the next one.
+  const mugFeature = () => { try { return core.mugger; } catch (e) { return null; } };
+  function linkPeople(wc) {
+    if (!isPeoplePage(wc.getURL())) return;
+    const m = mugFeature();
+    wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleScript() }])
+      .then(() => { peopleSent.delete(wc); pushPeople(); })
+      .catch(() => {});
+    if (peopleLinked.has(wc)) return;
+    peopleLinked.add(wc);
+    wc.on('console-message', e => {
+      const msg = String((e && e.message) || '');
+      if (!msg.startsWith(PEOPLE_TAG) || !m) return;
+      let d;
+      try { d = JSON.parse(msg.slice(PEOPLE_TAG.length)); } catch (err) { return; }
+      if (d.opt && typeof d.opt === 'object') {
+        // The sort/filter bar's choice, kept for the next People page.
+        const o = d.opt;
+        store.set('mugger.peopleView', { sort: ['torn', 'score', 'buys', 'stats'].includes(o.sort) ? o.sort : 'torn', show: ['all', 'known', 'hm', 'high'].includes(o.show) ? o.show : 'all', hideMugged: !!o.hideMugged });
+        return;
+      }
+      if (Array.isArray(d.ids)) {
+        const ids = d.ids.map(Number).filter(x => Number.isInteger(x) && x > 0).slice(0, 150);
+        peopleIds.set(wc, ids);
+        m.peopleIds = ids; // FFScouter estimates for them
+        m.emitSoon();
+        pushPeople();
+        return;
+      }
+      if (m.pick(d.pick)) { cmdSetPanel('mugger'); pushPeople(); }
+    });
+  }
+  // Who you've mugged (12 hours) and who's picked, into every open People page.
+  function pushPeople() {
+    const m = mugFeature();
+    if (!m || !browser.tabs) return;
+    const snap = m.db.data.myMugs || {};
+    const ids = {};
+    for (const [k, t] of Object.entries(snap.ids || {})) if (Date.now() - t < 12 * 3600e3) ids[k] = t;
+    for (const t of browser.tabs.tabs) {
+      const wc = t.view && t.view.webContents;
+      if (!wc || wc.isDestroyed() || !isPeoplePage(wc.getURL())) continue;
+      const info = m.peopleInfo(peopleIds.get(wc) || []);
+      const opts = store.get('mugger.peopleView') || null;
+      const key = JSON.stringify([ids, m.picked, info, opts]);
+      if (peopleSent.get(wc) === key) continue;
+      peopleSent.set(wc, key);
+      wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts) }]).catch(() => {});
+    }
+  }
+  function cmdSetPanel(name) {
+    store.set('ui.panel', name);
+    sendTool('panel', name);
   }
   browser.on('tabs', () => sendTool('browser', browserState()));
   browser.on('closed', () => sendTool('browser', browserState()));
@@ -306,6 +367,8 @@ function start() {
     },
   });
   const { sync, targets } = core;
+  core.mugger.on('state', () => pushPeople()); // People page marks follow your mugs and picks
+  core.ffscouter.on('state', () => pushPeople()); // and FFScouter's estimates as they arrive
   const publicSettings = () => core.publicSettings();
   // Signed out (left the faction, an admin, or the user): pop-outs close with the rest of the tools.
   sync.on('state', () => { if (!sync.signedIn() && sync.kind() === 'session') for (const id of popouts.list()) popouts.close(id); });

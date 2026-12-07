@@ -144,6 +144,9 @@ function createCore(host) {
   // server, or here without one), and while you're abroad, where they are, their cash and the fight.
   const muggerDb = new MuggerDb({ dataDir, travel, api }); // bazaar directories with your key when there's no server
   const mugger = new MuggerFeature({ api, store, dataDir, db: muggerDb, user, viewing });
+  mugger.activeUrl = () => (host.activeUrl ? host.activeUrl() || '' : ''); // the profile scan: the Torn browser's page
+  mugger.ffStat = id => ffscouter.stats()[id] || null; // People page rows: estimated stats
+  mugger.warTotal = () => { const s = war.state && war.state.myStats; return (s && !s.denied && s.total) || 0; }; // and yours, to colour them
   muggerDb.remote = () => sync.covering() && sync.hasPulled('mugger'); // the server's copy has arrived
   muggerDb.useServer = () => sync.mode() === 'server' && sync.configured();
   sync.muggerDb = muggerDb;
@@ -495,6 +498,8 @@ function createCore(host) {
     'casino.logKey.remove': () => casino.removeLogKey(),
     'casino.log.import': () => casino.importLog(),
     'mugger.scan': () => mugger.scanNow(),
+    'mugger.scanProfile': () => mugger.scanProfileNow(),
+    'mugger.pick': id => mugger.pick(id),
     'mugger.recheck': id => mugger.recheck(Number(id) || 0),
     'mugger.paste': text => mugger.paste(String(text || '').slice(0, 200000)),
     'mugger.pasteClear': () => mugger.pasteClear(),

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Deal finder
 // @namespace    mentat.example.com
-// @version      1.0.1
+// @version      1.0.2
 // @description  Items listed under market value in bazaars and the item market, with alerts when any item, one item or a category hits your deal: % under value, a price, a gain, or the cheapest N% of recent prices. Same alerts as Mentat's Deal finder. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -657,6 +657,12 @@
       font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     @media (max-width: 640px) { .panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; } }
     .panel[hidden] { display: none; }
+    .rsz { position: absolute; z-index: 3; touch-action: none; }
+    .rsz.l, .rsz.r { top: 0; bottom: 14px; width: 8px; cursor: ew-resize; }
+    .rsz.l { left: 0; } .rsz.r { right: 0; }
+    .rsz.b { left: 14px; right: 14px; bottom: 0; height: 8px; cursor: ns-resize; }
+    .rsz.br { right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
+      background: linear-gradient(135deg, transparent 55%, #8a7d6b 55%, #8a7d6b 62%, transparent 62%, transparent 74%, #8a7d6b 74%, #8a7d6b 81%, transparent 81%); }
     .head { padding: 10px 12px 8px; border-bottom: 1px solid #3a342c; background: #23201c; }
     .row1 { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
     .grip { color: #a99d8c; font-size: 16px; line-height: 1; flex: none; }
@@ -789,15 +795,49 @@
   let view = 'main';
   let openItem = 0;
   let draft = { ...BLANK }, editing = '', formError = '';
+  // Resize by dragging an edge or the corner (the user's request, 2026-12-06): left and right edges
+  // change the width, the bottom edge the height, the corner both. Kept with the place ({ x, y, w, h }).
+  const MIN_W = 300, MIN_H = 160;
   function placePanel() {
     const p = cfg.panelPos;
     const st = panel.style;
-    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.maxHeight = ''; return; }
-    const w = Math.min(p.w || 470, window.innerWidth - 8);
+    if (!p) { st.left = st.top = st.right = st.bottom = st.width = st.height = st.maxHeight = ''; return; }
+    const w = Math.max(MIN_W, Math.min(p.w || 470, window.innerWidth - 8));
     const left = Math.max(4, Math.min(window.innerWidth - w - 4, p.x * window.innerWidth));
     const top = Math.max(4, Math.min(window.innerHeight - 120, p.y * window.innerHeight));
-    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${Math.max(160, window.innerHeight - top - 8)}px` });
+    const room = Math.max(160, window.innerHeight - top - 8);
+    Object.assign(st, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${w}px`, maxHeight: `${room}px`, height: p.h ? `${Math.max(MIN_H, Math.min(p.h, room))}px` : '' });
   }
+  (function resizePanel() {
+    for (const edge of ['l', 'r', 'b', 'br']) {
+      const h = document.createElement('div');
+      h.className = `rsz ${edge}`;
+      if (edge === 'br') h.title = 'Drag to resize';
+      panel.appendChild(h);
+      let start = null;
+      h.addEventListener('pointerdown', e => {
+        if (e.button > 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const r = panel.getBoundingClientRect();
+        start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height };
+        try { h.setPointerCapture(e.pointerId); } catch (err) { /* moves still reach it while over it */ }
+      });
+      h.addEventListener('pointermove', e => {
+        if (!start) return;
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        let w = edge === 'r' || edge === 'br' ? start.w + dx : edge === 'l' ? start.w - dx : start.w;
+        w = Math.max(MIN_W, Math.min(w, window.innerWidth - 8));
+        const left = edge === 'l' ? start.left + start.w - w : start.left;
+        const tall = edge === 'b' || edge === 'br';
+        cfg.panelPos = { x: left / window.innerWidth, y: start.top / window.innerHeight, w: Math.round(w), h: tall ? Math.round(Math.max(MIN_H, start.h + dy)) : (cfg.panelPos && cfg.panelPos.h) || 0 };
+        placePanel();
+      });
+      const end = () => { if (start) { start = null; saveCfg(); } };
+      h.addEventListener('pointerup', end);
+      h.addEventListener('pointercancel', end);
+    }
+  })();
   window.addEventListener('resize', placePanel);
   (function dragPanel() {
     const handle = panel.querySelector('.row1');
@@ -813,13 +853,13 @@
       if (!start.moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 5) return;
       start.moved = true;
       panel.classList.add('dragging');
-      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w) };
+      cfg.panelPos = { x: (e.clientX - start.dx) / window.innerWidth, y: (e.clientY - start.dy) / window.innerHeight, w: Math.round(start.w), h: (cfg.panelPos && cfg.panelPos.h) || 0 };
       placePanel();
     });
     const end = () => {
       if (!start) return;
       panel.classList.remove('dragging');
-      if (start.moved) { const r = panel.getBoundingClientRect(); cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width) }; saveCfg(); }
+      if (start.moved) { const r = panel.getBoundingClientRect(); cfg.panelPos = { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: Math.round(r.width), h: (cfg.panelPos && cfg.panelPos.h) || 0 }; saveCfg(); }
       start = null;
     };
     handle.addEventListener('pointerup', end);

@@ -34,7 +34,7 @@ const { EventEmitter } = require('events');
 const { Store } = require('../store');
 const { COUNTRIES } = require('./travel');
 const { parseTrip, flightRange, COUNTRY_BY_NAME } = require('./war');
-const { traderInfo, scores, rankTraders, TRADE_QTY } = require('./muggerdb');
+const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary } = require('./muggerdb');
 
 const FLYING_EVERY = 3 * 60e3;
 const FAR_EVERY = 20 * 60e3;
@@ -54,6 +54,70 @@ const SAME_STAY = 25 * 60e3; // two hospital sightings this close together are o
 // "Severe emesis following Ipecac Syrup ingestion", "Got a nasty surprise in the post."
 const BY_PLAYER = /^(Mugged|Hospitali[sz]ed|Attacked) by /i;
 const DAY = 86400e3;
+// Profile scan (the user's request, 2026-12-06): the player whose profile is open in Mentat's Torn
+// browser (only the address is read). Their public profile (life, status, donator status) and job
+// (a 7★ Clothing Store's "Secret pockets": +75% mug protection, Torn wiki Company/Special List),
+// with your own key; the profile again every 2 minutes while it stays open, the job every 6 hours.
+const SCAN_AGAIN = 2 * 60e3;
+const SCAN_JOB_AGAIN = 6 * 3600e3;
+const MUGGED_BY = /^Mugged by /i;
+// Fights lost (the user's idea, 2026-12-06): a mug is a lost defend, so a rise in their public
+// "defends lost" count (personalstats cat=attacking, read on each scan) means maybe mugged, in the
+// window between two readings. Torn's daily figure from yesterday 00:00 TCT (a historical stat, kept
+// by date) gives the losses since then, which always covers the last 12 hours.
+function noteDefends(p, lost, now) {
+  const prev = p.defLast;
+  if (prev && lost > prev.n) p.defEv = [...(p.defEv || []), [prev.at, now, lost - prev.n]];
+  p.defEv = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-10);
+  p.defLast = { n: lost, at: now };
+}
+// What a scan found that stops or cuts a mug, kept on their People row for the rest of your trip (the
+// user's request, 2026-12-06): mug protection (sure: seen in hospital "Mugged by"; maybe: put in hospital
+// by a player, or a lost fight) until it would end, and a 7★ Clothing Store job (-75%, Torn wiki). null: none.
+// Estimated stats vs yours, coloured like the war board (WTFight's bands; src/ui/war.js EST_BANDS and
+// web/pda/mentat-war.user.js): People page rows match it (the user's request, 2026-12-06).
+const EST_BANDS = [[1.15, 'rd', 'over 115%'], [0.8, 'or', '80–115%'], [0.6, 'bl', '60–80%'], [0.4, 'gn', '40–60%'],
+  [0.25, 'w', '25–40%'], [0.15, 'g2', '15–25%'], [0.01, 'g1', '1–15%'], [0, 'g0', 'under 1%']];
+function estBand(bs, mine) {
+  if (!bs || !mine) return null;
+  const r = bs / mine;
+  const b = EST_BANDS.find(([min]) => r >= min) || EST_BANDS[EST_BANDS.length - 1];
+  return { r, key: b[1], label: b[2] };
+}
+function scanMark(p, now) {
+  const out = { at: now, prot: null, job: '' };
+  const h = p.hosp;
+  const yday = Math.floor(now / DAY) * DAY - DAY;
+  const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
+  const sinceDay = p.defBase && p.defLast && p.defBase.day === yday ? Math.max(0, p.defLast.n - p.defBase.n) : 0;
+  if (h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')) out.prot = { sure: !!h.mugged, ends: h.at + PROTECT, why: h.text };
+  else if (ev) out.prot = { sure: false, ends: ev[1] + PROTECT, why: `Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between two scans` };
+  else if (sinceDay > 0) out.prot = { sure: false, ends: now + PROTECT, why: `Lost ${sinceDay === 1 ? 'a fight' : `${sinceDay} fights`} since yesterday 00:00 TCT` };
+  const j = p.scanJob;
+  if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'A company'} (7★ Clothing Store): mugs take 75% less (Torn wiki)`;
+  return out.prot || out.job ? out : null;
+}
+// The pills' data for a People row: { pr: 's' (sure) | 'm' (maybe) | '', pt: tip, jb: tip }.
+function markInfo(mk, now) {
+  if (!mk) return null;
+  const hm = t => { const d = new Date(t); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+  const pr = mk.prot && now < mk.prot.ends ? mk.prot : null;
+  if (!pr && !mk.job) return null;
+  return {
+    pr: pr ? (pr.sure ? 's' : 'm') : '',
+    pt: pr ? `${pr.why}${pr.sure ? '' : ': if it was a mug'}, what they had left is protected (less each hour) until ${hm(pr.ends)} TCT at most. Scanned at ${hm(mk.at)} TCT.` : '',
+    jb: mk.job || '',
+  };
+}
+// Torn's abroad People list (the user's request, 2026-12-06: Mentat may add to this page only).
+function isPeoplePage(url) {
+  return /^https:\/\/(www\.)?torn\.com\/index\.php\?(?:[^#]*&)?page=people\b/i.test(String(url || ''));
+}
+// The player id in a Torn profile address (profiles.php?XID=123), or 0.
+function profileIdOf(url) {
+  const m = /^https:\/\/(www\.)?torn\.com\/profiles\.php\?(?:[^#]*&)?XID=(\d+)/i.exec(String(url || ''));
+  return m ? Number(m[2]) : 0;
+}
 
 const countryOf = name => COUNTRY_BY_NAME.get(String(name || '').trim().replace(/\.$/, '').toLowerCase()) || null;
 
@@ -146,6 +210,14 @@ class MuggerFeature extends EventEmitter {
     this.calls = [];
     this.pool = null;
     this.emitTimer = null;
+    this.activeUrl = () => ''; // the Torn browser's page (core.js), for the profile scan
+    this.scanState = null; // { id, at, error }
+    this.scanBusy = false;
+    this.picked = 0; // a player picked with a People page "Scan" button (main.js)
+    this.peopleIds = []; // the players on an open People page (main.js), for FFScouter estimates
+    this.ffStat = () => null; // id -> FFScouter's estimate (core.js)
+    this.warTotal = () => 0; // your total battle stats from the War tab (core.js), if read
+    this.mugsBusy = false;
     db.on('state', () => this.emitSoon());
     db.on('live', () => this.emitSoon());
     db.on('scanned', () => { this.pool = null; this.emitSoon(); });
@@ -154,7 +226,7 @@ class MuggerFeature extends EventEmitter {
   // ---- Settings ----
   minCost() { return Math.max(10000, Number(this.store.get('mugger.minCost')) || 100000); }
   poolSize() { return Math.min(150, Math.max(10, Number(this.store.get('mugger.pool')) || 60)); }
-  rate() { return Math.min(60, Math.max(5, Number(this.store.get('mugger.rate')) || 20)); }
+  rate() { return Math.min(60, Math.max(5, Number(this.store.get('mugger.rate')) || 40)); }
   // Minutes between checks of players in your country (1-3).
   hereEvery() { return Math.min(3, Math.max(1, Number(this.store.get('mugger.here')) || 1)) * 60e3; }
   // Minutes between item market checks of players in your country (2-10).
@@ -188,9 +260,13 @@ class MuggerFeature extends EventEmitter {
   }
 
   // Live (Torn API) only for the country of your trip.
+  // Background checks while abroad (the sweep): off unless turned on (the user, 2026-12-06). The People
+  // page's Scan buttons do the looking; the trader scores come from the server's market database anyway.
+  sweepOn() { return this.store.get('mugger.sweep') === true; }
+
   live() {
     const t = this.trip();
-    return !!t && t.country === this.location();
+    return !!t && this.sweepOn() && t.country === this.location();
   }
 
   // ---- What the market database says about a seller (no API; muggerdb.js traderInfo) ----
@@ -317,6 +393,234 @@ class MuggerFeature extends EventEmitter {
     return pr && pr.mugged ? pr : null;
   }
 
+  // ---- Profile scan ----
+  profileScanOn() { return this.store.get('mugger.profileScan') !== false; }
+
+  // Who the scan card is about: the profile open in the Torn browser, else (on the People page) the
+  // player picked there with a "Scan" button.
+  scanTarget() {
+    const url = this.activeUrl();
+    return profileIdOf(url) || (isPeoplePage(url) ? this.picked : 0);
+  }
+
+  pick(id) {
+    id = Number(id) || 0;
+    if (!Number.isInteger(id) || id <= 0) return false;
+    this.picked = id;
+    this.scanState = null;
+    this.emitSoon();
+    if (!this.scanBusy && this.profileScanOn()) this.scanProfile(id).catch(() => {});
+    return true;
+  }
+
+  // Who you've mugged in the last 12 hours (their protection), from your own attack log (needs a
+  // Limited key), every 2 minutes while you're abroad or on the People page (the user's request,
+  // 2026-12-06).
+  mugByMe(id, now = Date.now()) {
+    const m = this.db.data.myMugs;
+    const t = m && m.ids && m.ids[id];
+    return t && now - t < PROTECT ? t : 0;
+  }
+
+  async myMugsTick(now) {
+    const m = this.db.data.myMugs;
+    if (this.mugsBusy || !this.api.hasKey() || !(this.trip() || isPeoplePage(this.activeUrl()))) return;
+    if (m && now - m.at < (m.denied ? 6 * 3600e3 : 2 * 60e3)) return;
+    this.mugsBusy = true;
+    this.calls.push(now);
+    try {
+      const d = await this.api.request(`/v2/user/attacks?filters=outgoing&from=${Math.floor((now - PROTECT) / 1000)}&limit=100&sort=DESC`, { soft: [16], priority: 6 });
+      const ids = {};
+      for (const a of (d && d.attacks) || []) if (a && a.result === 'Mugged' && a.defender && a.defender.id) ids[a.defender.id] = Math.max(ids[a.defender.id] || 0, (Number(a.started) || 0) * 1000);
+      this.db.data.myMugs = { at: now, ids };
+    } catch (e) {
+      this.db.data.myMugs = { at: now, ids: (m && m.ids) || {}, denied: e.kind === 'soft' };
+    } finally {
+      this.mugsBusy = false;
+      this.db.save();
+      this.emitSoon();
+    }
+  }
+
+  // People page rows (the user's request, 2026-12-06): each player's trader score for your trip's
+  // country and how likely they are to buy costly items there, from the market database (no Torn calls).
+  peopleInfo(ids, now = Date.now()) {
+    const trip = this.trip();
+    const country = trip ? trip.country : '';
+    const L = { high: ['H', 'High'], medium: ['M', 'Medium'], low: ['L', 'Low'] };
+    const out = {};
+    const marks = this.scanMarks();
+    const me = this.db.data.me;
+    const mine = (me && !me.denied && me.total) || this.warTotal() || 0; // your stats: read once a trip, else the War tab's
+    for (const id of (ids || []).slice(0, 150)) {
+      let t;
+      try { t = playerSummary(this.mdb, Number(id), country, this.minCost(), now); } catch (e) { t = null; }
+      const row = { s: null }; // s null: not in the market database (the row shows N/A)
+      if (t && t.known) {
+        const l = t.likely, lv = l && L[l.level];
+        const s = t.here !== null && t.here !== undefined ? t.here : t.all;
+        Object.assign(row, { s, l: lv ? lv[0] : '', tip: `Trader score ${s}${l ? ` for ${l.country}` : ''} (${t.all} overall)${lv ? `; buys here: ${lv[1]}${l.restocked30 ? `, restocked ${l.restocked30} in 30 days` : ''}${l.items && l.items.length ? ` (${l.items.join(', ')})` : ''}` : ''}` });
+      }
+      // FFScouter's estimate (your FFScouter key; no Torn calls).
+      const e = this.ffStat(Number(id));
+      if (e && (e.bs || (e.ff !== null && e.ff !== undefined))) Object.assign(row, { bs: e.bsHuman || '', b: Number(e.bs) || 0, ff: e.ff ?? null });
+      const band = e && estBand(Number(e.bs), mine);
+      if (band) Object.assign(row, { bc: band.key, bp: band.r, bl: band.label });
+      // What your scans this trip found: mug protection and a 7★ Clothing Store job.
+      const mk = marks && marks.ids[id];
+      const mi = mk && now - mk.at <= DAY ? markInfo(mk, now) : null;
+      if (mi) Object.assign(row, mi);
+      out[id] = row;
+    }
+    return out;
+  }
+
+  // Mugger's own Torn calls in the last minute, against its limit (Settings).
+  apiMinute(now = Date.now()) {
+    this.calls = this.calls.filter(t => now - t < 60e3);
+    return { n: this.calls.length, rate: this.rate() };
+  }
+
+  profileScanTick(now) {
+    this.myMugsTick(now).catch(() => {});
+    if (!this.profileScanOn() || !this.api.hasKey() || this.scanBusy) return;
+    const id = this.scanTarget();
+    if (!id) return;
+    const s = this.scanState;
+    if (s && s.id === id && now - s.at < SCAN_AGAIN) return;
+    this.scanProfile(id).catch(() => {});
+  }
+
+  // The refresh button: scan the open profile now.
+  scanProfileNow() {
+    const id = this.scanTarget();
+    if (!id || this.scanBusy) return false;
+    this.scanProfile(id, true).catch(() => {});
+    return true;
+  }
+
+  async scanProfile(id, forceJob = false) {
+    this.scanBusy = true;
+    const now = Date.now();
+    const p = this.player(id);
+    try {
+      this.calls.push(now);
+      const d = await this.api.request(`/v2/user/${id}/profile`, { soft: [6, 7], priority: 5 });
+      const pr = (d && d.profile) || {};
+      const st = pr.status || {};
+      p.name = pr.name || p.name || '';
+      p.level = pr.level || p.level || 0;
+      p.status = { state: st.state || '', description: st.description || '', details: String(st.details || '').replace(/<[^>]*>/g, ''), until: (st.until || 0) * 1000 };
+      p.life = pr.life ? { current: pr.life.current, maximum: pr.life.maximum } : p.life || null;
+      p.lastAction = pr.last_action ? { status: pr.last_action.status || '', at: (pr.last_action.timestamp || 0) * 1000 } : p.lastAction || null;
+      p.donator = pr.donator_status || '';
+      const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
+      if (inCountry) p.lastIn = inCountry;
+      else if (st.state !== 'Hospital') p.lastIn = '';
+      p.place = placeOf(st, p.lastIn);
+      // (Their place isn't shown or kept beyond this: on the People page they're where you are, the user
+      // said 2026-12-06. It only picks the country for Likely buys and Shop.)
+      // In hospital, put there by a player: what they had left may be protected for 12 hours (anywhere).
+      if (st.state === 'Hospital' && BY_PLAYER.test(p.status.details)) {
+        const h = p.hosp;
+        const cont = h && now - h.seen < SAME_STAY && h.text === p.status.details;
+        p.hosp = { at: cont ? h.at : now, seen: now, place: p.place.place || 'Torn', text: p.status.details, mugged: MUGGED_BY.test(p.status.details) || !!(cont && h.mugged) };
+      }
+      // Fights lost: the count now, and once a day the count at yesterday 00:00 TCT.
+      try {
+        this.calls.push(Date.now());
+        const a = await this.api.request(`/v2/user/${id}/personalstats?cat=attacking`, { soft: [6, 7, 16], priority: 6 });
+        const lost = Number(a && a.personalstats && a.personalstats.attacking && a.personalstats.attacking.defends && a.personalstats.attacking.defends.lost);
+        if (Number.isFinite(lost)) noteDefends(p, lost, now);
+      } catch (e) { /* unknown this time */ }
+      const yday = Math.floor(now / DAY) * DAY - DAY;
+      if (!p.defBase || p.defBase.day !== yday) {
+        try {
+          this.calls.push(Date.now());
+          const b = await this.api.request(`/v2/user/${id}/personalstats?stat=defendslost&timestamp=${Math.floor(yday / 1000)}`, { soft: [6, 7, 16], priority: 7 });
+          const x = ((b && b.personalstats) || []).find(z => z && z.name === 'defendslost');
+          if (x) p.defBase = { day: yday, n: Number(x.value) || 0 };
+        } catch (e) { /* unknown */ }
+      }
+      if (forceJob || !p.scanJob || now - p.scanJob.at > SCAN_JOB_AGAIN) {
+        const t = this.db.data.types;
+        if (!t || !t.at || now - t.at > TYPES_EVERY) await this.fetchTypes();
+        try {
+          this.calls.push(Date.now());
+          const j = (await this.api.request(`/v2/user/${id}/job`, { soft: [6, 7, 16], priority: 6 })).job || null;
+          const types = this.db.data.types || {};
+          p.scanJob = j && j.type === 'company'
+            ? { at: now, company: j.name || '', rating: j.rating || 0, position: j.position || '', clothing: (types.clothing || []).includes(Number(j.type_id)), cruise: (types.cruise || []).includes(Number(j.type_id)) }
+            : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
+        } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
+      }
+      this.scanState = { id, at: now, error: '' };
+      this.noteScanMark(id, p, now);
+    } catch (e) {
+      this.scanState = { id, at: now, error: e.kind === 'soft' ? "Torn couldn't show that player." : e.message || 'Torn error' };
+    } finally {
+      this.scanBusy = false;
+      this.db.save();
+      this.emitSoon();
+    }
+  }
+
+  // Kept for this trip: a new trip starts with none (the user's request, 2026-12-06). Kept unless your
+  // status says you're on a different trip (it can be behind, or not read yet), and never past a day.
+  scanMarks(create = false) {
+    const trip = this.trip();
+    const m = this.db.data.scanMarks;
+    if (m && !(trip && m.trip && m.trip !== trip.key)) {
+      if (trip && !m.trip) m.trip = trip.key;
+      return m;
+    }
+    if (m) {
+      // A new trip: only the marks made since it began (a scan before your status caught up) carry over.
+      const since = trip.departed ? trip.departed * 1000 : 0;
+      const ids = {};
+      if (since) for (const [k, v] of Object.entries(m.ids)) if (v.at >= since) ids[k] = v;
+      return (this.db.data.scanMarks = { trip: trip.key, ids });
+    }
+    return create ? (this.db.data.scanMarks = { trip: trip ? trip.key : '', ids: {} }) : null;
+  }
+  noteScanMark(id, p, now = Date.now()) {
+    const m = this.scanMarks(true);
+    for (const [k, v] of Object.entries(m.ids)) if (now - v.at > DAY) delete m.ids[k];
+    const mk = scanMark(p, now);
+    if (mk) m.ids[id] = mk;
+    else delete m.ids[id];
+  }
+
+  // What the scan card shows: null while no profile is open (or nothing read yet).
+  scanView(now = Date.now()) {
+    const s = this.scanState;
+    const id = this.scanTarget();
+    if (!s || !id || s.id !== id) return id && this.profileScanOn() ? { id, loading: true } : null;
+    const p = this.db.data.players[id];
+    if (!p || !p.status) return { id, error: s.error || 'Not read yet' };
+    // Mug protection (Torn wiki "Mug"): after a mug what's left in the wallet is protected, the
+    // protection going down evenly to nothing over 12 hours. Known only from a "Mugged by" hospital
+    // reason Mentat has seen (the mug was at or before the first sighting).
+    let protect = null;
+    const h = p.hosp;
+    if (h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')) {
+      protect = { mugged: !!h.mugged, at: h.at, ends: h.at + PROTECT, left: Math.max(0, 1 - (now - h.at) / PROTECT), text: h.text, inHospital: p.status.state === 'Hospital' };
+    }
+    const place = p.place || {};
+    // Fights lost: windows Mentat saw the count go up in (last 12 hours), and since yesterday 00:00 TCT.
+    const lostEv = (p.defEv || []).filter(e => now - e[1] < PROTECT);
+    const lost = { events: lostEv, sinceDay: p.defBase && p.defLast && p.defBase.day === Math.floor(now / DAY) * DAY - DAY ? { day: p.defBase.day, n: Math.max(0, p.defLast.n - p.defBase.n) } : null, readAt: p.defLast ? p.defLast.at : 0 };
+    // In the market database: their trader scores and how likely they are to buy costly items where
+    // they are (or are flying to), from their own record (muggerdb.js playerSummary).
+    const country = place.place && place.place !== 'Torn' ? place.place : '';
+    let trader = null;
+    try { trader = playerSummary(this.mdb, id, country, this.minCost(), now); } catch (e) { trader = null; }
+    return {
+      id, at: s.at, error: s.error, name: p.name || '', level: p.level || 0, life: p.life || null, donator: p.donator || '',
+      status: p.status, place, protect, lost, mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
+    };
+  }
+
   near(p, country) {
     return !!(p && p.place && p.place.place === country && ['here', 'flying', 'hospital'].includes(p.place.kind));
   }
@@ -409,6 +713,7 @@ class MuggerFeature extends EventEmitter {
     if (!d.me || d.me.trip !== trip.key) return { kind: 'mystats' };
     if (this.lootingAuto() && (!d.merits || now - d.merits.at >= MERITS_EVERY) && !(d.merits && d.merits.retryAt > now)) return { kind: 'merits' };
     if ((!d.types || !d.types.cruise || now - d.types.at >= TYPES_EVERY) && !(d.types && d.types.retryAt > now)) return { kind: 'types' };
+    if (!this.sweepOn()) return null; // only your stats and merits on a trip; the rest by Scan
     const ps = this.pasteFor(trip);
     if (ps && ps.lookups.length && !(ps.lookupRetryAt > now)) return { kind: 'lookup', name: ps.lookups[0] };
     let best = null;
@@ -633,6 +938,7 @@ class MuggerFeature extends EventEmitter {
   // ---- Ticks ----
   tick(now) {
     this.mdb.tick(now); // the market database collects whether or not you travel
+    this.profileScanTick(now);
     const trip = this.trip();
     const d = this.db.data;
     if (trip && (!d.trip || d.trip.key !== trip.key)) { d.trip = { ...trip, startedAt: now }; this.pool = null; this.db.save(); }
@@ -678,8 +984,13 @@ class MuggerFeature extends EventEmitter {
   // FFScouter: the players near you this trip (fetched once each; see the top).
   ffIds() {
     const trip = this.trip();
-    if (!trip) return [];
-    return (this.pool || []).filter(id => { const p = this.db.data.players[id]; return p && p.tripKey === trip.key && this.near(p, trip.country) && !this.muggedHere(p, trip.country); }).slice(0, 150);
+    // The scanned player too (profile scan / People page pick): their fair fight and estimated stats.
+    const scan = this.profileScanOn() ? this.scanTarget() : 0;
+    const out = trip ? (this.pool || []).filter(id => { const p = this.db.data.players[id]; return p && p.tripKey === trip.key && this.near(p, trip.country) && !this.muggedHere(p, trip.country); }).slice(0, 150) : [];
+    if (scan && !out.includes(scan)) out.push(scan);
+    // And the players on an open People page: their estimated stats on the rows.
+    if (isPeoplePage(this.activeUrl())) for (const id of this.peopleIds) if (!out.includes(id) && out.length < 300) out.push(id);
+    return out;
   }
 
   // Check where they are again now (keeps what this trip has learned about them).
@@ -748,8 +1059,12 @@ class MuggerFeature extends EventEmitter {
       })(),
       me: this.db.data.me,
       mug: { looting: this.looting(), lootingAuto: this.lootingAuto(), merits: this.db.data.merits, plunder: this.plunder(), mult: this.mult() },
+      sweep: this.sweepOn(),
       settings: { minCost: this.minCost(), pool: this.poolSize(), rate: this.rate(), here: this.hereEvery() / 60e3, market: this.marketEvery() / 60e3, looting: this.lootingAuto() ? 'auto' : this.looting(), plunder: this.plunder() },
       countries: COUNTRIES.map(c => c.name),
+      profileScan: { on: this.profileScanOn(), view: this.scanView(now) },
+      myMugs: (() => { const m = this.db.data.myMugs; const ids = {}; for (const [k, t] of Object.entries((m && m.ids) || {})) if (now - t < PROTECT) ids[k] = t; return { ids, at: m ? m.at : 0, denied: !!(m && m.denied) }; })(),
+      api: this.apiMinute(now),
     };
   }
 
@@ -777,4 +1092,4 @@ class MuggerFeature extends EventEmitter {
   flush() { this.db.flush(); }
 }
 
-module.exports = { MuggerFeature, placeOf, myTrip, MUG, parsePeople };
+module.exports = { scanMark, markInfo, estBand, EST_BANDS, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage };

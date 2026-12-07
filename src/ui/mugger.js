@@ -7,6 +7,130 @@
 // would take (Torn wiki formula), and the fight (your stats vs FFScouter's estimate).
 
 const MUG_OPEN = new Set();
+
+// Profile scan (the user's request, 2026-12-06): the player whose profile is open in the Torn
+// browser, read by features/mugger.js (scanView). Desktop only: the web app has no Torn browser.
+function mugScanDur(ms) {
+  const m = Math.max(0, Math.round(ms / 60e3));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+// The scanned player in the market database: scores and how likely they are to buy costly items
+// where they are (muggerdb.js playerSummary).
+function mugScanTrader(t) {
+  if (!t) return { score: '<span class="muted">Market database not loaded</span>', likely: '' };
+  if (!t.known) return { score: '<span class="muted">Not in the market database</span>', likely: '' };
+  const score = t.here !== null && t.likely ? `<b>${num(t.here)}</b> for ${esc(t.likely.country)} · ${num(t.all)} overall` : `<b>${num(t.all)}</b> overall${t.topCountry ? ` · trades most from ${esc(t.topCountry)}` : ''}`;
+  const l = t.likely;
+  if (!l) return { score, likely: '' };
+  const LV = { high: ['pos', 'High'], medium: ['warn', 'Medium'], low: ['neg', 'Low'], none: ['muted', 'No record'] }; // High green, Low red (the user, 2026-12-06)
+  const [cls, word] = LV[l.level] || LV.none;
+  const bits = [];
+  if (l.restocked30) bits.push(`restocked ${num(l.restocked30)} in 30 days (${money(l.restockedValue30, true)} at shop prices)`);
+  if (l.last) bits.push(`last listed ${ago(l.last)}`);
+  if (l.items && l.items.length) bits.push(l.items.map(esc).join(', '));
+  if (l.spec && l.spec.length && !bits.length) bits.push(`bazaar known for ${l.spec.map(x => esc(x[0])).join(', ')}`);
+  const why = l.level === 'low' ? `trades abroad items, none from ${esc(l.country)}` : l.level === 'none' ? 'no trades on record' : bits.join(' · ');
+  return { score, likely: `<span class="${cls}"><b>${word}</b></span>${why ? ` <span class="muted">· ${why}</span>` : ''}` };
+}
+// Likely buys where they are (the user's request, 2026-12-06): what they've traded from that country
+// (market database, most first) and a full load of the first at the shop price: their slots by the
+// Mugger's rule (features/mugger.js capacityOf: 15 base + airstrip/WLT/ticket, 10 faction excursions and
+// 3 large suitcase both assumed, a Cruise Line job +2 from 3★ / +5 at 10★).
+function mugScanCap(j) {
+  const cruise = j && j.cruise ? (j.rating >= 10 ? 5 : j.rating >= 3 ? 2 : 0) : 0;
+  return { n: 28 + cruise, text: `15 base + airstrip/WLT/ticket, 10 faction excursions (assumed), 3 large suitcase (assumed)${cruise ? `, ${cruise} from a ${j.rating}★ Cruise Line` : ''}` };
+}
+function mugScanBuys(v) {
+  const l = v.trader && v.trader.known && v.trader.likely;
+  if (!l) return '';
+  const b = l.buys || [];
+  if (!b.length) return `<span class="muted">Not known for ${esc(l.country)}</span>`;
+  const cap = mugScanCap(v.job);
+  const first = b[0];
+  return `<b>${esc(first.name)}</b> ×${cap.n} ≈ <b title="${esc(`${cap.n} slots: ${cap.text}; ${money(first.cost)} each in the shop`)}">${money(first.cost * cap.n, true)}</b> <span class="muted">for a full load</span>${b.length > 1 ? ` <span class="muted">· also ${b.slice(1).map(x => esc(x.name)).join(', ')}</span>` : ''}`;
+}
+// Mug potential (the user's request, 2026-12-06): if they carry a full load's money, what a mug would
+// take (Torn wiki "Mug": 5–10% × your Masterful Looting/Plunder, 75% less at a 7★ Clothing Store).
+function mugScanTake(v, f) {
+  const l = v.trader && v.trader.known && v.trader.likely;
+  const b = l && l.buys && l.buys[0];
+  if (!b) return '';
+  const cash = b.cost * mugScanCap(v.job).n;
+  const mult = (f.mug && f.mug.mult) || 1;
+  const cloth = !!(v.job && v.job.clothing && v.job.rating >= 7);
+  const k = mult * (cloth ? 0.25 : 1);
+  return `<b>${money(cash * 0.05 * k, true)}–${money(cash * 0.10 * k, true)}</b> <span class="muted">(${(5 * k).toFixed(1)}–${(10 * k).toFixed(1)}% of ${money(cash, true)}${cloth ? ', 7★ Clothing Store −75%' : ''}; if they're carrying it)</span>`;
+}
+// The shop's timing for that item: last restock, next predicted one (Travel's learned timer), stock now.
+function mugScanShop(v) {
+  const l = v.trader && v.trader.known && v.trader.likely;
+  const sh = l && l.shop;
+  if (!sh) return '';
+  const now = Date.now();
+  const hm = t => tct(t).slice(0, 5);
+  const bits = [];
+  bits.push(sh.stock === 0 ? `<span class="neg">sold out${sh.soldOutSince ? ` since ${hm(sh.soldOutSince)}` : ''}</span>` : sh.stock !== null ? `${num(sh.stock)} in stock` : '');
+  if (sh.last) bits.push(`restocked ${hm(sh.last)} TCT (${ago(sh.last)})`);
+  bits.push(sh.next ? `next ~${hm(sh.next)} TCT (${sh.next > now ? `in ${mugScanDur(sh.next - now)}` : 'due now'}${sh.unc ? `, ±${Math.round(sh.unc / 60e3)}m` : ''})` : '<span class="muted">next restock not predicted yet</span>');
+  return `${esc(l.buys[0].name)}: ${bits.filter(Boolean).join(' · ')}`;
+}
+function mugScanCard(f) {
+  if (document.documentElement.classList.contains('web')) return '';
+  const ps = f.profileScan || { on: true, view: null };
+  const v = ps.view;
+  const now = Date.now();
+  const head = `<div class="row between"><b>Profile scan</b><span class="row" style="gap:6px">${ps.on && v && !v.loading ? '<button data-cmd="mugger.scanProfile" title="Scan again now">&#8635;</button>' : ''}<button class="mug-scan-toggle${ps.on ? ' on' : ''}" data-mug-scan="${ps.on ? 0 : 1}" aria-pressed="${ps.on}" title="Scan the profile you open in the Torn browser">${ps.on ? 'On' : 'Off'}</button></span></div>`;
+  let body;
+  if (!ps.on) body = "<div class=\"muted small\">Off: profiles you open in the Torn browser aren't scanned.</div>";
+  else if (!v) body = "<div class=\"muted small\">Open a player's profile in the Torn browser: their life, mug protection, job, donator status and where they are show here.</div>";
+  else if (v.loading) body = `<div class="muted small">Scanning #${v.id}…</div>`;
+  else if (v.error && !v.status) body = `<div class="neg small">${esc(v.error)}</div>`;
+  else {
+    const st = v.status || {}, pl = v.place || {};
+    const life = v.life ? `${num(v.life.current)}/${num(v.life.maximum)}` : '–';
+    const lifePct = v.life && v.life.maximum ? Math.round(v.life.current / v.life.maximum * 100) : 0;
+    const pr = v.protect;
+    // Fights lost (a mug is one): what Mentat's readings and Torn's daily count show.
+    const lo = v.lost || {};
+    const ev = (lo.events || []).slice(-1)[0];
+    const lostLine = ev ? `<span class="warn">Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between ${tct(ev[0]).slice(0, 5)} and ${tct(ev[1]).slice(0, 5)} TCT: if it was a mug, protected until ${tct(ev[1] + 12 * 3600e3).slice(0, 5)} TCT at most</span>`
+      : lo.sinceDay ? (lo.sinceDay.n > 0 ? `<span class="warn">Lost ${lo.sinceDay.n === 1 ? 'a fight' : `${lo.sinceDay.n} fights`} since yesterday 00:00 TCT: maybe mug-protected</span>` : '<span class="pos">No fights lost since yesterday 00:00 TCT</span>')
+        : '';
+    const mineLine = v.mine ? `<span class="neg">You mugged them ${ago(v.mine)}: ~${Math.round(Math.max(0, 1 - (now - v.mine) / (12 * 3600e3)) * 100)}% of what's left protected, gone by ${tct(v.mine + 12 * 3600e3).slice(0, 5)} TCT</span>` : '';
+    const prot = mineLine ? mineLine : !pr ? (lostLine || '<span class="muted">None seen</span>')
+      : pr.mugged ? `<span class="neg">Mugged ${ago(pr.at)}${pr.inHospital ? ' (in hospital now)' : ''}: ~${Math.round(pr.left * 100)}% of what's left protected, gone by ${tct(pr.ends).slice(0, 5)} TCT</span>`
+        : `<span class="warn">${esc(pr.text)} ${ago(pr.at)}: if it was a mug, protected until ${tct(pr.ends).slice(0, 5)} TCT</span>`;
+    const j = v.job;
+    const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
+      : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="neg">Clothing Store: +75% mug protection</span>' : ' · Clothing Store (its +75% mug protection needs 7★)') : ''}`
+        : j.job ? `${esc(j.job)}${j.position ? ` (${esc(j.position)})` : ''} <span class="muted">city job</span>` : '<span class="muted">None</span>';
+    const don = v.donator ? `<b>${esc(v.donator)}</b>` : 'No';
+    const tr = mugScanTrader(v.trader);
+    // Fight: FFScouter's fair fight and estimated battle stats (your FFScouter key), against yours.
+    const ffsOn = S.features.ffscouter && S.features.ffscouter.hasKey;
+    const e = ((S.features.ffscouter || {}).stats || {})[v.id];
+    const myTotal = (f.me && !f.me.denied && f.me.total) || ((S.features.war || {}).myStats || {}).total || 0;
+    const fight = !ffsOn ? '<span class="muted">Add an FFScouter key in Settings</span>'
+      : !e ? '<span class="muted">Reading…</span>'
+        : [e.ff !== null && e.ff !== undefined ? ffPill(e) : '', e.bs ? (() => { const b = estBand(e.bs, myTotal); return `est. <b class="${b ? b.cls : ''}" title="${b ? `${ratioText(b.ratio)} of your ${num(myTotal)} (${b.label}), coloured as on the war board` : 'Your own stats not read yet'}">${esc(e.bsHuman || num(e.bs))}</b>${b ? ` <span class="muted">${ratioText(b.ratio)} of you</span>` : ''}`; })() : ''].filter(Boolean).join(' ') || '<span class="muted">No estimate</span>';
+    body = `<div class="mug-scan-who">${link(profileUrl(v.id), esc(v.name || `#${v.id}`))} <span class="muted small">Lv ${num(v.level)} [${v.id}]</span></div>
+      <div class="mug-scan-grid">
+        <span class="k">Life</span><span>${life}${v.life ? ` <span class="mug-hp"><i style="width:${lifePct}%"></i></span>` : ''}${st.state === 'Hospital' ? ` · <span class="neg">in hospital${st.until > now ? ` ${mugScanDur(st.until - now)}` : ''}</span>` : ''}</span>
+        <span class="k">Fight</span><span>${fight}</span>
+        <span class="k">Last action</span><span>${v.lastAction ? `${esc(v.lastAction.status)}${v.lastAction.at ? ` · ${ago(v.lastAction.at)} (${tct(v.lastAction.at).slice(0, 5)} TCT)` : ''}` : '–'}</span>
+        <span class="k">Mug protection</span><span>${prot}</span>
+        <span class="k">Job</span><span>${job}</span>
+        <span class="k">Donator</span><span>${don}</span>
+        <span class="k">Trader</span><span>${tr.score}</span>
+        ${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}
+        ${mugScanBuys(v) ? `<span class="k">Likely buys</span><span>${mugScanBuys(v)}</span>` : ''}
+        ${mugScanTake(v, f) ? `<span class="k">Mug potential</span><span>${mugScanTake(v, f)}</span>` : ''}
+        ${mugScanShop(v) ? `<span class="k">Shop</span><span>${mugScanShop(v)}</span>` : ''}
+      </div>
+      <div class="muted small">Read ${ago(v.at)} with your key${v.error ? ` · <span class="neg">${esc(v.error)}</span>` : ''}. Mug protection lasts 12 hours and shrinks evenly (Torn wiki): sure when Mentat has seen them in hospital "Mugged by" someone; a lost fight (from their public fight count, which lags a few minutes) means maybe.</div>`;
+  }
+  return `<div class="card mug-scan">${head}${body}</div>`;
+}
 let MUG_PASTE_MSG = '';
 
 // Copied from Torn's People list with its links: turn the links into "Name [id]" lines, so every
@@ -255,7 +379,7 @@ function renderMugger() {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(l)}</option>`;
   const trip = f.trip;
   const tripLine = trip
-    ? `${trip.flying ? `Flying to <b>${esc(trip.country)}</b>` : `In <b>${esc(trip.country)}</b>`}${live ? ` · ${num(f.checked)}/${num(f.pool)} ${f.poolMode === 'paste' ? 'pasted people' : 'traders'} located` : ` · showing ${esc(f.country)} from the database only (live checks are for ${esc(trip.country)})`}`
+    ? `${trip.flying ? `Flying to <b>${esc(trip.country)}</b>` : `In <b>${esc(trip.country)}</b>`}${live ? ` · ${num(f.checked)}/${num(f.pool)} ${f.poolMode === 'paste' ? 'pasted people' : 'traders'} located` : !f.sweep ? ` · background checks off: <b>Scan</b> people on Torn's People list (they show in the card above). The market database for ${esc(f.country)}:` : ` · showing ${esc(f.country)} from the database only (live checks are for ${esc(trip.country)})`}`
     : `In Torn: Mugger checks who is where once you fly abroad. Showing the market database for <b>${esc(f.country)}</b> (no API calls).`;
   const dbLine = sc.running
     ? `Reading bazaars ${num(sc.done)}/${num(sc.total)} items…`
@@ -277,7 +401,7 @@ function renderMugger() {
   const body = rows.length ? rows.map((r, i) => {
     const open = MUG_OPEN.has(r.id);
     const sub = [r.faction ? esc(r.faction.name) : (r.live ? 'No faction' : ''), r.age ? `${num(r.age)} days old` : ''].filter(Boolean).join(' · ');
-    const who = `<td><div class="row" style="gap:6px">${avatar(r.id)}<div>${link(profileUrl(r.id), esc(r.name || `#${r.id}`))} <span class="muted small">[${r.id}]</span>${r.listed ? ' <span class="pill" title="On your Targets or Abroad list">listed</span>' : ''}${sub ? `<div class="muted small">${sub}</div>` : ''}${mugLast(r)}</div></div></td>`;
+    const who = `<td><div class="row" style="gap:6px">${avatar(r.id)}<div>${link(profileUrl(r.id), esc(r.name || `#${r.id}`))} <span class="muted small">[${r.id}]</span>${r.listed ? ' <span class="pill" title="On your Targets or Abroad list">listed</span>' : ''}${(f.myMugs && f.myMugs.ids && f.myMugs.ids[r.id]) ? ` <span class="pill bad" title="You mugged them ${ago(f.myMugs.ids[r.id])}: what they had left is protected for 12 hours (Torn wiki)">mugged by you ${ago(f.myMugs.ids[r.id])}</span>` : ''}${sub ? `<div class="muted small">${sub}</div>` : ''}${mugLast(r)}</div></div></td>`;
     const acts = `<td class="mug-act">${live ? `<button class="primary" data-open="${esc(attackUrl(r.id))}" title="Opens the attack page in a Torn tab">Attack</button>` : ''}<button data-open="${esc(bazaarUrl(r.id))}" title="Their bazaar">Bazaar</button>${live && !r.listed ? `<button data-cmd="targets.add" data-arg="${r.id}" title="Add to your Abroad list">+ List</button>` : ''}${live ? `<button data-cmd="mugger.recheck" data-arg="${r.id}" title="Check where they are now">&#8635;</button>` : ''}</td>`;
     const tc = r.tripCash ? `<b>${money(r.tripCash.amount, true)}</b><div class="muted small">${num(Math.round(r.tripCash.items))} × ${esc(r.tripCash.name)}</div>` : r.tripUnknown ? `<span class="muted small" title="${esc(r.tripUnknown)}">not known</span>` : '<span class="muted small">–</span>';
     const cells = live
@@ -290,18 +414,20 @@ function renderMugger() {
 
   el.innerHTML = `
     <div class="mug-wip" role="note">Work In Progress</div>
+    ${mugScanCard(f)}
     <h3>Mugger <span class="muted small" style="text-transform:none;letter-spacing:0">${dbLine}${watching}</span></h3>
     <div class="card row between" style="flex-wrap:wrap">
       <span>${tripLine}${sc.error ? ` · <span class="neg">${esc(sc.error)}</span>` : ''}</span>
-      <span>${meLine}${live && !ffsKey ? ' · <span class="muted">Add an FFScouter key in Settings for fight estimates</span>' : ''}</span>
+      <span>${meLine}${live && !ffsKey ? ' · <span class="muted">Add an FFScouter key in Settings for fight estimates</span>' : ''}${f.api ? ` · <span class="${f.api.n >= f.api.rate ? 'neg' : f.api.n >= f.api.rate * 0.8 ? 'mug-warn' : 'muted'}" title="Mugger's Torn calls in the last minute, against its limit (Up to … calls/min). Torn allows 100 a minute per player across everything.">API ${f.api.n}/${f.api.rate} this minute</span>` : ''}${f.myMugs && f.myMugs.denied ? ' · <span class="muted">Your own mugs need a Limited key</span>' : ''}</span>
     </div>
     <div class="toolbar">
       <label>Country <select id="mug-loc">${opt('auto', `Auto: your trip${trip ? ` (${trip.country})` : ''}`, f.choice)}${f.countries.map(c => opt(c, c, f.choice)).join('')}</select></label>
-      <label title="Abroad items that cost at least this much in the abroad shops count">Items from <select id="mug-min">${[50000, 100000, 250000, 500000, 1000000].map(v => opt(v, money(v, true), f.settings.minCost)).join('')}</select></label>
+      <label title="Abroad items that cost at least this much in the abroad shops count">Items from <select id="mug-min">${[10000, 25000, 50000, 100000, 250000, 500000, 1000000].map(v => opt(v, money(v, true), f.settings.minCost)).join('')}</select></label>
       <label title="How many of the best traders Mentat checks with your API key during a trip">Check <select id="mug-pool">${[20, 40, 60, 100, 150].map(v => opt(v, `${v} traders`, f.settings.pool)).join('')}</select></label>
+      <label title="Background checks while abroad: find which traders are in your country and estimate their cash on hand and mug take (about 1.2 calls a minute for each trader there). Off: use the People list's Scan buttons."><input type="checkbox" id="mug-sweep" ${f.sweep ? 'checked' : ''}> Background checks</label>
       <label title="How often players in your country are checked again (each check is one API call per player)">In your country every <select id="mug-here">${[1, 2, 3].map(v => opt(v, `${v} min`, f.settings.here)).join('')}</select></label>
       <label title="How often the item market sales of players in your country are checked (one API call per player)">Item market every <select id="mug-market">${[2, 5, 10].map(v => opt(v, `${v} min`, f.settings.market)).join('')}</select></label>
-      <label title="Mugger's share of your Torn API calls per minute during a trip">Up to <select id="mug-rate">${[10, 20, 30, 45].map(v => opt(v, `${v} calls/min`, f.settings.rate)).join('')}</select></label>
+      <label title="Mugger's share of your Torn API calls per minute during a trip">Up to <select id="mug-rate">${[10, 20, 30, 40, 45].map(v => opt(v, `${v} calls/min`, f.settings.rate)).join('')}</select></label>
       <label title="Masterful Looting merit: +5% a level to what you mug (Torn wiki)">Looting <select id="mug-loot">${opt('auto', 'from my merits', f.settings.looting)}${Array.from({ length: 11 }, (_, i) => opt(i, `${i}/10`, f.settings.looting)).join('')}</select></label>
       <label title="Your weapon's Plunder bonus: +20% to 49% to what you mug (Torn wiki)">Plunder <select id="mug-plunder">${opt(0, 'none', f.settings.plunder)}${Array.from({ length: 30 }, (_, i) => opt(20 + i, `${20 + i}%`, f.settings.plunder)).join('')}</select></label>
     </div>
@@ -324,6 +450,7 @@ function renderMugger() {
   set('#mug-pool', 'mugger.pool', Number);
   set('#mug-rate', 'mugger.rate', Number);
   set('#mug-here', 'mugger.here', Number);
+  { const c = $('#mug-sweep', el); if (c) c.addEventListener('change', e => cmd('settings.set', 'mugger.sweep', e.target.checked).catch(() => {})); }
   set('#mug-market', 'mugger.market', Number);
   set('#mug-loot', 'mugger.looting', v => (v === 'auto' ? 'auto' : Number(v)));
   set('#mug-plunder', 'mugger.plunder', Number);
@@ -366,6 +493,8 @@ function renderMugger() {
 }
 
 document.addEventListener('click', e => {
+  const sc = e.target.closest('[data-mug-scan]');
+  if (sc) { cmd('settings.set', 'mugger.profileScan', sc.dataset.mugScan === '1'); return; }
   const tr = e.target.closest('tr[data-mug-row]');
   if (!tr || e.target.closest('a, button, input, select')) return;
   const id = Number(tr.dataset.mugRow);

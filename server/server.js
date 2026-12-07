@@ -65,7 +65,7 @@ const { buildComparison } = require('./compare');
 const { intelHtml } = require('./intelrun');
 const { buildDossiers } = require('./dossier');
 const { AvatarsFeature } = require(path.join(LIB, 'features', 'avatars'));
-const { MuggerDb, rankTraders, scores, traderInfo, linked } = require(path.join(LIB, 'features', 'muggerdb'));
+const { MuggerDb, rankTraders, scores, traderInfo, linked, playerSummary } = require(path.join(LIB, 'features', 'muggerdb'));
 const { SNAP_STATS } = require(path.join(LIB, 'features', 'research'));
 const { Push } = require('./push');
 const { Odds } = require('./odds');
@@ -90,7 +90,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/traders|settings|deals\/history|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players)|settings|deals\/history|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -1241,11 +1241,36 @@ async function run(file) {
     // database (no Torn API here: the script looks players up with each member's OWN key, the user's
     // rule 2026-11-24). ?country=Japan&min=100000&n=60; a pasted People list adds &ids=1,2 (their rows as
     // `extra` when not among the best) and &names=a,b (trader names -> ids, as `named`).
+    // One player for the Mugger script's profile scan: their trader scores and how likely they are to
+    // buy costly items in a country (muggerdb.js playerSummary; country '' = in Torn).
+    if (route === 'mugger/player' && req.method === 'GET') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });
+      const id = Number(url.searchParams.get('id'));
+      if (!Number.isInteger(id) || id <= 0 || id > 1e10) return send(req, res, 400, { error: 'Which player?' });
+      const cq = url.searchParams.get('country') || '';
+      const c = cq ? COUNTRIES.find(x => x.name === cq) : null;
+      if (cq && !c) return send(req, res, 400, { error: 'Unknown country' });
+      const min = [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
+      return send(req, res, 200, { id, trader: playerSummary(muggerDb, id, c ? c.name : '', min) });
+    }
+    // A page of players at once (the Mugger script's People page rows): each one's trader scores and
+    // how likely they are to buy costly items in the country (no Torn calls; the market database only).
+    if (route === 'mugger/players' && req.method === 'GET') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });
+      const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').map(Number).filter(x => Number.isInteger(x) && x > 0 && x < 1e10))].slice(0, 150);
+      const cq = url.searchParams.get('country') || '';
+      const c = cq ? COUNTRIES.find(x => x.name === cq) : null;
+      if (cq && !c) return send(req, res, 400, { error: 'Unknown country' });
+      const min = [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
+      const players = {};
+      for (const id of ids) { const t = playerSummary(muggerDb, id, c ? c.name : '', min); if (t.known) players[id] = t; }
+      return send(req, res, 200, { country: c ? c.name : '', players });
+    }
     if (route === 'mugger/traders' && req.method === 'GET') {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });
       const c = COUNTRIES.find(x => x.name === url.searchParams.get('country'));
       if (!c) return send(req, res, 400, { error: 'Unknown country' });
-      const min = [50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
+      const min = [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
       const n = Math.min(150, Math.max(10, Number(url.searchParams.get('n')) || 60));
       const items = muggerDb.items();
       const used = {};

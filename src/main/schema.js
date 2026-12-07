@@ -154,13 +154,15 @@ SETTABLE['planner.days'] = num(1, 60);
 // Mugger (features/mugger.js): the country (auto = your trip's), the cheapest abroad item that counts,
 // how many traders to check during a trip, its share of your API calls per minute, your Masterful
 // Looting level ('auto' = from your merits) and your weapon's Plunder bonus (%). This device only.
-DEFAULTS.mugger = { location: 'auto', minCost: 100000, pool: 60, rate: 20, here: 1, market: 5, looting: 'auto', plunder: 0 };
+DEFAULTS.mugger = { location: 'auto', minCost: 100000, pool: 60, rate: 40, here: 1, market: 5, looting: 'auto', plunder: 0, profileScan: true, sweep: false };
+SETTABLE['mugger.sweep'] = v => typeof v === 'boolean'; // background checks while abroad (off: the People page's Scan)
+SETTABLE['mugger.profileScan'] = v => typeof v === 'boolean'; // scan the profile open in the Torn browser
 SETTABLE['mugger.location'] = v => typeof v === 'string' && /^(auto|Mexico|Cayman Islands|Canada|Hawaii|United Kingdom|Argentina|Switzerland|Japan|China|UAE|South Africa)$/.test(v);
 SETTABLE['mugger.looting'] = v => v === 'auto' || (Number.isInteger(v) && v >= 0 && v <= 10);
 SETTABLE['mugger.plunder'] = v => v === 0 || (Number.isInteger(v) && v >= 20 && v <= 49);
-SETTABLE['mugger.minCost'] = v => [50000, 100000, 250000, 500000, 1000000].includes(v);
+SETTABLE['mugger.minCost'] = v => [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(v);
 SETTABLE['mugger.pool'] = v => [20, 40, 60, 100, 150].includes(v);
-SETTABLE['mugger.rate'] = v => [10, 20, 30, 45].includes(v);
+SETTABLE['mugger.rate'] = v => [10, 20, 30, 40, 45].includes(v);
 SETTABLE['mugger.here'] = v => [1, 2, 3].includes(v); // minutes between checks of players in your country
 SETTABLE['mugger.market'] = v => [2, 5, 10].includes(v); // minutes between their item market checks
 for (const t of TABS) {
@@ -194,6 +196,12 @@ function migrateSettings(store) {
   // 2026-11-18: the first-run setup arrived. Someone who already used Mentat here (the tour was
   // shown) has set it up, so it isn't offered to them.
   if (!store.get('ui.setupDone') && store.get('ui.tourDone')) { store.set('ui.setupDone', true); changed.push('ui.setupDone'); }
+  // 2026-12-06: Mugger's default went from 20 to 40 calls a minute (the user: while mugging you're
+  // unlikely to use much else). Anyone still on 20 moves up once.
+  if (!store.get('mugger.rate40')) {
+    if (Number(store.get('mugger.rate')) === 20) { store.set('mugger.rate', 40); changed.push('mugger.rate'); }
+    store.set('mugger.rate40', true);
+  }
   return changed;
 }
 

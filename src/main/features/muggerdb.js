@@ -13,7 +13,7 @@
 // to weav3r.dev) and reads every page; without a key: one page per item, slower. A list that isn't
 // complete (more pages unread, or an answer without sellers) never marks anyone as sold out.
 // Every 30 minutes this reads every abroad shop item (YATA's list, via the travel feature) that costs
-// at least $50,000 abroad: one request every 6 s with the key (in practice it still switched to sellerless
+// at least COLLECT_MIN ($10,000) abroad: one request every 6 s with the key (in practice it still switched to sellerless
 // answers at one per 3 s, 2026-11-25), every 7 s without; a sellerless answer slows the pace by half (up to
 // 20 s, remembered), clean passes speed it back up.
 //
@@ -43,7 +43,9 @@ const { EventEmitter } = require('events');
 const { Store } = require('../store');
 
 const WEAV3R = 'https://weav3r.dev/api/marketplace';
-const COLLECT_MIN = 50000;
+// $10k (the user, 2026-12-06: Mugger's "Items from" can go down to $10k, default $100k; was $50k). About
+// 120 items a scan instead of 70, so cheaper runs (Mexico's plushies, guns) get trader scores too.
+const COLLECT_MIN = 10000;
 const SCAN_EVERY = 30 * 60e3;
 const GAP = 7000; // without a key (Weav3r: 10 a minute)
 const GAP_KEY = 6000; // with the registered key (Weav3r says 25 a minute; 20 was too many in practice)
@@ -586,4 +588,76 @@ function rankTraders(mdb, country, minCost, n, recordOf = () => null) {
   return [...byHere, ...byAll];
 }
 
-module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders };
+// One player for the profile scan (the user's request, 2026-12-06): are they in the market database,
+// their scores for a country (where they are or are flying to; '' = in Torn) and overall, and how
+// likely they are to be buying costly items there, from their own record of that country's items:
+//   high    restocked at least $10M of them (at abroad prices) in the last 30 days, or listed them
+//           in the last 7 days
+//   medium  listed or restocked them in the last 90 days, or Torn's bazaar directory has their bazaar
+//           specialising in one
+//   low     trades abroad items, none from this country
+// (thresholds: my choice, 2026-12-06). In Torn, the country they trade most from is given instead.
+const LIKELY_HIGH_VALUE = 10e6;
+const LIKELY_RECENT = 7 * 86400e3;
+function playerSummary(mdb, pid, country, minCost, now = Date.now()) {
+  const s = mdb.seller(pid);
+  if (!s) return { known: false };
+  const items = mdb.items();
+  const info = traderInfo(s, items, country || '', minCost, now);
+  if (!info) return { known: false };
+  const sc = scores(info, null, null, country || '');
+  // What they've traded per country (90 days): units × abroad price.
+  // Only items at or above the Mugger's "Items from" minimum count as costly (the same rule as its list).
+  const hist = info.hist.filter(x => x.cost >= minCost);
+  const byCountry = {};
+  for (const x of hist) for (const c of x.countries) byCountry[c] = (byCountry[c] || 0) + x.q * x.cost;
+  const top = Object.entries(byCountry).sort((a, b) => b[1] - a[1])[0];
+  const out = { known: true, name: info.name, here: country ? sc.here.total : null, all: sc.all.total, topCountry: top ? top[0] : '', likely: null };
+  if (country) {
+    const local = hist.filter(x => x.countries.includes(country));
+    const spec = info.spec.filter(x => x.countries.includes(country));
+    const last = local.reduce((m, x) => Math.max(m, x.last || 0), 0);
+    const staple = local[0] || null;
+    // Restocks of this country's costly items in the last 30 days (units, value at abroad prices).
+    let r30 = 0, rc30 = 0;
+    const from30 = dayKey(now - 30 * 86400e3);
+    for (const [k, day] of Object.entries(s.days || {})) {
+      if (k < from30) continue;
+      for (const [iid, d] of Object.entries(dayItems(day))) {
+        const m = items.get(Number(iid));
+        if (m && m.cost >= minCost && m.countries.includes(country)) { r30 += d[0] || 0; rc30 += d[1] || 0; }
+      }
+    }
+    let level = 'low';
+    if (rc30 >= LIKELY_HIGH_VALUE || (last && now - last < LIKELY_RECENT && local.length)) level = 'high';
+    else if (local.length || spec.length) level = 'medium';
+    if (!hist.length && !info.spec.length) level = 'none';
+    out.likely = {
+      level, country, restocked30: r30, restockedValue30: rc30, last,
+      staple: staple ? { name: staple.name, cost: staple.cost, q: staple.q } : spec[0] ? { name: spec[0].name, cost: spec[0].cost, q: 0 } : null,
+      items: local.slice(0, 3).map(x => x.name), spec: spec.slice(0, 2).map(x => [x.name, x.customers]),
+      // What they've traded from there, most first (for the scan's "Likely buys": a full load of the
+      // first is the money they'd carry out).
+      buys: (local.length ? local : spec.map(x => ({ ...x, q: 0 }))).slice(0, 3).map(x => ({ id: x.id, name: x.name, cost: x.cost, q: x.q })),
+    };
+    // The shop's timing for their top item there (the user's request, 2026-12-06): from Mentat's own
+    // stock readings and learned restock timers (features/travel.js, restock.js).
+    if (out.likely.buys.length) out.likely.shop = shopTiming(mdb.travel, country, out.likely.buys[0].id, now);
+  }
+  return out;
+}
+
+// An abroad shop item's stock now, its last restock (the reading that saw it come back) and the next
+// predicted one (the learned timer; null when there isn't one yet), or null without readings.
+function shopTiming(travel, country, itemId, now = Date.now()) {
+  const c = travel && travel.state && (travel.state.countries || []).find(x => x.name === country);
+  const it = c && (c.items || []).find(x => Number(x.id) === Number(itemId));
+  if (!it) return null;
+  const st = it.stats || {};
+  const last = (st.restocks || []).slice(-1)[0];
+  const unc = st.cadence ? Number(st.cadence.uncertainty) || 0 : 0;
+  const next = (st.next || []).find(t => t >= now - unc) || 0;
+  return { stock: Number.isFinite(Number(it.quantity)) ? Number(it.quantity) : null, last: last ? last.to : 0, next, unc, soldOutSince: st.zeroSince || 0, read: c.update || 0 };
+}
+
+module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming };

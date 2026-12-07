@@ -56,6 +56,31 @@
     </ul>
   </div>
 
+  <h2 id="people">People list buttons</h2>
+  <div class="card">
+    <p>Abroad, on Torn's <b>People</b> list, each player row gets <b>Scan</b> (shows that player in the Mugger scan card, so you don't have to open each profile), <b>Attack</b> (opens the attack page) and <b>✓ mugged</b> if you mugged them in the last 12 hours. Each row also shows FFScouter's estimated stats, coloured as on the war board by how they compare to yours (greys far weaker, white, green, blue the best targets, orange about yours, red well above; your stats are read once a trip) and their trader score with how likely they are to buy costly items there (<b>H</b>/<b>M</b>/<b>L</b>), from the Mentat server's market database and your FFScouter key: no Torn calls. Who you mugged comes from your own attack log, which needs a <b>Limited</b> key. Once you've scanned someone, what the scan found stays on their row for the rest of your trip: <b>Mug prot.</b> (seen in hospital "Mugged by" someone), <b>Prot.?</b> (put in hospital by a player, or lost a fight: maybe a mug) until that protection would end, and <b>7★ Clothing</b> (their job cuts mugs by 75%). Hover or long-press a mark for the details; scanning them again updates it, and a new trip starts with none. <b>Hide mugged &amp; protected</b> in the sort bar hides who you mugged and anyone marked <b>Mug prot.</b> The Mugger panel shows the same "mugged by you" mark, and your API calls this minute against its limit.</p>
+  </div>
+
+  <h2 id="background">Background checks (off by default)</h2>
+  <div class="card">
+    <p>With <b>Background checks</b> on (Mugger settings), while you're abroad the Mugger keeps checking the best traders to find who's in your country and estimate their cash on hand and what a mug would take: about 1.2 Torn calls a minute for each trader there. Off (the default), it uses your key only for the People list's Scan buttons, the profile scan, your own mugs and your stats; trader scores come from the Mentat server either way.</p>
+  </div>
+
+  <h2 id="scan">Profile scan</h2>
+  <div class="card">
+    <p>Open any player's profile and a small <b>Mugger scan</b> card shows at the top (in the Mentat app: at the top of the Mugger tab, for the profile open in its Torn browser). <b>On/Off</b> at the top of the card turns scanning on or off; ✕ hides it on that page.</p>
+    <ul>
+      <li><b>Life</b>: their current and maximum life (and time left if they're in hospital).</li>
+      <li><b>Fight</b>: FFScouter's fair fight and estimated battle stats, and how they compare with yours (with your FFScouter key; read every 6 hours).</li>
+      <li><b>Mug protection</b>: after a mug, what's left in their wallet is protected, less each hour, for 12 hours (Torn wiki, Mug). Sure when Mentat has seen them in hospital "Mugged by" someone. Otherwise their public count of fights lost is checked (a mug is a lost fight): a rise between two of Mentat's readings shows as "Lost a fight between … and …", and Torn's daily figure gives the fights lost since yesterday 00:00 TCT (which always covers the last 12 hours). A lost fight means <i>maybe</i> mug-protected; Torn's count lags a few minutes.</li>
+      <li><b>Job</b>: their company and its stars, or city job. A 7★ Clothing Store's "Secret pockets" gives +75% mug protection (Torn wiki, Company/Special List).</li>
+      <li><b>Donator</b>: Donator, Subscriber or no.</li>
+      <li><b>Trader</b>: their Mugger score for the country they're in (or flying to) and overall, if the market database knows them (in Torn: overall, and the country they trade most from).</li>
+      <li><b>Buys here</b>: how likely they are to be buying costly items in that country, from their own 90-day record of its items: <b>High</b> when they restocked at least $10M of them (at shop prices) in the last 30 days or listed them in the last 7 days, <b>Medium</b> when they've listed or restocked them in the last 90 days (or their bazaar is known for one), <b>Low</b> when they trade abroad items but none from there.</li>
+    </ul>
+    <p class="muted">Your own key: their profile and fight count each time you open it (in the app, again every 2 minutes while it stays open), their fight count from yesterday once a day, and their job every 6 hours. Only the page's address is read, never the page.</p>
+  </div>
+
   <h2>Add it to Torn PDA</h2>
   <div class="card">
     <ol>
@@ -113,7 +138,7 @@
       <tr><th>Key Storage &amp; Sharing</th><td>Not stored or shared by the server. Torn PDA: PDA's key. Browser: the key you sign in with, kept only on your device and sent only to Torn.</td></tr>
       <tr><th>Key Access Level</th><td>Limited recommended (your battle stats); Minimal for your status, travel and merits; other players' profile, job and personal stats are public</td></tr>
     </table>
-    <p>The script only shows and links: it never reads, changes or clicks anything on Torn's pages.</p>
+    <p>The script only shows and links, and never clicks anything or sends anything to Torn for you. It adds to one Torn page only: the abroad <b>People</b> list, where each player row gets a <b>Scan</b> button (shows them in the Mugger scan card), an <b>Attack</b> link (opens the attack page) and a <b>✓ mugged</b> mark if you mugged them in the last 12 hours (your own attack log: needs a Limited key). On a profile page it reads only the address.</p>
   </div>
 
   <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; FFScouter and Weav3r are separate services.</footer>
