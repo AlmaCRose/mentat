@@ -217,10 +217,12 @@ function start() {
       if (!wc || wc.isDestroyed() || !isPeoplePage(wc.getURL())) continue;
       const info = m.peopleInfo(peopleIds.get(wc) || []);
       const opts = store.get('mugger.peopleView') || null;
-      const key = JSON.stringify([ids, m.picked, info, opts]);
+      const trip = m.trip();
+      const note = trip ? m.cashNote(trip.country) : null; // the country's main cash item and its shop now
+      const key = JSON.stringify([ids, m.picked, info, opts, note]);
       if (peopleSent.get(wc) === key) continue;
       peopleSent.set(wc, key);
-      wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts) }]).catch(() => {});
+      wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts, note) }]).catch(() => {});
     }
   }
   function cmdSetPanel(name) {
@@ -369,6 +371,7 @@ function start() {
   const { sync, targets } = core;
   core.mugger.on('state', () => pushPeople()); // People page marks follow your mugs and picks
   core.ffscouter.on('state', () => pushPeople()); // and FFScouter's estimates as they arrive
+  core.travel.on('state', () => pushPeople()); // and the shop's stock (the People bar's cash note)
   const publicSettings = () => core.publicSettings();
   // Signed out (left the faction, an admin, or the user): pop-outs close with the rest of the tools.
   sync.on('state', () => { if (!sync.signedIn() && sync.kind() === 'session') for (const id of popouts.list()) popouts.close(id); });

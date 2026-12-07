@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.5
+// @version      1.1.6
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.5';
+  const VERSION = '1.1.6';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -507,7 +507,7 @@
     if (!x.bs || !mine) return ` <span class="wt" title="Estimated battle stats (FFScouter)">${esc(x.bsHuman)}</span>`;
     const r = x.bs / mine.total;
     const band = EST_BANDS.find(([min]) => r >= min) || EST_BANDS[EST_BANDS.length - 1];
-    return ` <span class="wt wt-${band[1]}" title="${esc(`Estimated battle stats ${x.bsHuman} (FFScouter): ${Math.round(r * 100)}% of ${mine.from} (${compact(mine.total)}), the ${band[2]} band`)}">${esc(x.bsHuman)}</span>`;
+    return ` <span class="wt wt-${band[1]}" title="${esc(`${x.bsHuman} est. · ${Math.round(r * 100)}% of yours (${compact(mine.total)})`)}">${esc(x.bsHuman)}</span>`;
   }
   function inRange(id) {
     const x = ffOf(id);
@@ -524,7 +524,7 @@
     // Kept this way on purpose to match Wtfight, so players aren't confused (the user's call, 2026-11-24).
     const ff = x.ff !== null ? Number(x.ff) : null;
     const cls = ff === null ? '' : ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad';
-    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter): higher = tougher fight, more respect.`;
+    const tip = `Fair fight ${ff !== null ? ff.toFixed(2) : '?'} (FFScouter)`;
     // The pill is the fair fight; the stats estimate beside it is coloured by how it compares to yours.
     return ` <span class="ffs ${cls}" title="${esc(tip)}">FF ${ff !== null ? ff.toFixed(2) : '?'}</span>${estHtml(x)}`;
   }
@@ -976,8 +976,8 @@
       m.setAttribute('aria-label', 'Taken off the hit queue');
       const who = n.targetName ? `${esc(n.targetName)} [${n.target}]` : `[${n.target}]`;
       m.innerHTML = `<h2>Taken off the hit queue</h2>
-        <p style="margin:0 0 8px">Your target <a href="https://www.torn.com/profiles.php?XID=${n.target}">${who}</a> landed in hospital${n.details ? ` <span class="muted">(${esc(n.details)})</span>` : ''}, so your place in the queue was removed${n.addedBy ? ` <span class="muted">(${esc(n.addedBy)} had added you)</span>` : ''}.</p>
-        <p class="small" style="margin:0 0 10px">Join the queue again with a new target to get back in line. <span class="muted">${tct(n.at).slice(0, 5)} TCT</span></p>
+        <p style="margin:0 0 8px">Your target <a href="https://www.torn.com/profiles.php?XID=${n.target}">${who}</a> landed in hospital${n.details ? ` <span class="muted">(${esc(n.details)})</span>` : ''}.${n.addedBy ? ` <span class="muted">Added by ${esc(n.addedBy)}.</span>` : ''}</p>
+        <p class="small" style="margin:0 0 10px"><span class="muted">${tct(n.at).slice(0, 5)} TCT</span></p>
         <div class="join"><button class="btn primary" data-n="queue">Show the queue</button><button class="btn" data-n="ok">OK</button></div>`;
       m.addEventListener('click', e => {
         const l = e.target.closest('a[href]');
@@ -1532,7 +1532,7 @@
     const how = isPda
       ? "Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page."
       : /userscripts/i.test(handler)
-        ? "Userscripts (Safari): Update now opens the script's address. Open the Userscripts extension from Safari's address bar and install the update it offers, then reload Torn. Userscripts also checks for updates by itself."
+        ? "Userscripts (Safari): Update now opens the script's address. Open the Userscripts extension from Safari's address bar and install the update it offers, then reload Torn."
         : "Tampermonkey opens its update screen: click <b>Update</b> there, then reload this page. If it only shows the script's text: Tampermonkey → Dashboard → Utilities → Install from URL, paste the address below.";
     return `<div class="note update"><b>Update available: ${esc(latestVersion())}</b> <span class="small">(you have ${VERSION})</span>
       <div class="join">${isPda ? '' : '<button class="btn primary" data-act="update">Update now</button>'}<button class="btn" data-act="updatehow">${updateHelp ? 'Hide how' : 'How'}</button></div>
@@ -1628,9 +1628,9 @@
     const total = u.energy + t.energy;
     const pct = total ? Math.round(u.energy / total * 100) : 50;
     const rest = t.online + t.idle - t.counted;
-    el.innerHTML = `<div class="erow" data-act="enote" title="The enemy's figure is an estimate, not real energy: tap for how it's worked out"><span class="muted">Energy <span class="einfo" aria-label="How this is worked out">i</span></span><span>Them <b>~${k(t.energy)}E</b> <span class="muted">(est., ~${num(t.attacks)} hits)</span></span><span>Us <b>${k(u.energy)}E</b> <span class="muted">(${u.sharing ? `${num(u.sharing)} sharing` : 'nobody sharing'})</span></span></div>
+    el.innerHTML = `<div class="erow" data-act="enote" title="Them: estimate · tap for details"><span class="muted">Energy <span class="einfo" aria-label="Details">i</span></span><span>Them <b>~${k(t.energy)}E</b> <span class="muted">(est., ~${num(t.attacks)} hits)</span></span><span>Us <b>${k(u.energy)}E</b> <span class="muted">(${u.sharing ? `${num(u.sharing)} sharing` : 'nobody sharing'})</span></span></div>
       <div class="ebar" data-act="enote" aria-hidden="true"><i class="t" style="width:${100 - pct}%"></i><i class="u" style="width:${pct}%"></i></div>
-      ${cfg.enote ? `<div class="enote small muted"><b>The enemy's energy is an estimate, not anyone's real energy.</b> Them: ${num(t.online)} online${t.idle ? ` + ${num(t.idle)} idle` : ''} of ${num(t.members)}. The server reads each enemy's public stats as they were 72 hours before the war (Torn's daily figures) and again just before it starts. Their stack at the start is a full bar plus ${num(w.xanE)}E per Xanax, ${num(w.canE)}E per energy drink (cans give 5–30E; which one isn't known) in those 3 days, less ${num(w.cost)}E per attack, with natural regen in between, a refill topping them up to their bar (never past it): what they'd have if none of it went to the gym. Since the start, each attack (won, lost, stalemated or escaped, outside hits too) takes ${num(w.cost)}E off and each Xanax, energy drink and refill adds the same again. A refill they haven't used yet today isn't counted: the green R shows it (once a day, from 00:00 TCT). Below their bar, energy regenerates by itself up to it: donators 5E every 10 minutes (150 bar), others 5E every 15 minutes (100 bar), from their profile (unknown counts as a donator). Online and idle enemies are read about every 10–20 minutes, and Torn's figures trail real play by a few minutes. ${num(t.counted)} counted this way${t.counted ? ` (${num(t.stacked)} with their stack read${t.late ? `; ${num(t.late)} only from when first read, after the start` : ''}; ${num(t.attacksMade)} attacks, ${num(t.xanax)} Xanax, ${num(t.cans)} energy drinks since the start)` : ''}${rest > 0 ? `; ${num(rest)} not read yet, at about ${num(t.perMember)}E each (a ${num(w.stack)}E stack${t.hits ? `, less ${num(t.hits)} chain hits spread over all members` : ''})` : ''}. Nobody holds more than ${num(w.cap || 1000)}E, so stacks and estimates stop there. Us: only the energy our members share on the board (readings from the last 30 minutes), no estimate.<br><b>On each enemy:</b> <span class="eE">E</span> energy now (est.) · a purple letter is the drug they're likely on (dashed: maybe): X Xanax, V Vicodin, L LSD, K Ketamine, C Cannabis, Ec Ecstasy, O Opium, P PCP, Sh Shrooms, Sp Speed, taken to last its cooldown · R a refill still to use today. Tap an enemy for more: Stacked: Yes/No: their energy at the start (Yes when they took Xanax, energy drinks or a refill in the 3 days before; ? not read) · ⚔ attacks this war (* from their first reading) · drug and refill times. <a href="${GUIDE}#enemy-energy">More in the guide</a>.</div>` : ''}`;
+      ${cfg.enote ? `<div class="enote small muted"><b>Them: estimate.</b> ${num(t.online)} online${t.idle ? ` + ${num(t.idle)} idle` : ''} of ${num(t.members)}. ${num(t.counted)} read${t.counted ? ` (${num(t.stacked)} with their stack${t.late ? `; ${num(t.late)} from first reading, after the start` : ''}; ${num(t.attacksMade)} attacks, ${num(t.xanax)} Xanax, ${num(t.cans)} energy drinks since the start)` : ''}${rest > 0 ? `; ${num(rest)} not read yet: ~${num(t.perMember)}E each (${num(w.stack)}E stack${t.hits ? `, less ${num(t.hits)} chain hits spread over all members` : ''})` : ''}. Cap ${num(w.cap || 1000)}E. Unused refills not counted. Us: shared energy only (last 30 min).<br><b>On each enemy:</b> <span class="eE">E</span> energy now (est.) · purple letter: likely drug (dashed: maybe): X Xanax, V Vicodin, L LSD, K Ketamine, C Cannabis, Ec Ecstasy, O Opium, P PCP, Sh Shrooms, Sp Speed · R refill unused today. Tap an enemy: Stacked: Yes/No: energy at the start (? not read) · ⚔ attacks this war (* from first reading) · drug and refill times. <a href="${GUIDE}#enemy-energy">More in the guide</a>.</div>` : ''}`;
   }
 
   // Countdowns between redraws.
@@ -1745,7 +1745,7 @@
   function addMemberHtml() {
     if (!board.me.lead) return '';
     const roster = (board.roster || []).filter(m => m.id !== board.me.id);
-    if (!roster.length) return '<p class="small" style="margin-top:8px">Chain leads can add members here once the server has read the faction\'s member list (a minute or two).</p>';
+    if (!roster.length) return '<p class="small" style="margin-top:8px">Member list not read yet (a minute or two).</p>';
     const dot = m => (m.last === 'Online' ? '● ' : m.last === 'Idle' ? '◐ ' : '');
     return `<h3>Add a member (chain leads)</h3>
       <div class="join"><select id="addwho" aria-label="Faction member"><option value="">Pick a member…</option>${roster.map(m => `<option value="${m.id}">${dot(m)}${esc(m.name)}${m.state && m.state !== 'Okay' ? ` (${esc(m.state)})` : ''}</option>`).join('')}</select></div>
@@ -1868,9 +1868,9 @@
             <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div>${medLine(id)}</li>`;
       }).join('');
     return `${modeHtml()}
-      <p class="small help" style="margin:0 0 8px">Hit at will: no queue, hit when you're ready. Dib a target on the Enemy tab so others know who you're going for.</p>
+      <p class="small help" style="margin:0 0 8px">Hit at will: no queue. Dib targets on the Enemy tab.</p>
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody has dibs right now.</p>'}
-      ${q.paused ? `<p class="small">${q.paused} queue ${q.paused === 1 ? 'entry is' : 'entries are'} kept for when the queue is switched back on.</p>` : ''}`;
+      ${q.paused ? `<p class="small">${q.paused} queue ${q.paused === 1 ? 'entry' : 'entries'} kept for Queue mode.</p>` : ''}`;
   }
 
   function queueHtml() {
@@ -1903,11 +1903,11 @@
     const watching = (q.watching || []).map(w => esc(w.name)).join(', ');
     return `${modeHtml()}<div class="note" data-turn></div>
       <div class="pace"><label for="hitat">Hit speed: everyone hits at</label>${board.me.lead ? `<select id="hitat" data-act="hitAt">${options.join('')}</select>` : `<b>${mmss(q.hitAt)}</b>`}<span class="small">left on the timer${board.me.lead ? '' : ' (set by chain leads and subleads)'}</span></div>
-      <div class="small">The timer refills to ${mmss(q.refill)} ${q.refillSeen ? '(seen on this chain)' : '(assumed until a hit is seen)'}, so one hit every ${mmss(est.step)}.${q.pace !== null ? ` Hits have really landed at about <b>${mmss(q.pace)}</b> (last ${q.paceCount}).` : ''}${q.hitAtBy ? ` Set by ${esc(q.hitAtBy)}.` : ''}</div>
-      ${rows ? `<div class="join" style="margin-top:8px"><button class="btn" data-act="copyq" title="Copies the queue, with targets and times, as one line for Torn chat">Copy queue for chat</button></div><ol class="q">${rows}</ol>` : '<p class="muted">The queue is empty.</p>'}
+      <div class="small">Timer refills to ${mmss(q.refill)}${q.refillSeen ? '' : ' (assumed)'} · a hit every ${mmss(est.step)}${q.pace !== null ? ` · landing at ~<b>${mmss(q.pace)}</b> (last ${q.paceCount})` : ''}${q.hitAtBy ? ` · set by ${esc(q.hitAtBy)}` : ''}</div>
+      ${rows ? `<div class="join" style="margin-top:8px"><button class="btn" data-act="copyq" title="Names and targets, one line">Copy queue for chat</button></div><ol class="q">${rows}</ol>` : '<p class="muted">The queue is empty.</p>'}
       <div class="join"><input id="jt" inputmode="numeric" autocomplete="off" placeholder="Target ID or profile link (optional)" aria-label="Target ID or profile link (optional)"><button class="btn primary" data-act="join">Join the queue</button></div>
       ${addMemberHtml()}
-      <div class="small help" style="margin-top:4px">Your hit comes off the queue by itself when the chain report shows it. Times move with the real timer, so a late or early hit shifts everyone after it. Someone in hospital who won't be out by their turn moves back to where they will be (worked out with hits at 1:30 left). A queued target who lands in hospital takes that person off the queue, and they're told.</div>
+      <div class="small help" style="margin-top:4px">Your hit comes off the queue by itself. Times follow the real timer. In hospital past your turn: moved back to when you're out (hits at 1:30 left). Queued target lands in hospital: that person comes off the queue.</div>
       ${recent ? `<h3>Recent hits</h3><ul class="recent">${recent}</ul>` : ''}
       ${watching ? `<p class="small" style="margin-top:10px">On the board now: ${watching}</p>` : ''}`;
   }
@@ -1983,7 +1983,7 @@
     if (!ffs.on) return `<span class="warn">Around your range needs FFScouter: turn it on in ${FFS_WHERE}.</span>`;
     const mine = myTotal();
     if (!mine) return 'Waiting for your own stats (from FFScouter)…';
-    return `FF 3.00 or more and estimated stats up to 1.75× yours (${compact(mine.total)}, ${mine.from}): up to ${compact(mine.total * RANGE_MAX)}.`;
+    return `FF 3.00+ · est. stats up to 1.75× yours (${compact(mine.total)}, ${mine.from}): up to ${compact(mine.total * RANGE_MAX)}`;
   }
   // ---- Targets (FFScouter target search) ----
   function readTargetForm() {
@@ -2000,7 +2000,7 @@
   }
   function targetsHtml() {
     if (!ffs.on) {
-      return `<p class="muted">Search FFScouter's target lists by level, fair fight and activity, then queue or attack from here. It needs your FFScouter key: turn FFScouter on in ${FFS_WHERE}.</p>
+      return `<p class="muted">Needs your FFScouter key: turn FFScouter on in ${FFS_WHERE}.</p>
         <p class="small">${EMBED ? `<button class="btn" data-act="appffs">Open Mentat's Settings</button>` : `<a href="${SERVER}/pda/war.html#ffscouter">How to add your FFScouter key</a>`}</p>`;
     }
     const p = cfg.tf;
@@ -2025,7 +2025,7 @@
       return `<span class="info">${esc(x.desc || x.state)}</span>`;
     };
     const statusNote = !finder.results.length ? '' : !liveKey
-      ? '<p class="small warn" style="margin:8px 0 0">Add your API key in Settings (⚙) to check who is abroad or in hospital. Until then everyone is listed.</p>'
+      ? '<p class="small warn" style="margin:8px 0 0">Add your API key in Settings (⚙) to check who is abroad or in hospital.</p>'
       : `<p class="small" style="margin:8px 0 0">${checked < finder.results.length ? `Checking where they are with your key: ${checked} of ${finder.results.length}. ` : ''}${hidden ? `${hidden} abroad or flying, not shown. ` : ''}${tError ? `<span class="err">${esc(tError)}</span>` : ''}</p>`;
     const rows = order.map(r => `<li><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${r.id}">${esc(r.name || `#${r.id}`)}</a> <span class="small">Lv ${r.level || '?'}</span>${ffHtml(r)}</div>
         <div class="st">${statusHtml(r)} · <span class="small">${r.lastAction ? `Last action ${ago(r.lastAction)}` : 'Last action unknown'}</span>${enemyIds.has(r.id) ? ' · <span class="warn">in the enemy faction</span>' : ''}</div></div>
@@ -2039,8 +2039,8 @@
         <div class="join"><button class="btn primary" data-act="tfsearch" ${finderBusy ? 'disabled' : ''}>${finderBusy ? 'Searching…' : 'Search'}</button></div>
       </div>
       ${finder.error ? `<p class="err">${esc(finder.error)}</p>` : ''}
-      ${finder.results.length ? `<p class="small" style="margin:8px 0 0">${finder.results.length} found ${ago(finder.at)}.</p>${statusNote}${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Everyone found is abroad or flying. Try another search.</p>'}` : ''}
-      <p class="small help">Target lists from <a href="https://ffscouter.com">FFScouter</a> (${ffs.premium ? 'premium' : 'free'} account), with your FFScouter key. Searching doesn't use your Torn API limit; checking where each player is does (one request per player, only while this tab is open). Fair fight: higher = tougher fight, more respect.</p>`;
+      ${finder.results.length ? `<p class="small" style="margin:8px 0 0">${finder.results.length} found ${ago(finder.at)}.</p>${statusNote}${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Everyone found is abroad or flying.</p>'}` : ''}
+      <p class="small help">Target lists from <a href="https://ffscouter.com">FFScouter</a> (${ffs.premium ? 'premium' : 'free'} account), with your FFScouter key. Searching doesn't use your Torn API limit; checking where each player is does (one request per player, only while this tab is open).</p>`;
   }
 
   function enemyHtml() {
@@ -2050,7 +2050,7 @@
       const own = board.own;
       const them = r && r.factions && r.factions.find(f => !own || f.id !== own.id);
       const ended = r && r.end && r.end <= Date.now() && them ? `The war with ${esc(them.name)} has ended. ` : '';
-      return `<p class="muted">${ended}No enemy right now: the board shows your faction's ranked war, raid or territory war opponent while the war is on (or a faction set to watch in Mentat's War tab).</p>`;
+      return `<p class="muted">${ended}No enemy right now. Shows during a ranked war, raid or territory war, or a faction watched in Mentat's War tab.</p>`;
     }
     if (!e.members) return '<p class="muted">Loading members…</p>';
     const now = Date.now();
@@ -2109,9 +2109,9 @@
       ${pinnedRows ? `<div class="pinhead">★ Pinned (${pinnedList.length})</div><ul class="enemy">${pinnedRows}</ul><div class="pinhead rest">Everyone else</div>` : ''}
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody matches.</p>'}
       ${ffs.on ? `<p class="small">Fair fight and estimated stats from <a href="https://ffscouter.com">FFScouter</a>${ffs.error ? ` · <span class="err">${esc(ffs.error)}</span>` : ''}.</p>` : `<p class="small">Add FFScouter in ${FFS_WHERE} for fair fight scores and estimated stats.</p>`}
-      ${board.warEnergy && board.warEnergy.use ? `<p class="small help"><span class="eE">E</span>~ is an estimate of an enemy's energy, a purple letter the drug they're likely on, <b>R</b> a refill still to use today. Tap an enemy for more, or <b>Energy (i)</b> at the top for how it's worked out (<a href="${GUIDE}#enemy-energy">guide</a>).</p>` : ''}
-      <p class="small help"><b>M</b> flags a med deal between you and that player: their row turns blue and says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</p>
-      <p class="small help">One dib at a time: dibbing someone else moves yours. Queuing with a target here dibs them for you, for as long as you wait in the queue. ${board.claims && board.claims.clearOn === 'hospital' ? "A dib ends when the player lands in hospital (the server's key can't read the faction attack log, so it can't see who hit), when you drop it, or after 15 minutes." : 'A dib ends when you hit that player, when they land in hospital, when you drop it, or after 15 minutes.'} Dibs are shared with Mentat's War tab claims.</p>`;
+      ${board.warEnergy && board.warEnergy.use ? `<p class="small help"><span class="eE">E</span>~ est. energy · purple letter: likely drug · <b>R</b> refill unused today. Tap an enemy for more (<a href="${GUIDE}#enemy-energy">guide</a>).</p>` : ''}
+      <p class="small help"><b>M</b>: med deal with that player (row turns blue). Chain leads and admins can clear anyone's.</p>
+      <p class="small help">One dib at a time. Queuing with a target dibs them while you wait. ${board.claims && board.claims.clearOn === 'hospital' ? 'A dib ends on hospital, when you drop it, or after 15 min.' : 'A dib ends when you hit them, on hospital, when you drop it, or after 15 min.'} Shared with Mentat's War tab claims.</p>`;
   }
 
   // ---- Our faction (the user's request, 2026-11-22) ----
@@ -2169,7 +2169,7 @@
       eCount++;
     }
     const sharing = o.members.filter(m => shared[m.id]).length;
-    const totalHtml = `<div class="etotal" title="Members who share their energy, online or idle now, with a reading from the last 15 minutes. One attack costs ${HIT_E} energy."><span>~Online E available</span> <b>${num(eTotal)}</b> <span>~${num(hTotal)} hits</span> <span class="small">${eCount} of ${sharing} sharing members${cfg.shareE ? '' : ' · <a href="#" data-act="settings">share yours</a>'}</span></div>`;
+    const totalHtml = `<div class="etotal" title="Sharing members online or idle, read in the last 15 min"><span>~Online E available</span> <b>${num(eTotal)}</b> <span>~${num(hTotal)} hits</span> <span class="small">${eCount} of ${sharing} sharing members${cfg.shareE ? '' : ' · <a href="#" data-act="settings">share yours</a>'}</span></div>`;
     const rows = list.map(m => {
       const st = statusOf(m, now);
       const rev = m.revivable ? ` <span class="tag rev" title="${esc(m.reviveSetting ? `Revivable (revive setting: ${m.reviveSetting})` : 'Revivable')}">Revivable</span>` : '';
@@ -2211,7 +2211,7 @@
       const seen = [...new Set([...(board.positions || []), ...q.leadPositions])].sort((a, b) => a.localeCompare(b));
       html += seen.length
         ? `<p class="small" style="margin:0 0 4px"><b>Chain lead positions</b> (admins choose):</p>${seen.map(p => `<label><input type="checkbox" data-lead="${esc(p)}" ${q.leadPositions.some(x => x.toLowerCase() === p.toLowerCase()) ? 'checked' : ''}> ${esc(p)}</label>`).join('')}`
-        : "<p class='small'>The faction's positions show here once the server has read your members (a minute or two).</p>";
+        : "<p class='small'>Positions not read yet (a minute or two).</p>";
     } else if (q.leadPositions.length) html += `<p class="small" style="margin:0 0 4px">Chain lead positions: ${q.leadPositions.map(esc).join(', ')}.</p>`;
     const manage = role === 'admin' || role === 'lead';
     const subs = q.subleads || [];
@@ -2224,13 +2224,13 @@
       const roster = (board.roster || []).filter(m => !taken.has(m.id) && m.id !== board.me.id);
       html += roster.length
         ? `<div class="join"><select id="subwho" aria-label="Faction member to make a chain sublead"><option value="">Pick a member…</option>${roster.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn primary" data-act="addsub">Make chain sublead</button></div>`
-        : "<p class='small'>The faction's members show here once the server has read them (a minute or two).</p>";
+        : "<p class='small'>Member list not read yet (a minute or two).</p>";
     }
     return html;
   }
 
   function ffsHtml() {
-    const intro = `<h3>FFScouter</h3><p class="small" style="margin:0 0 6px">Fair fight scores and estimated battle stats on the enemy list and queued targets, from <a href="https://ffscouter.com">FFScouter</a>. Uses your own FFScouter key (your Torn API key after signing up at ffscouter.com), since fair fight is worked out against your stats. Requests go only to ffscouter.com and don't use your Torn API limit.</p>`;
+    const intro = `<h3>FFScouter</h3><p class="small" style="margin:0 0 6px">Fair fight scores and estimated battle stats on the enemy list and queued targets, from <a href="https://ffscouter.com">FFScouter</a>. Uses your own FFScouter key (your Torn API key after signing up at ffscouter.com). Requests go only to ffscouter.com and don't use your Torn API limit.</p>`;
     if (EMBED) return `${intro}<p>${ffs.on ? `On (${ffs.premium ? 'premium' : 'free'} account), with the FFScouter key saved in Mentat.` : `Off: add your FFScouter key in ${FFS_WHERE}.`} <button class="btn" data-act="appffs">Open Mentat's Settings</button></p>${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
     if (ffs.on) return `${intro}<p>On (${ffs.premium ? 'premium' : 'free'} account${ffs.pda ? ", Torn PDA's key" : ''}). <button class="btn" data-act="ffsoff">Turn off</button></p>${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}`;
     return `${intro}
@@ -2261,24 +2261,24 @@
     const body = !infoOpen ? '' : `<div class="infobody small">
       <p><b>Enemy rows</b></p>
       <ul>
-        <li>Outline: <b style="color:#5fc94f">green</b> online, <b style="color:#e8b04a">yellow</b> idle, <b style="color:#4f9ff0">blue</b> a med deal (it wins over the others). A gold left edge: someone has dibs.</li>
-        <li><b>☆</b> before a name pins that enemy to the top of the Enemy list (★), whatever the filters; tap again to unpin. Pins are kept on this device.</li>
-        <li><b>M</b>: flag a med deal between you and that player; the row says who with. Tap it again to take yours off; chain leads and admins can clear anyone's.</li>
-        <li><span class="eE">E</span>~840: their estimated energy now (never more than 1,000).</li>
-        <li>A purple letter by the name: the drug they're likely on now; dashed means maybe. A green <span class="pill refill">R</span>: today's refill not used yet (shown only when the server can tell for sure).</li>
-        <li>On the <b>Faction</b> tab, a green <span class="pill refill">R</span> by a member's shared energy: their energy refill is still there today (only for members who share it).</li>
-        <li>Tap an enemy for more: <b>Stacked: Yes/No</b> and their estimated energy at the war's start, <b>⚔</b> attacks this war (* counted from when first read, after the start), the drug and when they're likely on it until, the refill, and the Xanax and energy drinks used this war with the times (TCT).</li>
+        <li>Outline: <b style="color:#5fc94f">green</b> online, <b style="color:#e8b04a">yellow</b> idle, <b style="color:#4f9ff0">blue</b> med deal. Gold left edge: dibs.</li>
+        <li><b>☆</b>: pin to the top of the Enemy list (★), whatever the filters. Kept on this device.</li>
+        <li><b>M</b>: med deal with that player. Chain leads and admins can clear anyone's.</li>
+        <li><span class="eE">E</span>~840: estimated energy now (max 1,000).</li>
+        <li>Purple letter: drug they're likely on; dashed: maybe. Green <span class="pill refill">R</span>: today's refill not used yet.</li>
+        <li><b>Faction</b> tab, green <span class="pill refill">R</span> by shared energy: refill not used today.</li>
+        <li>Tap an enemy: <b>Stacked: Yes/No</b> and est. energy at the war's start · <b>⚔</b> attacks this war (* from first reading, after the start) · drug and likely end · refill · Xanax and energy drinks this war (TCT).</li>
       </ul>
-      <p><b>The energy estimate</b> (not anyone's real energy)</p>
+      <p><b>The energy estimate</b></p>
       <ul>
-        <li>Your faction's Mentat server reads each enemy's public Torn stats with its own key (attacks, drugs, energy drinks, refills), so everyone sees the same and your key isn't used. Torn's figures trail real play by a few minutes; energy spent in the gym can't be seen.</li>
-        <li>From 72 hours before the war, each enemy is read every 3 hours, and everyone again just before it starts. Their energy at the start: a full bar plus 250 per Xanax, 20 per energy drink (cans give 5–30; which one isn't known) in those 3 days, less 25 per attack, with natural regen in between, up to 1,000. A refill tops them up to their bar (150, or 100 for non-donators), never past it: at 140 it gives 10. <b>Stacked: Yes</b> when they took Xanax, energy drinks or a refill and came out above a full bar; <b>?</b> when their 3 days couldn't be read (counted as 1,000).</li>
-        <li>In the war, online and idle enemies are read about every 10–20 minutes: each attack (won, lost, stalemated or escaped, outside hits too) takes 25 off; Xanax, energy drinks and refills add as above. A refill they haven't used yet today isn't in E~: the green R shows it (once a day, from 00:00 TCT).</li>
-        <li>Natural regen: below their bar, energy comes back by itself, up to the bar (none above it): donators and subscribers 5 every 10 minutes up to 150, others 5 every 15 minutes up to 100. Donator status comes from their profile; unknown counts as a donator.</li>
-        <li>Anyone not read yet: 1,000, less the faction's chain hits spread over all its members.</li>
-        <li>The <b>Energy</b> line at the top adds up the online and idle enemies against <b>Us</b>: only the energy our members share themselves, never an estimate.</li>
+        <li>From each enemy's public Torn stats, read by the server (your key isn't used). Lags a few minutes; gym energy can't be seen.</li>
+        <li>From 72 h before the war, read every 3 h, and again just before it starts. At the start: full bar + 250 per Xanax, 20 per energy drink (cans give 5–30), − 25 per attack, plus regen, up to 1,000. A refill tops up to their bar (150, or 100 for non-donators). <b>Stacked: Yes</b>: took Xanax, energy drinks or a refill and came out above a full bar; <b>?</b>: not read (counted as 1,000).</li>
+        <li>In the war, online and idle enemies read every 10–20 min: each attack (any outcome, outside hits too) −25; Xanax, energy drinks and refills as above. An unused refill isn't in E~ (green R).</li>
+        <li>Regen up to the bar: donators 5 per 10 min (150), others 5 per 15 min (100). Unknown counts as a donator.</li>
+        <li>Not read yet: 1,000, less the faction's chain hits spread over all its members.</li>
+        <li><b>Energy</b> line: online and idle enemies (est.) vs <b>Us</b> (shared energy only).</li>
       </ul>
-      <p><b>Drugs</b>: only one works at a time, and each is taken to last its cooldown (from the Torn wiki and guides; how long the effect itself lasts isn't published). Solid letter: likely on it; dashed: maybe.</p>
+      <p><b>Drugs</b>: each counted to last its cooldown. Solid letter: likely on it; dashed: maybe.</p>
       <table class="dinfo">${DRUG_INFO.map(([l, n, cd, fx]) => `<tr><td><span class="pill drug on">${l}</span></td><td>${n}</td><td class="muted">${cd}</td><td class="muted">${fx}</td></tr>`).join('')}</table>
       <p><a href="${GUIDE}#enemy-energy">The same in the guide</a></p>
     </div>`;
@@ -2298,7 +2298,7 @@
       ${infoHtml()}
       ${EMBED ? '' : `<div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>`}
       <div class="join"${EMBED ? ' style="margin-top:12px"' : ''}><button class="btn primary" data-act="back">Back to the board</button></div>
-      ${EMBED ? `<p class="small">War board ${VERSION}, built into Mentat (it updates with the app).</p></div>` : `<p class="small">Mentat war board ${VERSION}${latestVersion() ? (updateReady() ? ` · <b>${esc(latestVersion())} is available</b>` : ' · up to date') : ''}. <button class="btn" data-act="checkupdate">Check for updates</button> It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`}`;
+      ${EMBED ? `<p class="small">War board ${VERSION}, built into Mentat.</p></div>` : `<p class="small">Mentat war board ${VERSION}${latestVersion() ? (updateReady() ? ` · <b>${esc(latestVersion())} is available</b>` : ' · up to date') : ''}. <button class="btn" data-act="checkupdate">Check for updates</button> It only shows and links: it never reads or clicks anything on Torn's pages.</p></div>`}`;
   }
 
   // The button shows your next hit, else the chain timer.

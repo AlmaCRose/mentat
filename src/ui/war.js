@@ -91,7 +91,7 @@ function rankedCard(w, r) {
       <div class="war-side them"><div class="muted small">${factionLink(them)}</div><div class="war-score">${num(them.score)}</div><div class="small">chain ${num(them.chain)}${rate ? ` · +${num(Math.round(rate.them))}/h` : ''}</div></div>
     </div>
     <div class="war-progress" title="Lead towards the target"><span style="width:${(pctToTarget * 100).toFixed(1)}%"></span></div>
-    <div class="small muted" style="margin-top:4px">${ended ? (r.winner ? (won ? '<span class="pos">You won.</span>' : '<span class="neg">You lost.</span>') : 'Ended.') : `${lead >= 0 ? `${(pctToTarget * 100).toFixed(1)}% of the target lead` : `${num(-lead)} behind`}${rate ? ` · lead ${rate.lead >= 0 ? 'growing' : 'shrinking'} ${num(Math.abs(Math.round(rate.lead)))}/h (last hour)` : ''}${eta ? ` · at this pace the target is reached in ~${fmtMin(eta * 60)} (the target also drops over time)` : ''}`}</div>
+    <div class="small muted" style="margin-top:4px">${ended ? (r.winner ? (won ? '<span class="pos">You won.</span>' : '<span class="neg">You lost.</span>') : 'Ended.') : `${lead >= 0 ? `${(pctToTarget * 100).toFixed(1)}% of the target lead` : `${num(-lead)} behind`}${rate ? ` · lead ${rate.lead >= 0 ? 'growing' : 'shrinking'} ${num(Math.abs(Math.round(rate.lead)))}/h (last hour)` : ''}${eta ? ` · target in ~${fmtMin(eta * 60)} at this pace` : ''}`}</div>
     <div class="chart-title" style="margin-top:10px">Score</div><div id="war-score-chart"></div>
   </div>`;
 }
@@ -143,16 +143,16 @@ function renderWar() {
       <span class="spacer"></span>
       <label>Refresh every <select data-set="war.interval" data-num><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select></label>
       <button data-cmd="war.refresh">Refresh now</button>
-      <button data-war-report title="A post-war report with accolades, ready for Discord">War report</button>
+      <button data-war-report title="Post-war report for Discord">War report</button>
     </div>
     ${w.error ? `<div class="note neg">${esc(w.error)}</div>` : ''}
-    ${w.watchId ? `<div class="note">This app is following faction #${w.watchId} (set earlier) instead of your war. <button data-war-watch="0">Follow my war</button></div>` : ''}
-    ${r ? rankedCard(w, r) : `<div class="war-card"><div class="war-title">No ranked war right now</div><div class="muted small">${w.wars ? `Checked ${ago(w.wars.fetchedAt)}.` : 'Checking…'} When your faction is matched, the countdown and live scores show here.</div></div>`}
+    ${w.watchId ? `<div class="note">Following faction #${w.watchId} instead of your war. <button data-war-watch="0">Follow my war</button></div>` : ''}
+    ${r ? rankedCard(w, r) : `<div class="war-card"><div class="war-title">No ranked war right now</div><div class="muted small">${w.wars ? `Checked ${ago(w.wars.fetchedAt)}.` : 'Checking…'}</div></div>`}
     ${w.own || w.target ? chainsCard(w) : ''}
     ${otherWars(w)}`;
   after.innerHTML = `
     ${w.history && w.history.avail.length > 1 ? '<div class="chart-title" style="margin-top:10px">Enemy availability during the war</div><div id="war-avail-chart"></div>' : ''}
-    <div class="note">The war board above is the same one as in Torn PDA and browsers: the hit queue, dibs, med deals, the enemy and your faction with estimated energy and drugs, and FFScouter search. Attack opens the attack page in the Torn browser; nothing is done for you. Alerts → "War enemy out of hospital" can warn you before someone comes out.</div>`;
+    <div class="note">Attack opens the attack page in the Torn browser; nothing is done for you. Alerts → "War enemy out of hospital" warns before someone comes out.</div>`;
   syncSettingInputs();
 
   const h = w.history;

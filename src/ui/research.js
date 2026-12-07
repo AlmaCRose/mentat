@@ -150,8 +150,8 @@ function renderResearch() {
       ${targets.length > 1 ? `<div class="subnav" style="margin:0">${targets.map(t => `<button data-rs-sel="${t.id}" class="${sel && t.id === sel.id ? 'active' : ''}">${esc(nameOf(t))}</button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       ${them && view === 'overview' ? `<button data-rs-export="image" title="Copy a one-card summary image to paste into Discord">Copy overview image</button>
-      <button class="primary" data-rs-export="all" title="Save the full report (.html, opens in any browser), the overview image (.png) and the member table (.csv)">Export report…</button>` : ''}
-      ${them && view === 'report' ? '<button class="primary" data-ir-export title="Save the report as a PDF, plus an interactive .html (sortable, filterable tables) and a .csv">Export PDF + HTML…</button>' : ''}
+      <button class="primary" data-rs-export="all" title="Report (.html), overview image (.png) and member table (.csv)">Export report…</button>` : ''}
+      ${them && view === 'report' ? '<button class="primary" data-ir-export title="PDF, interactive .html and .csv">Export PDF + HTML…</button>' : ''}
       ${R.canPick === false ? '<span class="muted small" title="Each extra faction costs requests on the server\'s Torn API key, so only its owner picks them">Researched: your war opponent and the factions the server owner picks</span>'
         : `<form class="row" data-rs-form><input name="fid" type="number" min="1" placeholder="Faction ID" style="width:110px" value="${R.watchId || ''}"><button>Research faction</button>${R.watchId ? '<button type="button" data-rs-watch="0">Stop</button>' : ''}</form>`}
     </div>`;
@@ -160,11 +160,11 @@ function renderResearch() {
   rsLastKey = '';
   if (!them && sel) {
     // Picked (or a war just announced) but nothing collected yet: say so, not "no research running".
-    el.innerHTML = `${head}<div class="empty">Collecting ${esc(nameOf(sel))}… The first check of its members takes a moment, then its last 10 ranked war reports load over the next minute or two.${R.fromServer ? ` The server collects it; this device picks it up ${R.canPick === false ? 'within a couple of minutes' : 'within a few seconds'} of the first check.` : ''}</div>`;
+    el.innerHTML = `${head}<div class="empty">Collecting ${esc(nameOf(sel))}… ready in a minute or two.</div>`;
     return;
   }
   if (!them) {
-    el.innerHTML = `${head}<div class="empty">No research running. It starts by itself as soon as your faction's next war is announced (it collects in the background until the war is over). ${R.canPick === false ? 'The server owner can also pick other factions to research.' : 'You can also research any faction by ID above.'}</div>`;
+    el.innerHTML = `${head}<div class="empty">No research running. Starts when your faction's next war is announced. ${R.canPick === false ? 'The server owner can also pick other factions to research.' : 'You can also research any faction by ID above.'}</div>`;
     return;
   }
   // Activity comes from FFScouter for both sides: load theirs, then ours.
@@ -293,7 +293,7 @@ function researchView({ R, sel, them, us, ffs, stats, mine, board, sortKey, dir,
     </div>
 
     <h3>Activity (active by hour, TCT)</h3>
-    <div class="note" style="margin-top:0">Average members active in each hour of the week, from FFScouter's activity scanner (FFScouter Premium, up to 52 days). Hours FFScouter has no data for come from Mentat's activity history (its checks of every faction around your rank, so often weeks before a war), then from the research checks (dotted outline). Darker = more active. Hover a cell for details.
+    <div class="note" style="margin-top:0">Average members active in each hour of the week. FFScouter first; gaps from Mentat's activity history, then research checks (dotted outline).
       ${!ffs.hasKey ? ' <b>Add your FFScouter key in Settings to use FFScouter activity.</b>' : !(ffs.account || {}).premium ? ' <b>FFScouter activity needs FFScouter Premium; showing Mentat\'s own checks.</b>' : job ? ` <b>Loading FFScouter activity ${job.done}/${job.total}…</b>` : ''}</div>
     <div class="cols2">
       <div><div class="chart-title">${esc(tName)} <span class="muted small">${activitySources(tCells, ffsT)}</span></div>${heatmap(tCells, tName, maxAvg, ffsT)}</div>
@@ -339,7 +339,7 @@ function researchView({ R, sel, them, us, ffs, stats, mine, board, sortKey, dir,
       ? `<div class="chart-title">${esc(tName)}</div>${dossierTable(them)}${us ? `<div class="chart-title" style="margin-top:14px">${esc(uName)}</div>${dossierTable(us)}` : ''}`
       : `<div class="toolbar"><div class="subnav" style="margin:0"><button data-rs-board="them" class="${board !== 'us' ? 'active' : ''}">${esc(tName)}</button>${us ? `<button data-rs-board="us" class="${board === 'us' ? 'active' : ''}">${esc(uName)}</button>` : ''}</div></div>
         ${dossierTable(board === 'us' && us ? us : them)}`}
-    <div class="note">Everything here comes from Torn's official API (public data) and FFScouter estimates. Research starts when a war is announced and keeps collecting in the background until two days after it ends.</div>`;
+    <div class="note">Torn API (public data) and FFScouter estimates. Collected from war announcement until 2 days after it ends.</div>`;
 
   const series = [{ name: `${tName} online`, points: them.series.map(p => [p[0], p[1] + p[2]]), color: CHART_COLORS[1] }];
   if (us) series.push({ name: `${uName} online`, points: us.series.map(p => [p[0], p[1] + p[2]]), color: CHART_COLORS[0] });
@@ -431,7 +431,7 @@ function renderReport(el, head, c) {
   const M = reportModel(c);
   const wars = ((them.record || {}).wars || []).length;
   el.innerHTML = `${head}${reportStatus(them, R, ffs, M, false)}
-    ${M.wars.length ? `<div class="ir-body">${irBody(M, 'app')}</div>` : `<div class="empty">Loading their last ${wars || 10} ranked war reports… (${R.fromServer ? 'your server fetches them' : 'one request every couple of seconds'})</div>`}`;
+    ${M.wars.length ? `<div class="ir-body">${irBody(M, 'app')}</div>` : `<div class="empty">Loading their last ${wars || 10} ranked war reports…</div>`}`;
 }
 
 // ---- My Faction tab: the same report for your own faction ----
@@ -452,7 +452,7 @@ function renderFaction() {
   const c = ownContext();
   if (!c) {
     fcLastKey = '';
-    el.innerHTML = `<div class="empty">${!S.api.hasKey && !(R && R.fromServer) ? 'Add your Torn API key in Settings (or connect a sync server) to see your faction.' : 'Loading your faction… Its members, last 10 ranked wars, chain reports and momentum snapshots fill in over the next few minutes.'}</div>`;
+    el.innerHTML = `<div class="empty">${!S.api.hasKey && !(R && R.fromServer) ? 'Add your Torn API key in Settings (or connect a sync server) to see your faction.' : 'Loading your faction… fills in over the next few minutes.'}</div>`;
     return;
   }
   autoIntel(c.them, c.ffs);
@@ -463,10 +463,10 @@ function renderFaction() {
   fcLastKey = key;
   const M = reportModel(c);
   const wars = ((c.them.record || {}).wars || []).length;
-  el.innerHTML = `${factionBanner(banner, 'fbanner-top')}<div class="toolbar"><span class="muted small">Your faction's war record, momentum, commitment and activity, analysed the same way as an opponent's.</span><span class="spacer"></span>
-      <button class="primary" data-ir-export="self" title="Save the report as a PDF, plus an interactive .html (sortable, filterable tables) and a .csv">Export PDF + HTML…</button></div>
+  el.innerHTML = `${factionBanner(banner, 'fbanner-top')}<div class="toolbar"><span class="spacer"></span>
+      <button class="primary" data-ir-export="self" title="PDF, interactive .html and .csv">Export PDF + HTML…</button></div>
     ${reportStatus(c.them, c.R, c.ffs, M, true)}
-    ${M.wars.length ? `<div class="ir-body">${irBody(M, 'app')}</div>` : `<div class="empty">Loading your last ${wars || 10} ranked war reports… (${c.R.fromServer ? 'your server fetches them' : 'one request every couple of seconds'})</div>`}`;
+    ${M.wars.length ? `<div class="ir-body">${irBody(M, 'app')}</div>` : `<div class="empty">Loading your last ${wars || 10} ranked war reports…</div>`}`;
 }
 
 // Report clicks shared by Oppo Research and My Faction.

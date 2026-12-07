@@ -267,16 +267,16 @@ const GM = (() => {
 
   // ---------------------------------------------------------------- reference
   const HOUSE = [
-    { game: 'Blackjack', edge: 'about 0% with perfect play (players estimate −0.4% to +0.2%)', note: 'Use the Blackjack helper for every decision; never take insurance.' },
-    { game: 'Roulette', edge: '2.70% on every bet', note: 'Single zero (European wheel, per players). No bet is better than another in the long run.' },
-    { game: 'Slots', edge: 'about 4.4% (≈95.6% back, measured by a player over 212k spins, jackpot aside)', note: 'Pure chance; the jackpot odds may rise with the stake.' },
-    { game: 'Keno', edge: 'depends on how many numbers you pick: see the table', note: 'The Keno table shows which number of picks pays back most.' },
+    { game: 'Blackjack', edge: '~0% with perfect play (−0.4% to +0.2%)', note: 'Never take insurance.' },
+    { game: 'Roulette', edge: '2.70% on every bet', note: 'Single zero; every bet has the same edge.' },
+    { game: 'Slots', edge: '~4.4% (95.6% back over 212k spins, jackpot aside)', note: 'Jackpot odds may rise with the stake.' },
+    { game: 'Keno', edge: 'depends on numbers picked', note: 'See the Keno table.' },
     { game: 'Craps', edge: 'Pass 1.41%, Don\'t Pass 1.36%; other bets usually more', note: 'Stick to Pass/Don\'t Pass (plus odds if offered).' },
-    { game: 'High-Low', edge: 'set by the live payout modifier', note: 'Use the High-Low helper: it says when to cash out.' },
-    { game: 'Russian Roulette', edge: 'none: player against player, about 50/50', note: 'No house cut; a loss also means a short hospital stay.' },
-    { game: 'Spin the Wheel', edge: "unknown: the prizes' chances aren't published", note: "Each spin costs something and the payout odds aren't known, so Mentat can't say whether it's worth it." },
-    { game: 'Lottery', edge: 'your tickets ÷ all tickets for the pot', note: 'Worth it only when the pot is larger than everything paid in.' },
-    { game: 'Poker', edge: 'no rake', note: 'Player against player: use the Poker helper for odds.' },
+    { game: 'High-Low', edge: 'set by the live payout modifier', note: 'The High-Low helper says when to cash out.' },
+    { game: 'Russian Roulette', edge: 'none (player vs player, ~50/50)', note: 'A loss means a short hospital stay.' },
+    { game: 'Spin the Wheel', edge: 'unknown (odds not published)', note: '–' },
+    { game: 'Lottery', edge: 'your tickets ÷ all tickets for the pot', note: 'Worth it only when the pot exceeds all ticket money.' },
+    { game: 'Poker', edge: 'no rake', note: 'Player vs player.' },
   ];
 
   // ---- Torn's Bookie as it shows on the page ----

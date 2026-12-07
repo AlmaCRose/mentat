@@ -90,7 +90,7 @@ function renderLookup(body) {
   body.innerHTML = `
     <form class="keyrow" data-mform="lookup"><input list="item-names" name="q" placeholder="Item name or ID" value="${id ? esc(itemName(id)) : ''}" spellcheck="false"><button class="primary">Look up</button></form>
     <div id="lookup-out" style="margin-top:8px"></div>`;
-  if (!id) { $('#lookup-out').innerHTML = '<div class="empty">Search any tradable item to see its live listings, price history and Torn shop prices.</div>'; return; }
+  if (!id) { $('#lookup-out').innerHTML = '<div class="empty">Search any tradable item.</div>'; return; }
   renderItemDetail($('#lookup-out'), id);
 }
 
@@ -130,12 +130,12 @@ function renderItemDetail(out, id) {
       <div><div class="chart-title">Item market listings</div>
         ${st.l && st.l.listings.length ? `<div class="list-scroll"><table class="data"><tr><th class="num">Price</th><th class="num">Qty</th><th class="num">vs value</th></tr>
           ${st.l.listings.map(x => `<tr><td class="num">${money(x.price)}</td><td class="num">${num(x.amount)}</td>${vsCell(x.price)}</tr>`).join('')}</table></div>
-          <div class="note">Checked ${ago(st.l.fetchedAt)} (Torn caches listings for everyone). ${link(marketUrl(id), 'Buy on the item market')}</div>` : `<div class="muted small">${pending ? 'Loading…' : 'No item market listings.'}</div>`}</div>
+          <div class="note">Checked ${ago(st.l.fetchedAt)} · ${link(marketUrl(id), 'Buy on the item market')}</div>` : `<div class="muted small">${pending ? 'Loading…' : 'No item market listings.'}</div>`}</div>
       <div><div class="chart-title">Bazaar listings</div>
-        ${!bz.enabled ? '<div class="muted small">Bazaar prices are off. Turn on "Bazaar prices from Weav3r" in Settings.</div>'
+        ${!bz.enabled ? '<div class="muted small">Bazaar prices are off (Settings).</div>'
           : bl && bl.listings.length ? `<div class="list-scroll"><table class="data"><tr><th>Bazaar</th><th class="num">Price</th><th class="num">Qty</th><th class="num">vs value</th><th class="num">Seen</th></tr>
           ${bl.listings.map(x => `<tr><td>${link(bazaarUrl(x.player), esc(x.name || `#${x.player}`))}</td><td class="num">${money(x.price)}</td><td class="num">${num(x.quantity)}</td>${vsCell(x.price)}<td class="num muted small">${x.checked ? fmtAgo(x.checked) : '–'}</td></tr>`).join('')}</table></div>
-          <div class="note">Cheapest ${bl.listings.length} of ${num(bl.total)} bazaars (Weav3r, ${ago(bl.fetchedAt)}). Click a name to open their bazaar in a new Torn tab; contents change fast.</div>`
+          <div class="note">Cheapest ${bl.listings.length} of ${num(bl.total)} bazaars · ${ago(bl.fetchedAt)}</div>`
           : `<div class="muted small">${bPending ? 'Loading…' : bl && bl.error ? esc(bl.error) : 'No bazaars are listing it.'}</div>`}</div>
     </div>
     ${abroadStockHtml(id)}
@@ -164,7 +164,7 @@ function renderItemDetail(out, id) {
       { name: 'Item market lowest', points: h.low, color: CHART_COLORS[1] },
     ];
     if (bz.enabled) series.push({ name: 'Bazaar lowest', points: h.baz || [], color: CHART_COLORS[2] });
-    if (c) lineChart(c, { series, yFmt: v => money(v, true), tipFmt: v => money(v), empty: 'No history yet. The app records prices every time it fetches them.' });
+    if (c) lineChart(c, { series, yFmt: v => money(v, true), tipFmt: v => money(v), empty: 'No history yet.' });
   });
   cmd('market.trends', [id]).then(t => {
     const e = out.querySelector('[data-trend]');
@@ -241,7 +241,7 @@ function sellBody(id) {
   const verdict = bests.length > 1 ? `${bests.map(o => esc(o.name)).join(' and ')} net the same. `
     : others.length ? `${esc(bests[0].name)} nets ${money(lead)} more per unit than the next best. ` : '';
   return `<div class="sell-grid">${so.opts.map(cell).join('')}</div>
-    <div class="note" style="margin-top:4px">${verdict}${flip ? `<span class="pos">Flip: buy${flip.b.qty ? ` up to ${num(flip.b.qty)}` : ''} at ${money(flip.b.price)} ${flip.b.where}, then ${flip.s.key === 'shop' ? 'sell to the shop' : `list in ${flip.s.key === 'bazaar' ? 'your bazaar' : 'the item market'} at ${money(flip.s.list)}`} → +${money(flip.gain)} each${flip.s.fee ? ' after the fee' : ''}.</span> ` : ''}Market fee ${Math.round(MARKET_FEE * 100)}% (${Math.round(MARKET_FEE_ANON * 100)}% anonymous), bazaars none, per the Torn wiki. Undercut prices assume the cheapest listing is still there; bazaar prices can be minutes old.</div>`;
+    <div class="note" style="margin-top:4px">${verdict}${flip ? `<span class="pos">Flip: buy${flip.b.qty ? ` up to ${num(flip.b.qty)}` : ''} at ${money(flip.b.price)} ${flip.b.where}, then ${flip.s.key === 'shop' ? 'sell to the shop' : `list in ${flip.s.key === 'bazaar' ? 'your bazaar' : 'the item market'} at ${money(flip.s.list)}`} → +${money(flip.gain)} each${flip.s.fee ? ' after the fee' : ''}.</span> ` : ''}Market fee ${Math.round(MARKET_FEE * 100)}% (${Math.round(MARKET_FEE_ANON * 100)}% anonymous), bazaars none.</div>`;
 }
 
 function sellTile(id) {
@@ -356,7 +356,7 @@ function renderWatch(body) {
   const rows = m.watch.map(w => ({ w, st: listingStats(w.id), best: cheapest(w.id), ml: marketLowest(w.id), bl: bazaarLowest(w.id) }));
   body.innerHTML = `
     <div class="toolbar"><label>Check item market every <select data-set="market.watchInterval" data-num>${[60, 120, 300, 600, 1800].map(v => `<option value="${v}">${v < 120 ? '1 min' : `${v / 60} min`}</option>`).join('')}</select></label>
-      <span class="muted small">Alerts compare your target with the cheapest price from <b>${esc(SOURCE_LABEL[src].toLowerCase())}</b>. Item market checks use one Torn request per item; bazaar prices come from Weav3r every 10 min (no Torn requests).</span></div>
+      <span class="muted small">Alerts use the cheapest price from <b>${esc(SOURCE_LABEL[src].toLowerCase())}</b>. Item market checks use one Torn request per item; bazaar prices come from Weav3r every 10 min (no Torn requests).</span></div>
     ${rows.length ? `<div class="table-wrap"><table class="data">
       <tr><th>Item</th><th class="num">Cheapest</th><th class="num">Item market</th><th class="num">Bazaar</th><th class="num">Value</th><th class="num">vs value</th><th class="num">24h low / high</th><th class="num">Alert at or below</th><th></th></tr>
       ${rows.map(({ w, st, best, ml, bl }) => `<tr>
@@ -417,7 +417,7 @@ function dealAlertsHtml(types) {
   matchRows.sort((a, b) => (b.m.mv ? 1 - b.m.price / b.m.mv : 0) - (a.m.mv ? 1 - a.m.price / a.m.mv : 0));
   const hits = D.hits || [];
   return `<div class="card" style="margin-bottom:10px">${head}
-    <div class="note" style="margin-top:0">Get an alert when any item, one item, or a whole category hits your deal. Every threshold you fill in must be met. Prices come from <b>${esc(SOURCE_LABEL[src].toLowerCase())}</b> (the setting above). Bazaar prices for every item arrive from Weav3r every 10 minutes at no cost; item market prices cost one Torn request per item, so they're only checked for rules that ask. The same alerts run in the Mentat Deal finder script in Torn PDA.</div>
+    <div class="note" style="margin-top:0">Every threshold you fill in must be met. Prices from <b>${esc(SOURCE_LABEL[src].toLowerCase())}</b>. Bazaar prices for every item arrive from Weav3r every 10 minutes at no cost; item market prices cost one Torn request per item, so they're only checked for rules that ask. Also runs in the Mentat Deal finder script (Torn PDA).</div>
     ${rules.length ? `<div class="table-wrap"><table class="data">
       <tr><th>On</th><th>Alert</th><th>When</th><th class="num">Matching now</th><th>Item market</th><th></th></tr>
       ${rules.map(r => {
@@ -440,11 +440,11 @@ function dealAlertsHtml(types) {
       <label><input type="number" name="pct" min="0" max="100" step="0.5" style="width:64px" value="${d.pct || ''}">% under market value</label>
       <label>price at or below $<input type="number" name="price" min="0" step="1" style="width:110px" value="${d.price || ''}"></label>
       <label>gain a unit $<input type="number" name="unit" min="0" step="1000" style="width:100px" value="${d.unit || ''}"></label>
-      <label title="Market value minus price, over every listing under value (needs listing quantities: item market listings, or bazaar listings loaded from Weav3r)">total gain $<input type="number" name="total" min="0" step="10000" style="width:110px" value="${d.total || ''}"></label>
-      <label title="The price is among the cheapest N% of this item's recorded prices (Mentat's price history: bazaar lows every 2 hours, item market lows when checked)">in the cheapest <select name="hist">${opt(0, d.hist, '–')}${(D.percentiles || []).map(p => opt(p, d.hist, `${p}%`)).join('')}</select> of the last <select name="days">${(D.days || []).map(n => opt(n, d.days, `${n} days`)).join('')}</select></label>
+      <label title="Market value − price, over every listing under value">total gain $<input type="number" name="total" min="0" step="10000" style="width:110px" value="${d.total || ''}"></label>
+      <label title="Price among the cheapest N% of this item's recorded prices">in the cheapest <select name="hist">${opt(0, d.hist, '–')}${(D.percentiles || []).map(p => opt(p, d.hist, `${p}%`)).join('')}</select> of the last <select name="days">${(D.days || []).map(n => opt(n, d.days, `${n} days`)).join('')}</select></label>
       <span class="muted small" style="flex-basis:100%"></span>
       ${d.scope !== 'any' ? `<label title="Uses one Torn API request per item per check (a category: its ${D.marketCap || 40} most valuable items)"><input type="checkbox" name="market" ${d.market ? 'checked' : ''}> check the item market every <input type="number" name="every" min="2" max="120" style="width:56px" value="${d.every || 10}"> min</label>` : ''}
-      <label title="A large popup in the middle of the screen that stays until you dismiss it"><input type="checkbox" name="urgent" ${d.urgent ? 'checked' : ''}> urgent</label>
+      <label title="Large popup that stays until dismissed"><input type="checkbox" name="urgent" ${d.urgent ? 'checked' : ''}> urgent</label>
       <input name="name" placeholder="Name (optional)" value="${esc(d.name || '')}" maxlength="60" style="width:160px">
       <button class="primary">${editing ? 'Save' : 'Add alert'}</button>${editing ? '<button type="button" data-mdealcancel>Cancel</button>' : ''}
       <span class="neg small" data-mdealerr>${esc(S.dealError || '')}</span>
@@ -551,7 +551,7 @@ function renderDeals(body) {
     <div class="toolbar">
       <label>Show discounts of at least <input type="number" min="0" max="100" style="width:60px" value="${minDisc}" data-mpref="minDiscount">%</label>
       <label>Sort by <select data-mpref="dealSort"><option value="disc" ${sortBy === 'disc' ? 'selected' : ''}>Discount %</option><option value="gain" ${sortBy === 'gain' ? 'selected' : ''}>Gain $</option></select></label>
-      ${needDetail.length ? `<button data-mbzload="${needDetail.join(',')}" title="Load bazaar listings for the top deals to get their quantity and total gain">Load bazaar details (${needDetail.length})</button>` : ''}
+      ${needDetail.length ? `<button data-mbzload="${needDetail.join(',')}" title="Quantity and total gain for the top deals">Load bazaar details (${needDetail.length})</button>` : ''}
     </div>
     <div class="note" style="margin-top:0">${useBazaar ? `Bazaars: ${num(Object.keys(BAZAAR.items).length)} items priced instantly (Weav3r, ${fmtAgo(BAZAAR.fetchedAt)}).` : src !== 'market' ? 'Bazaar prices are loading or turned off.' : ''}
       ${useMarket ? (scan ? ` Item market: ${num(done)} / ${num(scan.ids.length)} ${esc(typeLabel(scan.type))} checked${scan.left ? `, ~${Math.ceil(scan.left / perMin)} min left` : ''}.` : ' Item market: not scanned yet (uses Torn requests).') : ''}</div>
@@ -573,8 +573,8 @@ function renderDeals(body) {
         <td class="num muted small">${fmtAgo(r.best.at)}</td>
         <td class="row">${r.best.where === 'bazaar' && r.best.player ? link(bazaarUrl(r.best.player), 'Bazaar') : link(marketUrl(r.id), 'Market')}<button class="icon-btn" data-mdealfor="${r.id}" title="Make a deal alert for this item">&#128276;</button></td></tr>`).join('') || `<tr><td colspan="12" class="muted">No prices at ≥ ${minDisc}% under value${scan && scan.left ? ' yet' : ''}.</td></tr>`}
     </table></div>
-    <div class="note">"Gain" = (market value − price) × quantity for every listing under value; "per unit" when only the cheapest price is known (load bazaar details for the full picture). Market value is Torn's estimate, so check recent sales before buying. Bazaar prices come from Weav3r and can be minutes old; a cheap bazaar may already be sold out or closed.</div>`
-    : `<div class="empty">${src === 'market' ? 'Scan the item market to find listings priced under market value. Each item uses one Torn API request.' : 'Waiting for bazaar prices from Weav3r…'}</div>`}`;
+    <div class="note">"Gain" = (market value − price) × quantity for every listing under value; "per unit" when only the cheapest price is known.</div>`
+    : `<div class="empty">${src === 'market' ? 'Scan the item market for listings under value. Each item uses one Torn API request.' : 'Waiting for bazaar prices from Weav3r…'}</div>`}`;
 }
 
 // ---- Trade calculator ----
@@ -612,7 +612,7 @@ function renderTrade(body) {
       <div class="stat"><div class="k">You pay (${payout}%)</div><div class="v">${money(pay)}</div></div>
       <div class="stat"><div class="k">Margin vs value</div><div class="v pos">${money(mvTotal - pay)}</div></div>
       <div class="stat"><div class="k">Margin vs cheapest listings</div><div class="v ${lowKnown ? signClass(lowTotal - pay) : 'muted'}">${lowKnown ? money(lowTotal - pay) : 'check prices'}</div></div>
-    </div>` : '<div class="empty">Add the items in a trade to total their value and work out a payout.</div>'}`;
+    </div>` : '<div class="empty">Add a trade\'s items to total their value and payout.</div>'}`;
 }
 
 // ---- Events ----

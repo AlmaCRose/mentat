@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Deal finder
 // @namespace    mentat.example.com
-// @version      1.0.2
+// @version      1.0.3
 // @description  Items listed under market value in bazaars and the item market, with alerts when any item, one item or a category hits your deal: % under value, a price, a gain, or the cheapest N% of recent prices. Same alerts as Mentat's Deal finder. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -951,7 +951,7 @@
       <div class="small" style="margin-bottom:6px">${statusLine()} Prices from ${esc({ both: 'bazaars + item market', bazaar: 'bazaars', market: 'the item market' }[cfg.src])}; item market prices only for items you check.</div>
       ${rows.length ? `<ul class="list">${rows.slice(0, 80).map(r => itemRow(r)).join('')}</ul>${rows.length > 80 ? `<p class="small">Top 80 of ${num(rows.length)}.</p>` : ''}`
         : `<p class="muted">${catalog && bz ? `Nothing at ${cfg.minDisc}% or more under value right now.` : 'Loading…'}</p>`}
-      <p class="small">Market value is Torn's estimate, so check recent sales before buying. Bazaar prices can be minutes old; a cheap bazaar may already be sold out.</p>`;
+      <p class="small">Bazaar prices can be minutes old.</p>`;
   }
   function itemRow(r) {
     const open = openItem === r.id;
@@ -978,7 +978,7 @@
     for (const r of rules) for (const m of (matches[r.id] || []).slice(0, r.scope === 'item' ? 1 : 15)) matchRows.push({ r, m });
     matchRows.sort((a, b) => (b.m.mv ? 1 - b.m.price / b.m.mv : 0) - (a.m.mv ? 1 - a.m.price / a.m.mv : 0));
     return `${rulesError ? `<div class="note bad">${esc(rulesError)}</div>` : ''}${cutsError ? `<div class="note warn">${esc(cutsError)}</div>` : ''}
-      <p class="small" style="margin-top:0">Every threshold you fill in must be met. These are the same alerts as in Mentat's Market → Deal finder; changes here show there too. Alerts go off while a Torn page is open here.</p>
+      <p class="small" style="margin-top:0">Every threshold set must be met. Synced with Mentat's Market → Deal finder. Alerts only fire while a Torn page is open here.</p>
       ${rules.length ? `<ul class="list">${rules.map(r => {
         const n = (matches[r.id] || []).length;
         return `<li><div class="top"><input type="checkbox" data-on="${esc(r.id)}" ${r.on ? 'checked' : ''} aria-label="On"><span class="nm" style="cursor:default">${esc(r.name || scopeText(r))}</span>${r.urgent ? '<span class="pill warn">urgent</span>' : ''}

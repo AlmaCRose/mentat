@@ -60,7 +60,7 @@ function renderAlerts() {
   el.innerHTML = `
   <div>
     <h3>Custom alerts</h3>
-    <div class="note">A sound and/or a desktop popup a set time before any timer ends: 5 minutes before energy is full, 7 before nerve, 60 seconds before the chain drops… Uses timers the app already tracks, so no extra API requests. Alerts go off while the app is running (closing the window keeps it running in the tray), and only for timers it saw counting down, so opening the app never sets off a burst of them.</div>
+    <div class="note">Uses timers the app already tracks, so no extra API requests. Fires while the app runs (tray included), only for timers it saw counting down.</div>
 
     <form id="alert-add" class="alert-form">
       <span>Alert me</span>
@@ -74,14 +74,14 @@ function renderAlerts() {
       <select name="sound">${soundOptions(a, draft.sound)}</select>
       <button type="button" class="icon-btn" data-alert-preview title="Play this sound">&#9654;</button>
       <label class="row small"><input type="checkbox" name="desktop" ${draft.desktop ? 'checked' : ''}> popup</label>
-      <label class="row small" title="A large popup in the middle of the screen that stays until you dismiss or snooze it, its sound repeating"><input type="checkbox" name="urgent" ${draft.urgent ? 'checked' : ''}> urgent</label>
+      <label class="row small" title="Middle of the screen, stays until dismissed or snoozed, sound repeating"><input type="checkbox" name="urgent" ${draft.urgent ? 'checked' : ''}> urgent</label>
       <button class="primary">Add alert</button>
     </form>
     <div class="chips"><span class="muted small">0 = when it ends. Quick add:</span>${ALERT_PRESETS.map((p, i) => `<button type="button" data-alert-preset="${i}">${esc(p.text)}</button>`).join('')}</div>
 
     <h3>Your alerts (${a.rules.length})</h3>
     ${a.rules.length ? `<div class="table-wrap"><table class="data alerts-table">
-      <tr><th>On</th><th>Alert</th><th>When</th><th>Sound</th><th>Popup</th><th title="Large popup in the middle of the screen that stays until dismissed">Urgent</th><th class="num">Next</th><th></th></tr>
+      <tr><th>On</th><th>Alert</th><th>When</th><th>Sound</th><th>Popup</th><th title="Middle of the screen, stays until dismissed">Urgent</th><th class="num">Next</th><th></th></tr>
       ${a.rules.map(r => {
         const [n, unit] = splitBefore(r.before);
         const nx = next(r.id);
@@ -98,7 +98,7 @@ function renderAlerts() {
           <td class="nowrap"><button data-alert-test="${r.id}" title="Play the sound and show the popup now">Test</button> <button class="danger" data-alert-remove="${r.id}" title="Delete">&times;</button></td>
         </tr>`;
       }).join('')}
-    </table></div>` : '<div class="empty">No custom alerts yet. Add one above or pick a quick add.</div>'}
+    </table></div>` : '<div class="empty">No custom alerts yet.</div>'}
 
     <div class="cols2" style="margin-top:12px">
       <div>
@@ -114,7 +114,7 @@ function renderAlerts() {
         ${a.recent.length ? `<table class="data">${a.recent.slice(0, 8).map(f => `<tr><td>${esc(f.title)}</td><td class="num muted small">${fmtAgo(f.at)}</td></tr>`).join('')}</table>` : '<div class="muted small">None since the app started.</div>'}
         <div class="setting" style="margin-top:10px"><label>Alert volume</label><input type="range" min="0" max="1" step="0.05" data-set="alerts.volume" data-num></div>
         ${popupStyleSettings()}
-        <div class="note">The built-in "when it's done" popups (energy full, landed, …) and which of them are urgent are in Settings → Notifications.</div>
+        <div class="note">Built-in popups (energy full, landed, …): Settings → Notifications.</div>
       </div>
     </div>
   </div>`;
@@ -181,10 +181,10 @@ function initAlerts() {
 // restockleave / restocked with item "<country>:<id>"), so sound, timing and urgency can be changed
 // in the Alerts tab like any other.
 const RA_QUICK = [
-  { timer: 'restocked', before: 0, text: 'When a restock shows up in the stock data' },
+  { timer: 'restocked', before: 0, text: 'When a restock shows up' },
   { timer: 'restock', before: 300, text: '5 min before the predicted restock' },
   { timer: 'restockleave', before: 300, text: '5 min before it\'s time to leave' },
-  { timer: 'restockleave', before: 0, text: 'When it\'s time to leave (to land just after it)' },
+  { timer: 'restockleave', before: 0, text: 'When it\'s time to leave' },
 ];
 let raOpen = '';
 function raRuleText(r) {
@@ -202,10 +202,10 @@ function restockAlerts(key, label = '') {
     <div class="ra-body">
       ${label ? `<div class="ra-title">${esc(label)}</div>` : ''}
       ${mine.length ? `<ul class="ra-list">${mine.map(r => `<li class="${r.enabled ? '' : 'dim'}"><span>${esc(raRuleText(r))}</span>
-        <span class="row"><label class="small row" title="Urgent: a large popup in the middle of the screen that stays until you dismiss or snooze it"><input type="checkbox" data-ra-urg="${r.id}" ${r.urgent ? 'checked' : ''}> urgent</label><button class="icon-btn danger" data-ra-rm="${r.id}" title="Delete this alert">&times;</button></span></li>`).join('')}</ul>` : ''}
-      ${RA_QUICK.some(q => !has.has(`${q.timer}|${q.before}`)) ? `<label class="row small"><input type="checkbox" data-ra-urgent ${prefs.get('alerts.raUrgent', false) ? 'checked' : ''}> Add as urgent popups (middle of the screen)</label>
+        <span class="row"><label class="small row" title="Urgent: middle of the screen, stays until dismissed or snoozed"><input type="checkbox" data-ra-urg="${r.id}" ${r.urgent ? 'checked' : ''}> urgent</label><button class="icon-btn danger" data-ra-rm="${r.id}" title="Delete this alert">&times;</button></span></li>`).join('')}</ul>` : ''}
+      ${RA_QUICK.some(q => !has.has(`${q.timer}|${q.before}`)) ? `<label class="row small"><input type="checkbox" data-ra-urgent ${prefs.get('alerts.raUrgent', false) ? 'checked' : ''}> Add as urgent popups</label>
       <div class="ra-adds">${RA_QUICK.map((q, i) => has.has(`${q.timer}|${q.before}`) ? '' : `<button type="button" data-ra-add="${i}">+ ${esc(q.text)}</button>`).join('')}</div>` : ''}
-      <div class="note">While a restock alert is on, Mentat reads YATA's stock every 10 seconds (one request covers every item). Predictions come from the restock rhythm learned for this item; "time to leave" uses Travel's flight method. Sounds and timing: Alerts tab.</div>
+      <div class="note">While on, YATA stock is read every 10 s · "time to leave" uses Travel's flight method · sounds and timing: Alerts tab</div>
     </div></details>`;
 }
 // Redraw every restock box on the page (after alerts change), keeping open ones open.

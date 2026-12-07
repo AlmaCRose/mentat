@@ -1,4 +1,4 @@
-// Mentat 0.1.40: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.41: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -5292,7 +5292,7 @@ const { EventEmitter } = require('events');
 const { Store } = require('../store');
 const { COUNTRIES } = require('./travel');
 const { parseTrip, flightRange, COUNTRY_BY_NAME } = require('./war');
-const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary } = require('./muggerdb');
+const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary, cashItems } = require('./muggerdb');
 
 const FLYING_EVERY = 3 * 60e3;
 const FAR_EVERY = 20 * 60e3;
@@ -5342,8 +5342,30 @@ function estBand(bs, mine) {
   const b = EST_BANDS.find(([min]) => r >= min) || EST_BANDS[EST_BANDS.length - 1];
   return { r, key: b[1], label: b[2] };
 }
-function scanMark(p, now) {
-  const out = { at: now, prot: null, job: '' };
+// A full load (the user's rules, 2026-11-25): 15 base + airstrip/WLT/ticket, 10 faction excursions
+// (assumed maxed), 3 large suitcase (assumed), plus a Cruise Line job's 2 (3★) or 5 (10★).
+function loadCap(job) {
+  const cruise = job && job.cruise ? (job.rating >= 10 ? 5 : job.rating >= 3 ? 2 : 0) : 0;
+  return 28 + cruise;
+}
+// How sure a cash estimate is, for sorting (the user's request, 2026-12-07): their own record that they
+// buy here counts by its level; a best guess by how much of their travel comes here (and less if they
+// don't fly full loads).
+const LIKELY_CONF = { high: 1, medium: 0.7, low: 0.4 };
+function guessConf(share, own) {
+  if (share === null || share === undefined) return 0.1;
+  let c = Math.min(0.9, Math.max(0.1, share * 1.5));
+  if (own !== null && own !== undefined && own < 10) c *= 0.5;
+  return Math.round(c * 100) / 100;
+}
+// The tooltip of a People row's cash pill.
+function cashTip(c) {
+  const m = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
+  // The user's wording, 2026-12-07: "Best Guess: Jaguar Plushie: 28 × $10k = $280k".
+  return `Best Guess: ${c.item}: ${c.n} × ${m(c.cost)} = ${m(c.amt)}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
+}
+function scanMark(p, now, cash = null) {
+  const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null } : null };
   const h = p.hosp;
   const yday = Math.floor(now / DAY) * DAY - DAY;
   const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
@@ -5352,18 +5374,19 @@ function scanMark(p, now) {
   else if (ev) out.prot = { sure: false, ends: ev[1] + PROTECT, why: `Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between two scans` };
   else if (sinceDay > 0) out.prot = { sure: false, ends: now + PROTECT, why: `Lost ${sinceDay === 1 ? 'a fight' : `${sinceDay} fights`} since yesterday 00:00 TCT` };
   const j = p.scanJob;
-  if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'A company'} (7★ Clothing Store): mugs take 75% less (Torn wiki)`;
-  return out.prot || out.job ? out : null;
+  if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'Company'}: 7★ Clothing Store, −75% mugs`;
+  return out.prot || out.job || out.cash ? out : null;
 }
 // The pills' data for a People row: { pr: 's' (sure) | 'm' (maybe) | '', pt: tip, jb: tip }.
 function markInfo(mk, now) {
   if (!mk) return null;
   const hm = t => { const d = new Date(t); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
   const pr = mk.prot && now < mk.prot.ends ? mk.prot : null;
-  if (!pr && !mk.job) return null;
+  if (!pr && !mk.job && !mk.cash) return null;
   return {
+    cash: mk.cash || null,
     pr: pr ? (pr.sure ? 's' : 'm') : '',
-    pt: pr ? `${pr.why}${pr.sure ? '' : ': if it was a mug'}, what they had left is protected (less each hour) until ${hm(pr.ends)} TCT at most. Scanned at ${hm(mk.at)} TCT.` : '',
+    pt: pr ? `${pr.why} · ${pr.sure ? '' : 'maybe '}protected until ${hm(pr.ends)} TCT` : '',
     jb: mk.job || '',
   };
 }
@@ -5728,6 +5751,15 @@ class MuggerFeature extends EventEmitter {
       const mk = marks && marks.ids[id];
       const mi = mk && now - mk.at <= DAY ? markInfo(mk, now) : null;
       if (mi) Object.assign(row, mi);
+      // Likely cash (the user's request, 2026-12-07): from your scan this trip, else a load of what the
+      // market database says they buy here (28 items; a scan adds their job and travel record).
+      let cash = mi && mi.cash;
+      if (!cash && t && t.known && t.likely && t.likely.buys && t.likely.buys.length) {
+        const b = t.likely.buys[0];
+        cash = { amt: b.cost * 28, kind: 'likely', conf: LIKELY_CONF[t.likely.level] || 0.4, item: b.name, n: 28, cost: b.cost };
+      }
+      row.cash = undefined;
+      if (cash) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
       out[id] = row;
     }
     return out;
@@ -5812,6 +5844,10 @@ class MuggerFeature extends EventEmitter {
             : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
       }
+      // Their travel record: on the first scan and every 6 hours after (2 calls), unless the background
+      // checks read it lately.
+      const tv = p.scanTravel;
+      if (forceJob || (!this.travelOf(p, now) && !(tv && now - tv.at < SCAN_JOB_AGAIN)) || (tv && now - tv.at > SCAN_JOB_AGAIN && !this.travelOf(p, now))) await this.readTravel(p, id, now);
       this.scanState = { id, at: now, error: '' };
       this.noteScanMark(id, p, now);
     } catch (e) {
@@ -5844,9 +5880,68 @@ class MuggerFeature extends EventEmitter {
   noteScanMark(id, p, now = Date.now()) {
     const m = this.scanMarks(true);
     for (const [k, v] of Object.entries(m.ids)) if (now - v.at > DAY) delete m.ids[k];
-    const mk = scanMark(p, now);
+    const trip = this.trip();
+    const mk = scanMark(p, now, trip ? this.cashEstimate(id, p, trip.country, now) : null);
     if (mk) m.ids[id] = mk;
     else delete m.ids[id];
+  }
+
+  // Their travel record (the user's request, 2026-12-07): trips per country and items bought abroad,
+  // public. From the background checks' reading if it's fresh, else read on Scan (2 calls, every 6 h).
+  travelOf(p, now = Date.now()) {
+    const st = p.scanTravel;
+    const r = p.rec;
+    if (r && !r.error && r.now && (!st || r.at > st.at) && now - r.at < SCAN_JOB_AGAIN) return { at: r.at, trips: r.now.trips, items: r.now.items, per: r.per || {}, week: r.week || null };
+    return st && !st.error ? st : null;
+  }
+  async readTravel(p, id, now) {
+    try {
+      this.calls.push(Date.now());
+      const d = await this.api.request(`/v2/user/${id}/personalstats?cat=travel`, { soft: [6, 7, 16], priority: 6 });
+      const t = (d.personalstats && d.personalstats.travel) || {};
+      const per = {};
+      for (const c of COUNTRIES) per[c.name] = Number(t[COUNTRY_STATS[c.code]]) || 0;
+      const rec = { at: now, trips: Number(t.total) || 0, items: Number(t.items_bought) || 0, per, week: null };
+      try {
+        this.calls.push(Date.now());
+        const w = await this.api.request(`/v2/user/${id}/personalstats?stat=itemsboughtabroad,traveltimes&timestamp=${Math.floor((now - WEEK) / 1000)}`, { soft: [6, 7, 16], priority: 7 });
+        const then = {};
+        for (const x of w.personalstats || []) if (x && x.name) then[x.name] = Number(x.value) || 0;
+        if ('itemsboughtabroad' in then || 'traveltimes' in then) rec.week = { items: Math.max(0, rec.items - (then.itemsboughtabroad || 0)), trips: Math.max(0, rec.trips - (then.traveltimes || 0)) };
+      } catch (e) { /* the week unknown */ }
+      p.scanTravel = rec;
+    } catch (e) { if (e.kind === 'soft') p.scanTravel = { at: now, error: e.message }; }
+  }
+
+  // What they're likely carrying in cash in a country (the user's request, 2026-12-07; buying abroad is
+  // paid from cash on hand): a full load of what their own record says they buy there; with nothing of
+  // their own, a "best guess": a load of the country's main cash item (muggerdb.js cashItems). null: no idea.
+  cashEstimate(id, p, country, now = Date.now()) {
+    if (!country || country === 'Torn') return null;
+    const cap = loadCap(p && p.scanJob);
+    let t = null;
+    try { t = playerSummary(this.mdb, Number(id), country, this.minCost(), now); } catch (e) { t = null; }
+    const l = t && t.known && t.likely;
+    if (l && l.buys && l.buys.length) {
+      const b = l.buys[0];
+      return { kind: 'likely', item: b.name, itemId: b.id, cost: b.cost, n: cap, amt: b.cost * cap, conf: LIKELY_CONF[l.level] || 0.4, level: l.level };
+    }
+    const ci = cashItems(this.mdb.travel, country, now);
+    if (!ci) return null;
+    const tr = p ? this.travelOf(p, now) : null;
+    const tripsHere = tr ? Number(tr.per[country]) || 0 : null;
+    const share = tr && tr.trips ? tripsHere / tr.trips : null;
+    const own = tr && tr.week && tr.week.trips > 0 ? tr.week.items / tr.week.trips : null;
+    const n = Math.min(88, Math.max(cap, Math.round(own || 0)));
+    return { kind: 'guess', item: ci.top.name, itemId: ci.top.id, cost: ci.top.cost, n, amt: ci.top.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: ci.top.share };
+  }
+  // The country's main cash item and its shop now, for the People page bar and the scan card.
+  cashNote(country, now = Date.now()) {
+    if (!country || country === 'Torn') return null;
+    const ci = cashItems(this.mdb.travel, country, now);
+    if (!ci) return null;
+    const n = 28;
+    return { country, item: ci.top.name, id: ci.top.id, cost: ci.top.cost, share: ci.top.share, n, amt: ci.top.cost * n, shop: ci.top.shop };
   }
 
   // What the scan card shows: null while no profile is open (or nothing read yet).
@@ -5873,9 +5968,14 @@ class MuggerFeature extends EventEmitter {
     const country = place.place && place.place !== 'Torn' ? place.place : '';
     let trader = null;
     try { trader = playerSummary(this.mdb, id, country, this.minCost(), now); } catch (e) { trader = null; }
+    // Their travel record and what they're likely carrying here (a best guess when nothing else is known).
+    const trip = this.trip();
+    const here = country || (trip ? trip.country : '');
     return {
       id, at: s.at, error: s.error, name: p.name || '', level: p.level || 0, life: p.life || null, donator: p.donator || '',
       status: p.status, place, protect, lost, mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
+      country: here, travel: this.travelOf(p, now) || (p.scanTravel && p.scanTravel.error ? { error: p.scanTravel.error } : null),
+      cash: this.cashEstimate(id, p, here, now), cashNote: this.cashNote(here, now),
     };
   }
 
@@ -6350,7 +6450,7 @@ class MuggerFeature extends EventEmitter {
   flush() { this.db.flush(); }
 }
 
-module.exports = { scanMark, markInfo, estBand, EST_BANDS, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage };
+module.exports = { scanMark, markInfo, estBand, EST_BANDS, loadCap, guessConf, cashTip, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage };
 
   },
   "features/muggerdb.js": function (module, exports, require) {
@@ -7016,7 +7116,52 @@ function shopTiming(travel, country, itemId, now = Date.now()) {
   return { stock: Number.isFinite(Number(it.quantity)) ? Number(it.quantity) : null, last: last ? last.to : 0, next, unc, soldOutSince: st.zeroSince || 0, read: c.update || 0 };
 }
 
-module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming };
+// A country's main cash item (the user's request, 2026-12-07): what its shop sells the most money's
+// worth of, from Travel's stock readings (units bought from the shop x its price, the last 14 days at
+// most). Buying abroad is always paid from cash on hand (the user, 2026-12-07), so someone there to buy
+// it carries a load's worth until they buy, and while it's sold out they wait holding it. Many buyers
+// never list what they bought in a bazaar (Cayman's Bearer Bonds: about 23% reach one), so this is the
+// Mugger's "best guess" when a player's own record says nothing. null: no readings for the country.
+const CASH_WINDOW = 14 * 86400e3;
+const cashCache = new Map(); // country -> { at, update, value }
+function cashItems(travel, country, now = Date.now()) {
+  const c = travel && travel.state && (travel.state.countries || []).find(x => x.name === country);
+  const h = c && travel.history && travel.history.data && travel.history.data.countries && travel.history.data.countries[c.code];
+  if (!c || !h || !h.items) return null;
+  const hit = cashCache.get(country);
+  if (hit && hit.update === c.update && now - hit.at < 10 * 60e3) {
+    if (hit.value) hit.value.top.shop = shopTiming(travel, country, hit.value.top.id, now); // stock and timing: always fresh
+    return hit.value;
+  }
+  const from = now - CASH_WINDOW;
+  let first = Infinity, last = 0, total = 0;
+  const list = [];
+  for (const it of c.items || []) {
+    if (!it.cost) continue;
+    const runs = (h.items[it.id] || []).filter(r => (r[2] ?? r[0]) >= from);
+    let bought = 0;
+    for (let k = 1; k < runs.length; k++) { const d = runs[k - 1][1] - runs[k][1]; if (d > 0) bought += d; }
+    if (runs.length) { first = Math.min(first, runs[0][0]); last = Math.max(last, runs[runs.length - 1][2] ?? runs[runs.length - 1][0]); }
+    if (bought > 0) { list.push({ id: Number(it.id), name: it.name, cost: it.cost, units: bought, cash: bought * it.cost }); total += bought * it.cost; }
+  }
+  let value = null;
+  if (list.length && last > first) {
+    const days = Math.max(1 / 24, (last - first) / 86400e3);
+    list.sort((x, y) => y.cash - x.cash);
+    const top = list[0];
+    value = {
+      country, days: Math.round(days * 10) / 10, cashDay: Math.round(total / days),
+      top: { id: top.id, name: top.name, cost: top.cost, perDay: Math.round(top.units / days), cashDay: Math.round(top.cash / days), share: Math.round(top.cash / total * 100) / 100, shop: shopTiming(travel, country, top.id, now) },
+      next: list.slice(1, 3).map(x => ({ id: x.id, name: x.name, cost: x.cost, share: Math.round(x.cash / total * 100) / 100 })),
+    };
+  }
+  cashCache.set(country, { at: now, update: c.update, value });
+  // The shop's stock and timing change between readings: always fresh.
+  if (value) value.top.shop = shopTiming(travel, country, value.top.id, now);
+  return value;
+}
+
+module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming, cashItems };
 
   },
   "features/planner.js": function (module, exports, require) {
@@ -9672,5 +9817,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.40", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.41", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

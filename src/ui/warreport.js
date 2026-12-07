@@ -156,7 +156,7 @@ function wrLinkNote(warId) {
   const l = wrState.link;
   if (!l || l.id !== warId || !l.url) return '';
   return `<div class="note">${l.copied ? 'Team link copied.' : 'Copy this team link:'} <div class="wr-linkbox" style="user-select:all;word-break:break-all;margin:4px 0;font-family:monospace">${esc(l.url)}</div>
-    ${l.current ? 'Until the war ends it shows us vs them (Comparison); then the full report appears at the same link. ' : l.built ? '' : 'The server is building this report now; the link already works and shows it in about a minute. '}Anyone with the link can open it, no sign-in.
+    ${l.current ? 'Us vs them until the war ends, then the full report. ' : l.built ? '' : 'Report ready in about a minute. '}Anyone with the link can open it, no sign-in.
     <div class="muted small">Always the newest war: <span style="user-select:all">${esc(l.latest || '')}</span></div></div>`;
 }
 
@@ -170,7 +170,7 @@ function renderWarReport() {
     const war = S.features.war || {};
     const live = war.wars && war.wars.ranked && !(war.wars.ranked.end && war.wars.ranked.end <= Date.now()) ? war.wars.ranked : null;
     body.innerHTML = `<h3 style="margin-top:0">War report</h3>
-      <div class="note">Pick a finished ranked war. The report has the result, the top scorers and fun accolades, ready to paste into Discord.</div>
+      <div class="note">Pick a finished ranked war.</div>
       ${wrState.error ? `<div class="note neg">${esc(wrState.error)}</div>` : ''}
       ${live ? `<div class="note">The current war (#${live.id}) can be reported once it ends.</div>` : ''}
       ${!wars ? '<div class="muted">Loading your wars…</div>' : !wars.length ? '<div class="muted">No ranked wars found.</div>'
@@ -180,7 +180,7 @@ function renderWarReport() {
       return `<tr><td>${wrDate(w.start)}</td><td>vs <b>${esc(w.opponent || '?')}</b></td><td class="num">${wrNum(w.us)} – ${wrNum(w.them)}</td>
         <td>${done ? `<span class="pill ${won ? 'ok' : 'bad'}">${won ? 'Won' : 'Lost'}</span>` : '<span class="pill info">In progress</span>'}</td>
         <td>${done ? `<button data-wr-war="${w.id}">${(f.built || []).includes(w.id) ? 'Open report' : 'Build report'}</button>`
-    : `<button data-wr-link="${w.id}" title="A link for the team: us vs them now, and the full war report at the same link when the war ends">Copy team link</button>`}</td></tr>`;
+    : `<button data-wr-link="${w.id}" title="Us vs them now, the full report when the war ends">Copy team link</button>`}</td></tr>`;
     }).join('')}</table>`}
       ${wrState.link && !wrState.warId ? wrLinkNote(wrState.link.id) : wrState.linkError && !wrState.warId ? `<div class="note neg">${esc(wrState.linkError)}</div>` : ''}`;
     return;
@@ -197,12 +197,12 @@ function renderWarReport() {
       <span class="row wrap" style="gap:6px">
         <label class="row"><input type="checkbox" id="wr-spect" ${wrState.spectators ? 'checked' : ''}> List members with 0 hits</label>
         ${parts.map((p, i) => { const label = parts.length > 1 ? `Copy for Discord (${i + 1}/${parts.length})` : 'Copy for Discord'; return `<button class="primary" data-wr-copy="${i}" data-label="${label}" title="${p.length} characters">${label}</button>`; }).join('')}
-        ${isWeb ? '' : '<button data-wr-image title="The card below as an image, for pasting into Discord">Copy image</button>'}
+        ${isWeb ? '' : '<button data-wr-image title="The card below as an image">Copy image</button>'}
         <button data-wr-link title="A link to this report as a page on the Mentat server: opens at once for anyone, no sign-in">Copy team link</button>
         <button data-wr-rebuild title="Fetch everything again">Rebuild</button>
       </span>
     </div>
-    ${parts.length > 1 ? '<div class="note">Discord allows 2,000 characters a message, so the text comes in parts: paste them in order.</div>' : ''}
+    ${parts.length > 1 ? '<div class="note">Paste the parts in order.</div>' : ''}
     ${wrState.error ? `<div class="note neg">${esc(wrState.error)}</div>` : ''}
     ${wrLinkNote(r.model.war.id)}
     ${wrCardHtml(r.model)}

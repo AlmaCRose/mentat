@@ -12,7 +12,7 @@ const SETUP_TAB_NOTES = {
   overview: 'Your bars, cooldowns, travel and events at a glance',
   chain: 'Chain timer, with alerts before it drops',
   targets: 'Your target list: who is out of hospital',
-  mugger: 'Mug targets abroad: traders near you, their cash on hand, the mug take and the fight',
+  mugger: 'Mug targets abroad: cash on hand, mug take, the fight',
   faction: "Your faction's members, activity and war record",
   war: 'Ranked wars live: the score and enemies coming out',
   research: 'Oppo research on enemy factions, war reports, scouting',
@@ -90,10 +90,10 @@ function setupBody(step) {
   const u = S.settings.ui;
   if (step === 'look') {
     const name = SU.me && SU.me.name ? `, ${esc(SU.me.name)}` : '';
-    return `<p>Welcome${name}! A few quick choices to make Mentat yours. Each one shows straight away, and you can change any of it later in Settings.</p>
+    return `<p>Welcome${name}! You can change any of this later in Settings.</p>
       <div class="theme-group-label muted small">Dark</div>${themeCards(THEMES)}
       <div class="theme-group-label muted small">Light</div>${themeCards(LIGHT_THEMES)}
-      <div class="setting"><label>Match ${setupWeb() ? "this device's" : "Windows'"} light/dark mode<div class="note" style="margin:0">Switches between your dark pick and your light pick. With this on, click one theme in each group.</div></label><input type="checkbox" data-set="ui.themeAuto"></div>
+      <div class="setting"><label>Match ${setupWeb() ? "this device's" : "Windows'"} light/dark mode<div class="note" style="margin:0">Pick one theme in each group.</div></label><input type="checkbox" data-set="ui.themeAuto"></div>
       <div class="setting"><label>Accent colour<div class="note" style="margin:0">Buttons, highlights and the active tab. Default uses the theme's own.</div></label>
         <span class="row"><input type="color" data-set="ui.accent" style="width:46px;height:28px;padding:2px"><button data-set="ui.accent" data-value='""'>Default</button></span></div>`;
   }
@@ -101,32 +101,32 @@ function setupBody(step) {
     const side = u.navLayout === 'side';
     const opt = (v, label, text) => `<button class="setup-opt" data-setup-layout="${v}" aria-pressed="${(v === 'side') === side}">
       <span class="lay-demo ${v}" aria-hidden="true"><i class="lay-bar"></i><i class="lay-body"></i></span><b>${label}</b><span class="muted small">${text}</span></button>`;
-    return `<p>Where your tabs go. You can switch any time (Settings → Customization).</p>
-      <div class="setup-opts">${opt('top', 'Top bar', 'Tabs in a row along the top. Pages with sub-tabs show them across the top of the page.')}
-      ${opt('side', 'Side bar', 'Tabs down the left. Sub-tabs sit in small menus under their tab, and the bar folds down to icons (Ctrl+B).')}</div>
+    return `<p>Change it any time in Settings → Customization.</p>
+      <div class="setup-opts">${opt('top', 'Top bar', 'Sub-tabs across the top of the page.')}
+      ${opt('side', 'Side bar', 'Sub-tabs under their tab. Folds to icons (Ctrl+B).')}</div>
       ${side ? '<div class="setting"><label>Start with the side bar folded down to icons</label><input type="checkbox" data-set="ui.navCollapsed"></div>' : ''}`;
   }
   if (step === 'tabs') {
     const tabs = NAV_PANELS.filter(([id]) => id !== 'settings');
-    return `<p>Untick the ones you won't use. Settings always stays. ${setupPhone() ? 'Later you can bring tabs back or reorder them (long-press a tab, or Settings → Customization). On a phone the first four are along the bottom and the rest are under More.' : 'Later you can bring tabs back, drag them into any order, or right-click one for more.'}</p>
+    return `<p>Untick the ones you won't use. Settings always stays. ${setupPhone() ? 'The first four go along the bottom; the rest are under More.' : 'Drag tabs to reorder; right-click one for more.'}</p>
       <div class="setup-quick"><button data-setup-tabs="all">Show all</button></div>
       <div class="setup-list">${tabs.map(([id, label]) => setupCheck({ attr: `data-setup-tab="${id}"`, checked: !SU.hidden.has(id), icon: navIcon(id), title: label, text: esc(SETUP_TAB_NOTES[id] || '') })).join('')}</div>`;
   }
   if (step === 'buttons') {
     const b = u.buttons || {};
     const list = [
-      ['torn', 'Open Torn', setupWeb() ? 'Opens Torn in a new tab (or in Torn PDA on a phone).' : "Opens Torn in Mentat's own browser window, with tabs."],
-      ['pages', 'Pages', 'A menu of Torn pages to jump to: gym, items, travel agency and more.'],
-      ...(setupWeb() ? [] : [['chat', 'Chat', "Torn's chat in a small window of its own that can stay on top."]]),
-      ['clocks', 'Clocks', setupPhone() ? 'Torn City Time.' : 'Your time and Torn City Time (a third time zone can be added in Settings).'],
-      ['account', 'Account', "Your name, with your account settings and Sign out. Sign out is in Settings → Account either way."],
+      ['torn', 'Open Torn', setupWeb() ? 'In a new tab (or Torn PDA on a phone).' : "In Mentat's own browser window."],
+      ['pages', 'Pages', 'Gym, items, travel agency and more.'],
+      ...(setupWeb() ? [] : [['chat', 'Chat', "Torn's chat in its own window."]]),
+      ['clocks', 'Clocks', setupPhone() ? 'Torn City Time.' : 'Your time and Torn City Time.'],
+      ['account', 'Account', 'Account settings and Sign out (also in Settings → Account).'],
     ];
-    return `<p>Pick the ones you want on the top bar, or none at all.${setupWeb() ? '' : ' Ctrl+D (Torn) and Ctrl+K (chat) work either way.'}</p>
+    return `<p>${setupWeb() ? 'Any, or none.' : 'Any, or none. Ctrl+D (Torn) and Ctrl+K (chat) work either way.'}</p>
       <div class="setup-quick"><button data-setup-btns="all">All</button><button data-setup-btns="none">None</button></div>
       <div class="setup-list">${list.map(([k, title, text]) => setupCheck({ attr: `data-set="ui.buttons.${k}"`, checked: b[k] !== false, title, text: esc(text) })).join('')}</div>`;
   }
   if (step === 'alerts') {
-    return `<p>Mentat can play a sound and show a popup a little before a timer runs out. The recommended ones are ticked; press &#9654; to hear one. You can change times and sounds, or add your own, in the Alerts tab.</p>
+    return `<p>A sound and popup shortly before a timer runs out. &#9654; plays the sound. Change or add more in the Alerts tab.</p>
       <div class="setup-quick"><button data-setup-alerts="rec">Recommended</button><button data-setup-alerts="none">None</button></div>
       <div class="setup-list">${ALERT_PRESETS.map((p, i) => {
         const have = setupHasPreset(p) && !SU.added.has(i);
@@ -134,7 +134,7 @@ function setupBody(step) {
         return setupCheck({ attr: `data-setup-alert="${i}"`, checked: have || SU.alerts.has(i), disabled: have, title: what, text: esc(have ? `${when} (you have this one)` : when),
           extra: `<button type="button" class="icon-btn" data-setup-sound="${esc(p.sound)}" title="Play this sound" aria-label="Play the ${esc(what)} sound">&#9654;</button>` });
       }).join('')}</div>
-      <div class="note">Built-in "it's done" popups (energy full, landed, drug cooldown over…) are already on. Change them in Settings → Notifications.</div>`;
+      <div class="note">Built-in popups (energy full, landed, drug cooldown over…) are already on: Settings → Notifications.</div>`;
   }
   // Done: what was picked.
   const all = [...THEMES, ...LIGHT_THEMES];
@@ -152,9 +152,9 @@ function setupBody(step) {
     ['Top bar', btns.length ? esc(btns.join(', ')) : 'No buttons'],
     ['Alerts', nAlerts ? `${nAlerts} alert${nAlerts === 1 ? '' : 's'}` : 'None yet'],
   ];
-  return `<p>Mentat is ready. Everything here can be changed in Settings → Customization, and alerts in the Alerts tab.</p>
+  return `<p>Change any of it in Settings → Customization, and alerts in the Alerts tab.</p>
     <table class="data setup-summary">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
-    <p class="muted small" style="margin-top:10px">New here? The tour takes about a minute and shows where everything is.</p>`;
+    <p class="muted small" style="margin-top:10px">The tour takes about a minute.</p>`;
 }
 
 function renderSetup() {
@@ -223,11 +223,11 @@ document.addEventListener('click', e => {
     else if (act === 'skip') {
       const me = SU.me;
       setupClose();
-      toast('Setup skipped. Run it again any time from Settings → App & browser.', 7000);
+      toast('Setup skipped. Rerun it from Settings → App & browser.', 7000);
       offerTour(me);
     } else if (act === 'finish') {
       setupClose();
-      if (!S.settings.ui.tourDone) { cmd('settings.set', 'ui.tourDone', true); toast('The tour is in Settings → App & browser whenever you want it.', 6000); }
+      if (!S.settings.ui.tourDone) { cmd('settings.set', 'ui.tourDone', true); toast('The tour is in Settings → App & browser.', 6000); }
     } else if (act === 'tour') { setupClose(); startTour(); }
     return;
   }
@@ -283,6 +283,6 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   const me = SU.me;
   setupClose();
-  toast('Setup skipped. Run it again any time from Settings → App & browser.', 7000);
+  toast('Setup skipped. Rerun it from Settings → App & browser.', 7000);
   offerTour(me);
 });

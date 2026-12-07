@@ -367,7 +367,7 @@ function renderTargetsShell() {
     el.innerHTML = `
       ${navSubnav('targets', 'tgsub')}
       <div id="abroad-where" class="card" style="padding:8px 10px"></div>
-      <div class="note">Add players: on Torn's page of the people in a country, right-click a name → <b>Add all players in this list to Abroad targets</b> (while you're abroad or flying out). Players in the country you're in show as ready; anyone who leaves it is removed from this list.</div>
+      <div class="note">Add players: on Torn's page of the people in a country, right-click a name → <b>Add all players in this list to Abroad targets</b> (while abroad or flying out). Players who leave the country are removed.</div>
       <div class="row between" style="margin-top:6px">
         <label>Then by <select id="target-sort">
           <option value="status">Name</option>
@@ -456,7 +456,7 @@ function renderTargetRate(f) {
   if (!el) return;
   const s = (S.settings && S.settings.targets) || {};
   const n = f.targets.filter(t => !t.invalid).length;
-  if (!s.autoRefresh) { el.textContent = 'Auto refresh is off: targets update only when you press Refresh.'; return; }
+  if (!s.autoRefresh) { el.textContent = 'Auto refresh is off.'; return; }
   const every = Math.max(3, Number(s.interval) || 120);
   const perMin = n * 60 / every;
   // What Targets can really get: this device's allowance (less what your other Mentat devices
@@ -466,7 +466,7 @@ function renderTargetRate(f) {
   const est = `≈ ${perMin < 10 ? perMin.toFixed(1).replace(/.0$/, '') : Math.round(perMin)} calls/min for ${n} target${n === 1 ? '' : 's'} (both lists) at every ${intervalLabel(every)}`;
   if (perMin <= room) { el.innerHTML = `${est} · fine for your ${budget}/min allowance.`; return; }
   const real = Math.ceil(n * 60 / room);
-  el.innerHTML = `<b>${est}: more than your ${budget}/min allowance can take.</b> Each target will really update about every ${real < 60 ? `${real} s` : fmtDur(real)}. Torn allows 100 calls a minute across all your keys; Mentat keeps you under it by slowing down.`;
+  el.innerHTML = `<b>${est}: over your ${budget}/min allowance.</b> Each target updates about every ${real < 60 ? `${real} s` : fmtDur(real)}.`;
 }
 
 function targetRank(t, now) {
@@ -527,7 +527,7 @@ function renderAbroadTargets(f, est, sorters) {
   const left = f.left && f.left.count && sameCountry(f.left.country, here) ? f.left : null;
   $('#abroad-where').innerHTML = here
     ? `${flying ? 'Flying to' : "You're in"} <b>${esc(here)}</b> · <b>${ready}</b> ready of ${ts.length}${left ? ` · ${left.count} left ${esc(here)} and ${left.count === 1 ? 'was' : 'were'} removed (latest: ${esc(left.names.join(', '))})` : ''}`
-    : "You're in Torn. This list comes into play when you fly out: players in the country you go to show as ready.";
+    : "You're in Torn.";
   $('#target-msg').textContent = f.queue || '';
   if (!ts.length) { list.innerHTML = '<div class="empty">Nobody on the Abroad list yet.</div>'; return; }
   list.innerHTML = ts.map(t => {
@@ -543,7 +543,7 @@ function renderAbroadTargets(f, est, sorters) {
 function ffPill(e) {
   if (!e || e.ff === null || e.ff === undefined) return '';
   const cls = e.ff < 2 ? 'ok' : e.ff < 2.75 ? 'warn' : 'bad';
-  const tip = `Fair fight ${e.ff.toFixed(2)} (FFScouter${e.source ? `, ${e.source}` : ''}): higher = tougher fight, more respect.${e.bsHuman ? ` Estimated battle stats ${e.bsHuman}.` : ''}${e.distribution ? ` ${e.distribution}.` : ''}${e.updated ? ` Estimate from ${new Date(e.updated).toLocaleDateString()}.` : ''}`;
+  const tip = `FF ${e.ff.toFixed(2)} (FFScouter${e.source ? `, ${e.source}` : ''})${e.bsHuman ? ` · ${e.bsHuman} est.` : ''}${e.distribution ? ` · ${e.distribution}` : ''}${e.updated ? ` · as of ${new Date(e.updated).toLocaleDateString()}` : ''}`;
   return `<span class="pill ${cls}" title="${esc(tip)}">FF ${e.ff.toFixed(2)}${e.bsHuman ? ` · ${esc(e.bsHuman)}` : ''}</span>`;
 }
 
@@ -594,7 +594,7 @@ function renderTargets() {
     ? `${ffs.error ? `<span class="neg">${esc(ffs.error)}</span> · ` : ''}FFScouter estimates ${known}/${ts.length}${latest ? ` · ${fmtAgo(latest)}` : ''} · <a data-cmd="ffscouter.refresh">refresh</a>`
     : `<a data-goto="settings">Add your FFScouter key</a> for fair fight and stat estimates`;
 
-  if (!ts.length) { list.innerHTML = '<div class="empty">No targets yet. Add player IDs above, use the FFScouter finder below, or right-click a player link in Torn.</div>'; renderFinder(); return; }
+  if (!ts.length) { list.innerHTML = '<div class="empty">No targets yet. Add IDs above or right-click a player link in Torn.</div>'; renderFinder(); return; }
   list.innerHTML = `<div class="muted small" style="margin-bottom:4px">${ts.length} target${ts.length === 1 ? '' : 's'} · ${ts.filter(t => t.status && t.status.state === 'Okay').length} okay</div>`
     + ts.map(t => targetRow(t, est, 'home', t.status ? statusPill(t.status, t.status.until) : '')).join('');
   renderFinder();
@@ -606,7 +606,7 @@ function renderFinder() {
   if (!el) return;
   const ffs = S.features.ffscouter || {};
   if (!ffs.hasKey) {
-    el.innerHTML = '<div class="muted small">Add your FFScouter key in <a data-goto="settings">Settings → Integrations</a> to search FFScouter\'s target lists by level, fair fight and activity.</div>';
+    el.innerHTML = '<div class="muted small">Add your FFScouter key in <a data-goto="settings">Settings → Integrations</a> to search its target lists.</div>';
     return;
   }
   if (el.querySelector('form') && el.contains(document.activeElement)) return; // don't wipe while typing
@@ -726,7 +726,7 @@ function renderExtBox(st) {
   S.ext = st;
   const on = st.enabled && st.loaded;
   el.innerHTML = `
-    <div class="note" style="margin-top:0">Runs the TornTools extension you use in Chrome inside the Torn browser: its page features, settings and pop-up dashboard. Mentat works on its own copy, so your Chrome install isn't touched. TornTools keeps its own settings and API key here, so enter your key once in its settings (or use TornTools' own export/import to bring your settings over).</div>
+    <div class="note" style="margin-top:0">Runs your Chrome TornTools inside the Torn browser, from Mentat's own copy (your Chrome install isn't touched). TornTools keeps its own settings and API key here: enter your key once in its settings, or use its export/import.</div>
     <div class="setting"><label>Use TornTools in the Torn browser<div class="note" style="margin:0">${
       st.chrome ? `Found TornTools ${esc(st.chrome.version)} in Chrome (${esc(st.chrome.profile)}).` : 'TornTools was not found in Chrome on this PC.'
     }${st.installed ? ` Using a copy of ${esc(st.installed.version)}.` : ''}${st.updateAvailable ? ' <b>A newer version is in Chrome.</b>' : ''}${st.error ? ` <span class="neg">${esc(st.error)}</span>` : ''}</div></label>
@@ -737,7 +737,7 @@ function renderExtBox(st) {
       <button data-ext="update" ${st.installed && st.chrome ? '' : 'disabled'}>${st.updateAvailable ? 'Update from Chrome' : 'Re-copy from Chrome'}</button>
       <button class="danger" data-ext="remove" ${st.installed ? '' : 'disabled'}>Remove copy</button>
     </div>
-    <div class="note">TornTools' desktop notifications show as Mentat alerts. If you also use Mentat's own alerts for the same things, turn one of them off to avoid doubles. TornTools is a separate project; check its settings for what each feature does.</div>`;
+    <div class="note">TornTools' notifications show as Mentat alerts: turn off one or the other to avoid doubles. TornTools is a separate project.</div>`;
 }
 document.addEventListener('change', e => {
   if (e.target.id !== 'ext-on') return;
@@ -761,7 +761,7 @@ const URGENT_SOUNDS = [['doorbell', 'Doorbell'], ['softchime', 'Soft chime'], ['
 // Popup style choice, shared by Settings and the Alerts tab.
 function popupStyleSettings() {
   return `
-    <div class="setting"><label>Show alerts as<div class="note" style="margin:0">Mentat popups are cards in a corner of your screen that stay on top, with an Open button for the Torn page. Windows notifications use the Windows notification center (and Focus assist / Do not disturb).</div></label>
+    <div class="setting"><label>Show alerts as<div class="note" style="margin:0">Mentat popups stay on top, with an Open button. Windows notifications follow Focus assist / Do not disturb.</div></label>
       <select data-set="ui.popupStyle"><option value="app">Mentat popups</option><option value="windows">Windows notifications</option></select></div>
     <div class="setting popup-only"><label>Popups stay for</label>
       <select data-set="ui.popupSeconds" data-num><option value="6">6 seconds</option><option value="12">12 seconds</option><option value="20">20 seconds</option><option value="45">45 seconds</option><option value="120">2 minutes</option><option value="0">Until I close them</option></select></div>
@@ -794,7 +794,7 @@ function renderSettingsShell() {
       <select data-set="user.interval" data-num>${[30, 60, 120, 300].map(v => `<option value="${v}">every ${fmtDur(v)}</option>`).join('')}</select></div>
     <div class="setting"><label>Max API requests per minute</label>
       <select data-set="api.maxPerMinute" data-num>${[20, 30, 40, 60, 80].map(v => `<option value="${v}">${v}</option>`).join('')}</select></div>
-    <div class="note">Torn allows 100 requests per minute across all your keys and tools. Leave room for anything else you use.</div>
+    <div class="note">Torn's limit is 100/min across all your keys and tools.</div>
 
     <h3>Data source</h3>
     <div class="setting"><label>Where collected data is kept<div class="note" style="margin:0"><b>This PC</b>: collected while the app runs and kept here. <b>Server</b>: a Mentat sync server you run collects around the clock, and every PC you connect shows the same history and settings.</div></label>
@@ -823,9 +823,9 @@ function renderSettingsShell() {
     <div class="setting"><label>Target out of hospital</label><input type="checkbox" data-set="targets.notify"></div>
 
     <h3>Urgent popups</h3>
-    <div class="note">For alerts you mustn't miss. An urgent popup is a large card in the middle of the screen, on top of everything, that stays until you open, snooze or dismiss it. Its sound repeats until then (for up to 10 minutes). It doesn't take the keyboard, so typing elsewhere isn't interrupted. Pick which alerts are urgent:</div>
+    <div class="note">A large card on top of everything until you open, snooze or dismiss it; the sound repeats for up to 10 minutes. Doesn't take keyboard focus. Urgent alerts:</div>
     <div class="checks">${Object.entries(urgentLabels).map(([k, l]) => `<label><input type="checkbox" data-set="ui.urgent.${k}"> ${l}</label>`).join('')}</div>
-    <div class="note">A planned item can also choose for itself (Planner → edit → Reminder style), and so can each custom alert (Alerts tab, "Urgent" column).</div>
+    <div class="note">Planned items and custom alerts can set their own (Planner → edit → Reminder style; Alerts tab → Urgent).</div>
     <div class="setting"><label>Urgent sound</label><select data-set="ui.urgentSound">${URGENT_SOUNDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
     <div class="setting"><label>Repeat the sound</label><select data-set="ui.urgentRepeat" data-num><option value="0">Once only</option><option value="10">Every 10 seconds</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="120">Every 2 minutes</option></select></div>
     <div class="setting"><label>Try it</label><button data-cmd="popup.testUrgent">Show a test urgent popup</button></div>
@@ -842,7 +842,7 @@ function renderSettingsShell() {
 
     <section class="set-group" id="set-customization" aria-labelledby="set-customization-h"><h2 id="set-customization-h">Customization</h2>
     <h3>Theme</h3>
-    <div class="setting"><label>Match Windows light/dark mode<div class="note" style="margin:0">Switches between your dark pick and your light pick when Windows does. Click a theme in each group to choose them.</div></label><input type="checkbox" data-set="ui.themeAuto"></div>
+    <div class="setting"><label>Match Windows light/dark mode<div class="note" style="margin:0">Uses your dark and light picks below.</div></label><input type="checkbox" data-set="ui.themeAuto"></div>
     <div class="theme-group-label muted small">Dark</div>
     ${themeCards(THEMES)}
     <div class="theme-group-label muted small">Light</div>
@@ -851,12 +851,12 @@ function renderSettingsShell() {
       <span class="row"><input type="color" data-set="ui.accent" style="width:46px;height:28px;padding:2px"><button data-set="ui.accent" data-value='""'>Default</button></span></div>
 
     <h3>Tabs &amp; layout</h3>
-    <div class="setting"><label>Tab bar<div class="note" style="margin:0">Along the top, or down a side bar on the left (with sub-tabs in small menus under their tab).</div></label>
+    <div class="setting"><label>Tab bar<div class="note" style="margin:0">Side bar: sub-tabs sit under their tab.</div></label>
       <select data-set="ui.navLayout"><option value="top">Top bar</option><option value="side">Side bar</option></select></div>
-    <div class="setting nav-side-only"><label>Collapse the side bar to icons<div class="note" style="margin:0">Also with the &#171; button at the bottom of the side bar, or Ctrl+B.</div></label><input type="checkbox" data-set="ui.navCollapsed"></div>
-    <div class="setting"><label>Tabs<div class="note" style="margin:0">Which tabs show, in what order, and which sub-tabs get their own place on the main bar. You can also drag tabs on either bar, or right-click one. Ctrl+1…9 and Ctrl+0 open the first ten main tabs.</div></label><button data-nav-ed="reset">Reset tabs</button></div>
+    <div class="setting nav-side-only"><label>Collapse the side bar to icons<div class="note" style="margin:0">Ctrl+B or the &#171; button.</div></label><input type="checkbox" data-set="ui.navCollapsed"></div>
+    <div class="setting"><label>Tabs<div class="note" style="margin:0">Also: drag or right-click tabs on either bar. Ctrl+1…9, 0 open the first ten.</div></label><button data-nav-ed="reset">Reset tabs</button></div>
     <div id="nav-editor"></div>
-    <div class="setting"><label>Tab width<div class="note" style="margin:0">Where each tab's content sits in the window, and how wide it gets. Sub-tabs on the main bar use their tab's.</div></label><button data-set="ui.tabLayoutReset" data-value="true">Reset all</button></div>
+    <div class="setting"><label>Tab width<div class="note" style="margin:0">Sub-tabs on the main bar use their tab's.</div></label><button data-set="ui.tabLayoutReset" data-value="true">Reset all</button></div>
     <table class="data tab-layout-table">
       <tr><th>Tab</th><th>Alignment</th><th>Width</th></tr>
       ${TAB_LIST.map(([k, label]) => `<tr><td>${label}</td>
@@ -873,19 +873,19 @@ function renderSettingsShell() {
     <div class="setting"><label>Third clock time zone</label>
       <select id="clock-zone" data-set="ui.clockZone">${zoneOptions()}</select></div>
     <div class="setting"><label>24-hour clocks</label><input type="checkbox" data-set="ui.clock24"></div>
-    <div class="setting"><label>Profile pictures and faction images<div class="note" style="margin:0">Shown next to players in Targets, faction lists, war boards and Oppo Research. Pictures you haven't seen yet are looked up a few a minute at the lowest priority, so they barely touch your API limit. Some pictures are large (animated): turn this off on a slow or metered connection.</div></label><input type="checkbox" data-set="ui.avatars"></div>
+    <div class="setting"><label>Profile pictures and faction images<div class="note" style="margin:0">New pictures are looked up a few a minute, at the lowest API priority. Some are large (animated): turn off on a slow or metered connection.</div></label><input type="checkbox" data-set="ui.avatars"></div>
     <div class="setting"><label>Condensed tabs<div class="note" style="margin:0">No pictures in these tabs, and tighter rows. You can also right-click a tab.</div></label>
       <span class="row wrap" style="gap:4px 12px">${PICTURE_TABS.map(t => `<label class="row"><input type="checkbox" data-condense="${t}"> ${esc(navLabel(t))}</label>`).join('')}</span></div>
     <div class="setting"><label>Clocks in the Torn browser too<div class="note" style="margin:0">Shows the same clocks in the browser window's toolbar.</div></label><input type="checkbox" data-set="ui.browserClocks"></div>
     </section>
 
     <section class="set-group" id="set-chat" aria-labelledby="set-chat-h"><h2 id="set-chat-h">Chat window</h2>
-    <div class="note">The Chat button (Ctrl+K) opens Torn's own page and chat in a compact window with your Torn login. Links you click in it open in the Torn browser. Torn's API has no chat access, so the app doesn't read or send chat itself.</div>
-    <div class="setting"><label>Compact chat: chat only, one chat at a time<div class="note" style="margin:0">Hides the rest of Torn's page in the chat window and shows one open chat at a time, filling the window. The chat buttons along the bottom switch between your open chats (the one showing has a green ring); clicking the one showing closes it as usual. Display only: nothing is clicked or sent for you. If Torn changes its chat, this may need an update; turn it off if the chat looks wrong.</div></label><input type="checkbox" data-set="chatwin.compact"></div>
-    <div class="setting"><label>Hide Torn's chat in the Torn browser<div class="note" style="margin:0">Torn pages in the Torn browser load without the chat; use the chat window (Ctrl+K) instead. This also makes the chat bubble's new-message sign come only from the chat window. Changing it reloads your Torn tabs.</div></label><input type="checkbox" data-set="chatwin.hideInBrowser"></div>
+    <div class="note">Torn's own chat in a compact window (Ctrl+K). Links open in the Torn browser. Mentat doesn't read or send chat itself.</div>
+    <div class="setting"><label>Compact chat: chat only, one chat at a time<div class="note" style="margin:0">The buttons along the bottom switch chats (green ring = showing). Display only: nothing is clicked or sent for you. Turn it off if the chat looks wrong.</div></label><input type="checkbox" data-set="chatwin.compact"></div>
+    <div class="setting"><label>Hide Torn's chat in the Torn browser<div class="note" style="margin:0">Use the chat window (Ctrl+K) instead. Changing it reloads your Torn tabs.</div></label><input type="checkbox" data-set="chatwin.hideInBrowser"></div>
     <div class="setting"><label>Keep the chat window on top of other windows</label><input type="checkbox" data-set="chatwin.onTop"></div>
-    <div class="setting"><label>Minimizing the chat collapses it to a bubble<div class="note" style="margin:0">The bubble stays on top, can be dragged anywhere, and lights up with a count when Torn's chat plays its new-message sound. Keep chat sounds on in Torn's chat settings for this to work. Ctrl+K or the &#9472; button also collapses it.</div></label><input type="checkbox" data-set="chatwin.minimizeToBubble"></div>
-    <div class="setting"><label>Quick emojis<div class="note" style="margin:0">Shown above the chat. Click in Torn's chat box, then an emoji to type it. Paste or type the ones you use most (Win + . opens the Windows emoji panel).</div></label>
+    <div class="setting"><label>Minimizing the chat collapses it to a bubble<div class="note" style="margin:0">The bubble lights up with a count on new messages (needs Torn's chat sounds on). Ctrl+K or &#9472; also collapses it.</div></label><input type="checkbox" data-set="chatwin.minimizeToBubble"></div>
+    <div class="setting"><label>Quick emojis<div class="note" style="margin:0">Shown above the chat; click one to type it. Win + . opens the Windows emoji panel.</div></label>
       <input type="text" data-set="chatwin.emojis" style="width:220px" maxlength="300" spellcheck="false"></div>
     </section>
 
@@ -905,7 +905,7 @@ function renderSettingsShell() {
     </div>
 
     <h3>Bazaar prices</h3>
-    <div class="setting"><label>Bazaar prices from Weav3r<div class="note" style="margin:0">Community service that tracks player bazaars (Torn's API has no bazaar prices). No key or personal data is sent.</div></label><input type="checkbox" data-set="market.bazaar"></div>
+    <div class="setting"><label>Bazaar prices from Weav3r<div class="note" style="margin:0">Community bazaar tracker. No key or personal data is sent.</div></label><input type="checkbox" data-set="market.bazaar"></div>
     <div class="setting"><label>Prices from</label><select data-set="market.priceSource"><option value="both">Market + bazaars</option><option value="market">Item market</option><option value="bazaar">Bazaars</option></select></div>
 
     <h3>TornTools</h3>
@@ -918,7 +918,7 @@ function renderSettingsShell() {
     <div class="setting"><label>Open the Torn browser when the app starts</label><input type="checkbox" data-set="ui.openTornOnStart"></div>
     <div class="web-only">
       <h3>This device</h3>
-      <div class="setting win-app-only"><label>Mentat for Windows<div class="note" style="margin:0">The desktop app: Torn in its own browser window with tabs, a pop-out chat window, tabs you can pop out into bubbles that stay on top, and alerts while it runs in the tray. Same sign-in, and your settings and plan follow you.</div></label><a class="btn primary" href="/download" data-winapp>Download the Windows app</a></div>
+      <div class="setting win-app-only"><label>Mentat for Windows<div class="note" style="margin:0">Torn browser with tabs, pop-out chat, bubbles and tray alerts. Same sign-in; your settings and plan come with you.</div></label><a class="btn primary" href="/download" data-winapp>Download the Windows app</a></div>
       <div class="setting"><label>Alerts as notifications<div class="note" style="margin:0" id="web-notify-note">Your browser shows Mentat's alerts (landing, chain, full bars, cooldowns) as notifications while Mentat is open.</div></label><button data-web="notify">Allow notifications</button></div>
       <div class="setting"><label>Alerts while Mentat is closed<div class="note" style="margin:0" id="push-note">Landing, the chain timer, full bars and cooldowns on this phone or computer even when Mentat isn't open. Your API key is then kept on the Mentat server, encrypted, and used only to check your own bars, cooldowns, travel and chain (about once a minute) for these alerts. Turning this off deletes it.</div></label><button data-web="push">Turn on</button></div>
       <div class="checks" id="push-prefs" hidden>
@@ -928,17 +928,17 @@ function renderSettingsShell() {
         <label><input type="checkbox" data-push-pref="booster"> Booster cooldown over</label><label><input type="checkbox" data-push-pref="medical"> Medical cooldown over</label>
       </div>
       <div class="row" id="push-actions" hidden style="margin:4px 0 8px"><button data-web="push-test">Send a test alert</button><span class="muted small" id="push-status"></span></div>
-      <div class="setting"><label>Open Torn links in Torn PDA<div class="note" style="margin:0">Automatic: on Android, Torn links open in Torn PDA when it's installed and in the browser when it isn't. iPhones can't tell, so pick "Always" there if you have Torn PDA.</div></label>
+      <div class="setting"><label>Open Torn links in Torn PDA<div class="note" style="margin:0">Automatic works on Android only. On iPhone pick "Always" if you have Torn PDA.</div></label>
         <select data-set="ui.pdaLinks"><option value="auto">Automatic (Android)</option><option value="on">Always: I have Torn PDA</option><option value="off">Never: open in the browser</option></select></div>
       <div class="setting"><label>Install Mentat as an app<div class="note" style="margin:0" id="web-install-note">Adds Mentat to your home screen or desktop, opening full screen like an app.</div></label><button data-web="install">Install</button></div>
       <div class="setting"><label>Mentat tools for Torn PDA and browsers<div class="note" style="margin:0">War board, Mugger and Deal finder as scripts on your Torn pages, one by one or all in one, with on/off switches.</div></label><a href="/pda/" target="_blank" rel="noopener">See the tools</a></div>
     </div>
     <h3>Updates</h3>
     <div id="updates-box"></div>
-    <div class="setting"><label>Check for updates automatically<div class="note" style="margin:0">New versions come from the Mentat server, download in the background and install when you restart Mentat.</div></label><input type="checkbox" data-set="updates.auto"></div>
-    <div class="setting"><label>The Mentat tour<div class="note" style="margin:0">A one-minute look at where everything is: tabs, pop-outs and bubbles, the Torn browser, chat and clocks.</div></label><button data-tour="replay">Show the tour</button></div>
-    <div class="setting"><label>First-run setup<div class="note" style="margin:0">Colours, top or side tabs, which tabs and top bar buttons you want, and a starter set of alerts, in a few quick steps.</div></label><button data-setup-open>Run the setup again</button></div>
-    <div class="setting"><label>Minimizing a popped-out tab collapses it to a bubble<div class="note" style="margin:0">Right-click any tab and pick "Pop out" to give it its own window. Its bubble stays on top, can be dragged anywhere, and shows a live badge for some tabs (chain timer, energy or landing time, targets okay, war lead).</div></label><input type="checkbox" data-set="popouts.minimizeToBubble"></div>
+    <div class="setting"><label>Check for updates automatically<div class="note" style="margin:0">From the Mentat server; installs when you restart Mentat.</div></label><input type="checkbox" data-set="updates.auto"></div>
+    <div class="setting"><label>The Mentat tour<div class="note" style="margin:0">About a minute.</div></label><button data-tour="replay">Show the tour</button></div>
+    <div class="setting"><label>First-run setup<div class="note" style="margin:0">Colours, tab layout, top bar buttons and starter alerts.</div></label><button data-setup-open>Run the setup again</button></div>
+    <div class="setting"><label>Minimizing a popped-out tab collapses it to a bubble<div class="note" style="margin:0">Right-click a tab → Pop out. Some bubbles show a live badge (chain timer, energy or landing time, targets okay, war lead).</div></label><input type="checkbox" data-set="popouts.minimizeToBubble"></div>
     <div class="note desktop-only">Links in these tools always open as new tabs in the Torn browser window.<br>
       Tools window: Ctrl+1…9, 0 open the main tabs in their order · Ctrl+B collapse the side bar · Ctrl+D show Torn · Ctrl+T new Torn tab.<br>
       Torn browser: Ctrl+T new tab · Ctrl+W close · Ctrl+Tab switch · Ctrl+L address · Ctrl+D tools · Ctrl +/−/0 zoom · F5 reload · F11 full screen</div>
@@ -1022,7 +1022,7 @@ function renderFFSAccount() {
   const f = S.features.ffscouter || {};
   const a = f.account;
   el.innerHTML = f.hasKey
-    ? `<div class="row between"><span>Connected${a ? ` · <span class="muted">${a.premium ? `premium${a.premiumUntil ? ` until ${new Date(a.premiumUntil).toLocaleDateString()} · a reminder pops up 24 hours before, on whichever device you're using (checked every 6 hours)` : ''}` : 'free account (checked again every hour)'}</span>` : ''}${a && a.policyUpdate ? ' · <span class="neg">FFScouter\'s data policy changed; please re-read it on their site</span>' : ''}</span><button class="danger" data-cmd="ffscouter.removeKey">Remove</button></div>`
+    ? `<div class="row between"><span>Connected${a ? ` · <span class="muted">${a.premium ? `premium${a.premiumUntil ? ` until ${new Date(a.premiumUntil).toLocaleDateString()} · reminder 24 h before` : ''}` : 'free account'}</span>` : ''}${a && a.policyUpdate ? ' · <span class="neg">FFScouter\'s data policy changed; please re-read it on their site</span>' : ''}</span><button class="danger" data-cmd="ffscouter.removeKey">Remove</button></div>`
     : `<div class="muted">${f.error ? `<span class="neg">${esc(f.error)}</span>` : 'No FFScouter key saved.'}</div>`;
   $('#ffs-key-form').hidden = !!f.hasKey;
 }
@@ -1044,9 +1044,9 @@ function renderUpdates() {
   const txt = {
     source: 'Running from source: updates come from your own copy.',
     idle: 'Not checked yet.',
-    checking: 'Checkingâ€¦',
+    checking: 'Checking…',
     current: `Up to date${u.checkedAt ? ` (checked ${fmtAgo(u.checkedAt)})` : ''}.`,
-    downloading: `Downloading version ${esc(u.latest)}â€¦ ${u.percent || 0}%`,
+    downloading: `Downloading version ${esc(u.latest)}… ${u.percent || 0}%`,
     available: `Version ${esc(u.latest)} is out.`,
     ready: `Version ${esc(u.latest)} is ready.`,
     error: `<span class="neg">${esc(u.error)}</span>`,
@@ -1075,7 +1075,7 @@ document.addEventListener('click', e => {
     const u = S.features.updates || {};
     if (a === 'check') cmd('updates.check');
     else if (a === 'install') cmd('updates.install');
-    else if (a === 'later') { prefs.set('updates.dismissed', u.latest); renderUpdates(); if (u.status === 'ready') toast('It installs by itself the next time you quit Mentat.', 6000); }
+    else if (a === 'later') { prefs.set('updates.dismissed', u.latest); renderUpdates(); if (u.status === 'ready') toast('Installs when you quit Mentat.', 6000); }
     return;
   }
   const x = e.target.closest('[data-open-ext]');
@@ -1152,7 +1152,7 @@ function renderSync() {
     $('#sync-form-note').textContent = server ? '' : 'Connecting switches this PC to the server.';
   }
   if (!server) {
-    box.innerHTML = `<div class="note">Collecting on this PC.${y.url ? ` Saved server: ${esc(y.url)} · <a data-sync="forget">forget it</a>` : " To run your own server (Node.js, no extra packages), see server/README.md in the app's source."}</div>`;
+    box.innerHTML = `<div class="note">Collecting on this PC.${y.url ? ` Saved server: ${esc(y.url)} · <a data-sync="forget">forget it</a>` : ' Own server: see server/README.md.'}</div>`;
     return;
   }
   const s = y.server;
@@ -1180,7 +1180,7 @@ function renderSync() {
     rows.push(['Cloud backup', !cb.configured ? '<span class="muted">not set up on the server yet</span>'
       : `${cb.lastSuccess ? `last copy ${when(cb.lastSuccess * 1000)}${cb.lastSize ? ` (${(cb.lastSize / 1048576).toFixed(1)} MB${cb.copies != null ? `, ${cb.copies} kept` : ''})` : ''}` : 'no copy yet'}${cb.bucket ? ` · bucket ${esc(cb.bucket)}` : ''}${cb.lastError ? ` · <span class="neg">${esc(cb.lastError)}</span>` : ''}`]);
   }
-  rows.push(['Settings', y.pending ? `${y.pending} change${y.pending === 1 ? '' : 's'} waiting to send` : 'in sync (targets, alerts, watched items, appearance and more)']);
+  rows.push(['Settings', y.pending ? `${y.pending} change${y.pending === 1 ? '' : 's'} waiting to send` : 'in sync']);
   const up = y.upload;
   const upNote = !up ? '' : up.running ? ` Sending… (${up.done.length}/5)` : up.error ? ` <span class="neg">${esc(up.error)}</span>` : ` Done ${fmtAgo(up.at)}.`;
   box.innerHTML = `
@@ -1411,7 +1411,7 @@ function initPopout() {
   bar.id = 'pop-bar';
   bar.innerHTML = `<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">${navIcon(NAV_POP)}</svg><b>${esc(navLabel(NAV_POP))}</b><span class="spacer"></span>
     <button data-pop-act="top" title="Keep this window on top of other windows">On top</button>
-    <button data-pop-act="collapse" title="Collapse to a bubble (minimizing does this too)">Bubble</button>
+    <button data-pop-act="collapse" title="Collapse to a bubble">Bubble</button>
     <button data-pop-act="main" title="Show this tab in the tools window">Tools window</button>`;
   document.body.prepend(bar);
   bar.addEventListener('click', e => {

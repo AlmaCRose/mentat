@@ -43,7 +43,7 @@ function updateStackNag() {
   if (el.hidden || !el.firstChild) { el.innerHTML = stackNagHtml(); el.hidden = false; }
   const h = Math.floor(left / 3600e3), m = Math.floor((left % 3600e3) / 60e3);
   const when = new Date(r.start).toUTCString().slice(0, 3) + ' ' + new Date(r.start).toISOString().slice(11, 16);
-  const tip = `Ranked war starts in ${h}h ${String(m).padStart(2, '0')}m (${when} TCT). You should be stacking! Click for the War tab.`;
+  const tip = `Ranked war starts in ${h}h ${String(m).padStart(2, '0')}m (${when} TCT)`;
   el.title = tip;
   el.setAttribute('aria-label', `You should be stacking: ranked war starts in ${h} hours ${m} minutes`);
 }

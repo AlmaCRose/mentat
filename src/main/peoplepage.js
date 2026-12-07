@@ -18,17 +18,34 @@ function mentatPeople(tag) {
   if (window.__mentatPeople) return 1;
   window.__mentatPeople = true;
   const MARK = 'data-mentat-mug';
+  // Where the buttons and pills go (the user's report, 2026-12-07: on a phone they ran over Torn's
+  // status and level): beside the name on a wide row; on a narrow one, a line of their own at the
+  // bottom of the player's row. Table rows keep them beside the name.
+  const INLINE_CSS = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
+  const LINE_CSS = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;width:100%;flex-basis:100%;box-sizing:border-box;padding:4px 6px;clear:both;';
+  function placeRowBox(row, a, box) {
+    const narrow = row.tagName !== 'TR' && row.getBoundingClientRect().width < 640;
+    const want = narrow ? 'line' : 'inline';
+    if (box.dataset.place === want && (narrow ? box.parentElement === row && box === row.lastElementChild : box.previousElementSibling === a)) return;
+    box.dataset.place = want;
+    box.style.cssText = narrow ? LINE_CSS : INLINE_CSS;
+    if (narrow) row.appendChild(box);
+    else a.insertAdjacentElement('afterend', box);
+  }
   const PROTECT = 12 * 3600e3;
   const PB = 'font:600 11px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;padding:0 6px;border-radius:5px;cursor:pointer;text-decoration:none;';
   let mugged = {};
   let picked = 0;
   let info = {}; // id -> { s: score (null = not in the database), l: 'H' | 'M' | 'L' | '', tip, bs, b, ff, bc/bp/bl: stats band, pr: 's' | 'm', pt, jb }
   let opts = { sort: 'torn', show: 'all', hideMugged: false }; // the sort/filter bar (kept by the app)
+  let note = null; // the country's main cash item and its shop (mugger.js cashNote)
   let sentIds = '';
   let seq = 0;
   const RANK = { H: 3, M: 2, L: 1 };
-  const SORTS = [['torn', "Torn's order"], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
-  const SHOWS = [['all', 'Everyone'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  const SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
+  const SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  const M = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
+  const hm = t => tct(t);
   const LC = { H: '#9fde8e', M: '#ffcf8f', L: '#ff8a84' };
   // Estimated stats coloured as on the war board (WTFight's bands, vs your stats; mugger.js estBand).
   const BC = { g0: '#80868d', g1: '#9fb1c4', g2: '#cfd3d8', w: '#ffffff', gn: '#4cd964', bl: '#4a90ff', or: '#ff9a2e', rd: '#ff4545' };
@@ -50,7 +67,7 @@ function mentatPeople(tag) {
     for (const [row, x] of seen) { const k = row.parentElement; if (!byParent.has(k)) byParent.set(k, []); byParent.get(k).push([row, x]); }
     return [...byParent.values()].filter(g => g.length >= 2);
   }
-  const facts = id => { const i = info[id] || {}; return { known: i.s !== null && i.s !== undefined, score: i.s !== null && i.s !== undefined ? i.s : -1, lv: RANK[i.l] || 0, bs: i.b || Infinity, mugged: !!(mugged[id] && Date.now() - mugged[id] < PROTECT) || i.pr === 's' }; }; // mugged by you, or a scan saw them "Mugged by" (the user, 2026-12-06)
+  const facts = id => { const i = info[id] || {}; return { known: i.s !== null && i.s !== undefined, score: i.s !== null && i.s !== undefined ? i.s : -1, lv: RANK[i.l] || 0, bs: i.b || Infinity, mugged: !!(mugged[id] && Date.now() - mugged[id] < PROTECT) || i.pr === 's', cash: (i.ca || 0) * (i.cc || 0), likelyCash: !!i.ca && (i.cc || 0) >= 0.3 }; }; // mugged by you, or a scan saw them "Mugged by" (the user, 2026-12-06)
   // The sort/filter bar above the list: sorting moves the rows, hiding sets them out of view, and
   // "Torn's order" puts them back as they first came.
   function bar(group) {
@@ -64,12 +81,22 @@ function mentatPeople(tag) {
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
       b.innerHTML = `<b style="color:#e9cf9f">Mentat</b><label>Sort <select data-mentat-psort style="${sel}">${SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label>Show <select data-mentat-pshow style="${sel}">${SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
-        + `<label title="Hides who you mugged and who a scan this trip saw in hospital &quot;Mugged by&quot; someone, until their protection ends"><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span>`;
+        + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', b);
     }
     b.querySelector('[data-mentat-psort]').value = opts.sort;
     b.querySelector('[data-mentat-pshow]').value = opts.show;
     b.querySelector('[data-mentat-phide]').checked = !!opts.hideMugged;
+    // While the country's main cash item is sold out, anyone here to buy it waits holding the cash
+    // (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
+    const nb = b.querySelector('[data-mentat-pnote]');
+    const sh = note && note.shop;
+    const txt = !note ? '' : sh && sh.stock === 0
+      ? `${note.item} sold out${sh.soldOutSince ? ` since ${hm(sh.soldOutSince)}` : ''}${sh.next ? ` · restock ~${hm(sh.next)} TCT` : ''} · ${M(note.amt)} a load`
+      : `${note.item} in stock${sh && sh.stock ? ` (${sh.stock})` : ''}${sh && sh.next ? ` · restock ~${hm(sh.next)} TCT` : ''}`;
+    const tip = note ? `Main buy here (${Math.round(note.share * 100)}% of shop sales) · ${note.n} × ${M(note.cost)}` : '';
+    if (nb.textContent !== txt) { nb.textContent = txt; nb.title = tip; }
+    nb.style.display = txt ? '' : 'none';
     return b;
   }
   function arrange(group) {
@@ -79,7 +106,7 @@ function mentatPeople(tag) {
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = facts(id);
-      const ok = (opts.show === 'all' || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged);
+      const ok = (opts.show === 'all' || (opts.show === 'cash' && f.likelyCash) || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged);
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -89,6 +116,7 @@ function mentatPeople(tag) {
     if (c.textContent !== ct) c.textContent = ct;
     const torn = x => Number(x[0].getAttribute('data-mentat-i'));
     const by = {
+      cash: (x, y) => facts(y[1].id).cash - facts(x[1].id).cash,
       score: (x, y) => facts(y[1].id).score - facts(x[1].id).score,
       buys: (x, y) => (facts(y[1].id).lv - facts(x[1].id).lv) || (facts(y[1].id).score - facts(x[1].id).score),
       stats: (x, y) => facts(x[1].id).bs - facts(y[1].id).bs,
@@ -110,29 +138,30 @@ function mentatPeople(tag) {
       if (!box) {
         box = document.createElement('span');
         box.setAttribute(MARK, String(id));
-        box.style.cssText = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
-        a.insertAdjacentElement('afterend', box);
       }
+      placeRowBox(row, a, box);
       const t = mugged[id] && Date.now() - mugged[id] < PROTECT ? mugged[id] : 0;
       const inf = info[id];
-      const key = `${id}|${t}|${picked === id}|${inf ? `${inf.s}|${inf.l}${inf.bs}${inf.ff}${inf.bc || ''}|${inf.pr || ''}${inf.jb ? 'j' : ''}` : ''}`;
+      const key = `${id}|${t}|${picked === id}|${inf ? `${inf.s}|${inf.l}${inf.bs}${inf.ff}${inf.bc || ''}|${inf.pr || ''}${inf.jb ? 'j' : ''}|${inf.ca || ''}${inf.ck || ''}` : ''}`;
       if (box.dataset.k === key) continue;
       box.dataset.k = key;
       box.innerHTML = `<button type="button" data-mentat-pick="${id}" title="Show in Mentat's Mugger tab" style="${PB}background:${picked === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
         + `<a href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Open the attack page" style="${PB}background:#7a2a24;color:#fff;border:1px solid #c4554e;">Attack</a>`
-        + (inf && inf.bs ? `<span title="FFScouter: estimated battle stats ${inf.bs}${inf.bc ? `, ${pct(inf.bp)} of yours (the ${inf.bl} band)` : ' (your own stats not read yet, so not coloured)'}${inf.ff !== null && inf.ff !== undefined ? `; fair fight ${Number(inf.ff).toFixed(2)}` : ''}" style="${PB}cursor:default;background:#2c2924;color:${(inf.bc && BC[inf.bc]) || '#cfd3d8'};${inf.bc === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${inf.bs}</span>` : '')
+        + (inf && inf.bs ? `<span title="${inf.bs} est.${inf.bc ? ` · ${pct(inf.bp)} of yours` : ''}${inf.ff !== null && inf.ff !== undefined ? ` · FF ${Number(inf.ff).toFixed(2)}` : ''}" style="${PB}cursor:default;background:#2c2924;color:${(inf.bc && BC[inf.bc]) || '#cfd3d8'};${inf.bc === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${inf.bs}</span>` : '')
         + (!inf ? `<span title="Reading the market database…" style="${PB}cursor:default;background:#2c2924;color:#a99d8c;border:1px solid #6b6052;">…</span>`
           : inf.s === null || inf.s === undefined ? `<span title="Not in the market database" style="${PB}cursor:default;background:#2c2924;color:#a99d8c;border:1px solid #6b6052;">N/A</span>`
             : `<span title="${String(inf.tip || '').replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:#2c2924;color:#f6f1e9;border:1px solid #6b6052;">${inf.s}${inf.l ? ` <b style="color:${LC[inf.l]}">${inf.l}</b>` : ''}</span>`)
         // What your scans this trip found (kept until you leave): mug protection and a 7★ Clothing Store job.
         + (inf && inf.pr && !(t && inf.pr === 's') ? `<span title="${String(inf.pt || '').replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:${inf.pr === 's' ? '#45201d' : '#3a2c14'};color:${inf.pr === 's' ? '#ff9d96' : '#ffcf8f'};border:1px solid ${inf.pr === 's' ? '#c4554e' : '#b8893a'};">${inf.pr === 's' ? 'Mug prot.' : 'Prot.?'}</span>` : '')
         + (inf && inf.jb ? `<span title="${String(inf.jb).replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">7★ Clothing</span>` : '')
+        // Likely cash: a load of what they buy here (their record), or a best guess ("?").
+        + (inf && inf.ca ? `<span title="${String(inf.ct || '').replace(/"/g, '&quot;')}" style="${PB}cursor:default;background:#2c2924;color:${inf.ck === 'g' ? '#ffcf8f' : '#9fde8e'};border:1px ${inf.ck === 'g' ? 'dashed' : 'solid'} #6b6052;">${M(inf.ca)}${inf.ck === 'g' ? '?' : ''}</span>` : '')
         + (t ? `<span title="You mugged them ${ago(t)}: protected until ${tct(t + PROTECT)} TCT" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">✓ mugged</span>` : '');
     }
     for (const g of groups) arrange(g);
   }
   // main.js passes in who you've mugged (the last 12 hours) and who's picked.
-  window.__mentatPeopleSet = (m, p, i, o) => { mugged = m || {}; picked = Number(p) || 0; if (i) info = i; if (o) opts = { ...opts, ...o }; decorate(); };
+  window.__mentatPeopleSet = (m, p, i, o, n) => { mugged = m || {}; picked = Number(p) || 0; if (i) info = i; if (o) opts = { ...opts, ...o }; if (n !== undefined) note = n; decorate(); };
   document.addEventListener('change', e => {
     const el = e.target;
     if (!el || !el.closest || !el.closest('[data-mentat-bar]')) return;
@@ -157,6 +186,6 @@ function mentatPeople(tag) {
 }
 
 const peopleScript = () => `(${mentatPeople.toString()})(${JSON.stringify(PEOPLE_TAG)})`;
-const peopleUpdate = (mugged, picked, info, opts) => `window.__mentatPeopleSet && window.__mentatPeopleSet(${JSON.stringify(mugged || {})}, ${Number(picked) || 0}, ${JSON.stringify(info || {})}, ${JSON.stringify(opts || null)}); 1`;
+const peopleUpdate = (mugged, picked, info, opts, note) => `window.__mentatPeopleSet && window.__mentatPeopleSet(${JSON.stringify(mugged || {})}, ${Number(picked) || 0}, ${JSON.stringify(info || {})}, ${JSON.stringify(opts || null)}${note === undefined ? '' : `, ${JSON.stringify(note)}`}); 1`;
 
 module.exports = { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate, mentatPeople };

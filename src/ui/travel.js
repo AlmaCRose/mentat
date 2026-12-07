@@ -296,12 +296,11 @@ function histItemFor(c, t) {
 }
 function restockHistoryShell(M, c, t) {
   const id = histItemFor(c, t);
-  const T = M.T;
   const hours = c.since ? (Date.now() - c.since) / 3600e3 : 0;
   const items = [...c.items].sort((a, b) => ((b.stats && b.stats.restockCount) || 0) - ((a.stats && a.stats.restockCount) || 0) || a.name.localeCompare(b.name));
   return `<div class="row between wrap" style="margin-top:12px"><b>Restock history in ${esc(c.name)}</b>
       <label class="small row">Item <select data-thist="${c.code}">${items.map(i => `<option value="${i.id}" ${i.id === id ? 'selected' : ''}>${esc(i.name)} (${num((i.stats && i.stats.restockCount) || 0)} restocks)</option>`).join('')}</select></label></div>
-    <div class="muted small">${hours >= 48 ? `${(hours / 24).toFixed(1)} days` : `${hours.toFixed(1)} h`} of YATA readings ${T.fromServer ? 'collected by your Mentat server' : 'collected by this app'} (kept for 4 days).</div>
+    <div class="muted small">${hours >= 48 ? `${(hours / 24).toFixed(1)} days` : `${hours.toFixed(1)} h`} of YATA readings · kept 4 days</div>
     <div class="cols2 thist">
       <div><div class="chart-title">Stock over time</div><div id="thist-stock"></div></div>
       <div><div class="chart-title" id="restock-hist-title">When it restocks (minute of the hour, TCT)</div><div id="restock-hist"></div></div>
@@ -330,12 +329,12 @@ function drawRestockHist(M, code) {
   const recent = (st.restocks || []).slice(-8).reverse();
   // Sold out with no prediction: say how long, and whether that's late for this item.
   const outSince = !cad && st.zeroSince ? (st.lastPositive ? (st.lastPositive + st.zeroSince) / 2 : st.zeroSince) : 0;
-  const late = outSince && st.selloutDelay ? `; it usually restocks ${fmtMin(st.selloutDelay.delay / 60000)} after selling out, so it's running late` : '';
+  const late = outSince && st.selloutDelay ? ` · usually back ${fmtMin(st.selloutDelay.delay / 60000)} after selling out · late` : '';
   const ra = $('#thist-ra');
   if (ra) ra.innerHTML = restockAlerts(`${c.code}:${it.id}`, `${it.name} in ${c.name}`);
   const list = $('#thist-list');
   if (list) {
-    list.innerHTML = `<div class="muted small" style="margin-top:4px">${cad ? `Restocks ${cadText(cad)}${cad.kind === 'sellout' && cad.soldOut ? ' (sold out now)' : ''}, ${cad.confidence} confidence${next.length ? ` · next ~${next.map(tct).join(', ')} ±${Math.ceil(cad.uncertainty / 60000)}m` : ''}` : outSince ? `Sold out since ${tct(outSince)} (${fmtMin((Date.now() - outSince) / 60000)} ago)${late}` : 'Not enough restocks of this item yet to time it'}${st.size ? ` · typical restock ${num(Math.round(st.size))}` : ''}${st.stay ? ` · lasts about ${fmtMin(st.stay / 60000)}` : ''} · ${num(st.restockCount || 0)} restocks seen</div>
+    list.innerHTML = `<div class="muted small" style="margin-top:4px">${cad ? `Restocks ${cadText(cad)}${cad.kind === 'sellout' && cad.soldOut ? ' (sold out now)' : ''}, ${cad.confidence} confidence${next.length ? ` · next ~${next.map(tct).join(', ')} ±${Math.ceil(cad.uncertainty / 60000)}m` : ''}` : outSince ? `Sold out since ${tct(outSince)} (${fmtMin((Date.now() - outSince) / 60000)} ago)${late}` : 'Not enough restocks to time yet'}${st.size ? ` · typical restock ${num(Math.round(st.size))}` : ''}${st.stay ? ` · lasts about ${fmtMin(st.stay / 60000)}` : ''} · ${num(st.restockCount || 0)} restocks seen</div>
       ${recent.length ? `<table class="data thist-recent"><tr><th>Latest restocks (TCT)</th><th class="num">Before</th><th class="num">After</th></tr>${recent.map(x => `<tr><td>${new Date(x.to).toUTCString().slice(5, 11)} ${tct(x.from)}${x.to - x.from > 60000 ? `–${tct(x.to)}` : ''}</td><td class="num">${num(x.before)}</td><td class="num">${num(x.after)}</td></tr>`).join('')}</table>` : ''}`;
   }
   // Stock over everything collected (from the readings this device holds: your server's when synced).
@@ -360,9 +359,9 @@ function plannedTrip(code, leaveAt) {
 function planButton(t, itemId = 0, restockAt = 0) {
   const now = t.leaveAt - Date.now() < MINUTE;
   const at = now ? NEXT_MINUTE() : Math.round(t.leaveAt / MINUTE) * MINUTE;
-  if (plannedTrip(t.country.code, at)) return '<button class="tplan added" data-tplanopen title="This trip is in your Planner. Click to open the Planner.">✓ In planner</button>';
+  if (plannedTrip(t.country.code, at)) return '<button class="tplan added" data-tplanopen title="Open the Planner">✓ In planner</button>';
   const id = itemId || (t.inbound.lines[0] ? t.inbound.lines[0].id : 0);
-  return `<button class="tplan" data-tplan="${t.country.code}|${now ? 'now' : at}|${id}|${restockAt || 0}" title="Add this trip to your Planner: leave ${now ? 'now' : tct(at)} (TCT) for ${esc(t.country.name)}">Add to planner</button>`;
+  return `<button class="tplan" data-tplan="${t.country.code}|${now ? 'now' : at}|${id}|${restockAt || 0}" title="Leave ${now ? 'now' : `${tct(at)} TCT`} for ${esc(t.country.name)}">Add to planner</button>`;
 }
 async function addTripToPlan(btn) {
   const [code, when, itemStr, restockStr] = btn.dataset.tplan.split('|');
@@ -387,7 +386,7 @@ async function addTripToPlan(btn) {
     btn.removeAttribute('data-tplan');
     btn.setAttribute('data-tplanopen', '');
     btn.textContent = '✓ In planner';
-    btn.title = 'This trip is in your Planner. Click to open the Planner.';
+    btn.title = 'Open the Planner';
     btn.disabled = false;
     toast(`Added to the Planner: trip to ${country ? country.name : code}, leave ${tct(at)} TCT.`, 4000);
   } catch (ex) { btn.disabled = false; toast(ex.message || String(ex)); }
@@ -481,7 +480,7 @@ function renderTimed(body, M) {
       <div class="stat"><div class="k">Items with a known timer</div><div class="v">${itemsOwn} / ${itemsAll}</div></div>
       <div class="stat"><div class="k">Timed from selling out</div><div class="v">${itemsSellout}</div><div class="small muted">restock a set time after selling out</div></div>
     </div>
-    ${hours < 24 ? `<div class="note" style="margin-top:0">Still learning. Restock timing is measured from YATA readings every 2 minutes ${T.fromServer ? "by your sync server, around the clock" : "while this app runs (it keeps collecting in the system tray)"}. Predictions marked <i>low</i> are early guesses; after a day or two most items reach <i>medium</i> or <i>high</i>.</div>` : ''}
+    ${hours < 24 ? `<div class="note" style="margin-top:0">Still learning · readings every 2 min ${T.fromServer ? 'on your sync server' : 'while the app runs (tray included)'} · <i>low</i> = early guess; most items reach <i>medium</i> or <i>high</i> in a day or two.</div>` : ''}
     <div class="grid3" style="margin:8px 0" ${focus ? 'hidden' : ''}>
       <div class="stat"><div class="k">Best timed trip (next 6h)</div><div class="v">${bestTimed ? `${esc(bestTimed.country.name)} · leave ${tct(bestTimed.leaveAt)}` : '–'}</div><div class="small ${bestTimed ? 'pos' : 'muted'}">${bestTimed ? `${money(bestTimed.profit, true)} expected` : 'waiting for restock data'}</div></div>
       <div class="stat"><div class="k">Best if you leave now</div><div class="v">${bestNow ? esc(bestNow.country.name) : '–'}</div><div class="small ${bestNow ? 'pos' : 'muted'}">${bestNow ? `${money(bestNow.profit, true)} expected` : ''}</div></div>
@@ -502,7 +501,7 @@ function renderTimed(body, M) {
       <tr><th>Leave</th><th>Destination</th><th>Land</th><th>Bring home</th><th class="num">Profit</th><th class="num">Per hour</th><th>Based on</th><th><span class="sr-only">Planner</span></th></tr>
       ${trips.slice(0, 40).map(tripRow).join('') || '<tr><td colspan="8" class="muted">No profitable trips found yet.</td></tr>'}
     </table></div>
-    <div class="note">Each timed trip lands a moment after a predicted restock (after its uncertainty has passed, but well before it usually sells out). Expected stock = typical restock size minus what usually sells before you land. Profit includes selling abroad when that's turned on, minus the ticket.</div>
+    <div class="note">Profit after the ticket, plus selling abroad when on.</div>
 
     <h3>Restock rhythm ${focus ? `for ${esc(abroad.get(focus).name)}` : 'by item'}</h3>
     <div class="table-wrap"><table class="data">
@@ -520,7 +519,7 @@ function renderTimed(body, M) {
           <td>${cad ? confPill(cad.confidence) : ''}</td></tr>`;
       }).join('')}
     </table></div>
-    <div class="note">Every item in every country has its own restock timer. For most, it starts when the item sells out: it restocks a set time later ("55m after selling out"), so a sold-out item's return can be timed to within a few minutes. Items that rarely sell out are timed from their usual gap between restocks. "Lasts" = how long stock usually stays after a restock before selling out: the window you need to land in.</div>`;
+    <div class="note">"Lasts" = how long stock usually stays after a restock: the window to land in.</div>`;
   if (open) drawRestockHist(M, open.split('@')[0]);
 }
 
@@ -544,7 +543,7 @@ function focusSummary(M, id, info, trips) {
       <div class="stat"><div class="k">Price</div><div class="v">${cheapestAbroad ? `${money(cheapestAbroad.i.cost)} in ${esc(cheapestAbroad.c.name)}` : '–'}</div>
         <div class="small">sells for ${money(sell)} at home · <span class="${signClass(cheapestAbroad ? sell - cheapestAbroad.i.cost : 0)}">${cheapestAbroad ? `${money(sell - cheapestAbroad.i.cost)} each` : ''}</span></div></div>
     </div>
-    <div class="note" style="margin-top:0">Sold in ${places.map(p => `${esc(p.c.name)} (${num(p.i.quantity)} in stock now)`).join(', ')}. Trips below are timed to land just after its restocks${places.length > 1 ? ' in each country' : ''}; it goes in the plan first, even if it doesn't sell at a profit at home.</div>`;
+    <div class="note" style="margin-top:0">Sold in ${places.map(p => `${esc(p.c.name)} (${num(p.i.quantity)} in stock now)`).join(', ')} · planned first, even at a loss</div>`;
 }
 
 function riskPill(r) {
@@ -640,7 +639,7 @@ function renderPlan(body, M) {
         </tr>
         ${open === t.country.code ? `<tr class="detail"><td colspan="${M.ts.outbound ? 10 : 9}">${tripDetail(M, t)}</td></tr>` : ''}`).join('')}
     </table></div>
-    <div class="note">Trip profit = items you bring home (sold at ${M.ts.sellMode === 'live' ? 'the cheapest current listing' : 'market value'}) ${M.ts.outbound ? '+ items you sell abroad ' : ''}− ticket. Per hour uses the round trip (2 × flight). Stock at landing uses YATA's last reading minus the sell rate measured on this PC; it gets more accurate the longer the app runs.</div>`;
+    <div class="note">Trip profit = bring home (at ${M.ts.sellMode === 'live' ? 'cheapest listing' : 'market value'}) ${M.ts.outbound ? '+ sell abroad ' : ''}− ticket · per hour over the round trip</div>`;
   if (open) drawRestockHist(M, open);
 }
 
@@ -681,15 +680,15 @@ function tripDetail(M, t) {
         : '<div class="muted">Nothing profitable expected in stock when you land.</div>'}
       ${M.ts.outbound ? `<div style="margin-top:10px"><b>Take out and sell abroad</b></div>
         ${outLines ? `<table class="data"><tr><th>Item</th><th class="num">Qty</th><th class="num">Buy at home</th><th class="num">Sells abroad</th><th class="num">Each</th><th class="num">Total</th></tr>${outLines}</table>
-        <div class="note">Home prices marked live are real listings; others use market value, so check live prices before buying.</div>` : '<div class="muted small">No item here sells abroad for more than it costs at home.</div>'}` : ''}
-      <div class="note">The plan fills your slots with the most profitable item first, then the next, as far as stock allows. One item filling every slot just means it beats everything else here.</div>
+        <div class="note">Unmarked home prices are market value: check live prices before buying.</div>` : '<div class="muted small">Nothing here sells abroad for more than it costs at home.</div>'}` : ''}
+      <div class="note">Slots filled best profit first, as stock allows.</div>
       <div style="margin-top:10px"><a data-toptions>${optionsOpen ? '▾' : '▸'} All ${allIn.length} items in ${esc(c.name)}, ranked</a></div>
       ${optionsOpen ? `
         <div class="chart-title">Bring home (sorted by profit each)</div>
         <table class="data"><tr><th>Item</th><th class="num">Buy</th><th class="num">Sell home</th><th class="num">Each</th><th class="num">ROI</th><th class="num">Stock now → landing</th><th>Plan</th></tr>${optionsIn}</table>
         ${M.ts.outbound ? `<div class="chart-title">Sell abroad (sorted by profit each)</div>
         <table class="data"><tr><th>Item</th><th>Shop</th><th class="num">Buy at home</th><th class="num">Sells abroad</th><th class="num">Each</th><th>Plan</th></tr>${optionsOut}</table>` : ''}` : ''}
-      <div style="margin-top:10px"><b>When to leave</b> <span class="muted small">(${M.method}, ${fmtMin(t.flight.min)} each way; ${deps.some(d => d.timed) ? 'timed to restocks learned from YATA' : `no restocks learned yet, so assuming every ${M.ts.restockInterval} min${M.ts.restockOffset ? ` +${M.ts.restockOffset}` : ''}`}; all times TCT)</span></div>
+      <div style="margin-top:10px"><b>When to leave</b> <span class="muted small">(${M.method}, ${fmtMin(t.flight.min)} each way · ${deps.some(d => d.timed) ? 'timed to learned restocks' : `assuming restocks every ${M.ts.restockInterval} min${M.ts.restockOffset ? ` +${M.ts.restockOffset}` : ''}`} · TCT)</span></div>
       <table class="data"><tr><th>Leave</th><th>Land</th><th class="num">Bring home</th><th class="num">Trip profit</th><th>Stock</th><th><span class="sr-only">Planner</span></th></tr>
         <tr><td>Now (${tct(t.leaveAt)})</td><td>${tct(t.landAt)}</td><td class="num">${money(t.inbound.total, true)}</td><td class="num ${signClass(t.profit)}">${money(t.profit, true)}</td><td>${riskPill(t.risk)}</td><td>${planButton(t, t.focus || t.target, t.timed ? t.restockAt : 0)}</td></tr>
         ${deps.map(d => `<tr><td>${tct(d.leaveAt)} <span class="muted small">in ${fmtMin((d.leaveAt - Date.now()) / 60000)}</span></td><td>${tct(d.landAt)}</td><td class="num">${money(d.inbound.total, true)}</td><td class="num ${signClass(d.profit)}">${money(d.profit, true)}</td><td>${riskPill(d.risk)}</td><td>${planButton(d, d.target, d.timed ? d.restockAt : 0)}</td></tr>`).join('')}
@@ -754,7 +753,7 @@ function renderItems(body, M) {
           ${open === key ? `<tr class="detail"><td colspan="${ITEM_COLS.length}">${itemDetailShell(r)}</td></tr>` : ''}`;
       }).join('')}
     </table></div>
-    <div class="note">Sold/hr and restock data are measured on this PC from YATA readings (last 48h). "MV 7d" is the change in Torn's market value over 7 days, recorded by this app.</div>`;
+    <div class="note">Sold/hr from the last 48h of YATA readings · "MV 7d" = 7-day market value change</div>`;
   if (open) fillItemDetail(M, open);
   refreshTrends(rows.map(r => r.i.id));
 }
@@ -774,7 +773,7 @@ function itemDetailShell(r) {
       <div class="stat"><div class="k">Then empty for</div><div class="v">${st.emptyFor ? fmtMin(st.emptyFor / 60000) : '–'}</div></div>
       <div class="stat"><div class="k">Restocks seen</div><div class="v">${num(st.restockCount || 0)}</div></div>
     </div>
-    <div class="chart-title">${esc(r.name)} stock in ${esc(r.country)} <span class="muted small">(${(() => { const h = r.c.since ? (Date.now() - r.c.since) / 3600e3 : 0; return h >= 48 ? `${(h / 24).toFixed(1)} days` : `${h.toFixed(1)} h`; })()} of readings; up to 4 days are kept)</span></div><div id="titem-stock" data-for="${r.c.code}:${r.i.id}"></div>
+    <div class="chart-title">${esc(r.name)} stock in ${esc(r.country)} <span class="muted small">(${(() => { const h = r.c.since ? (Date.now() - r.c.since) / 3600e3 : 0; return h >= 48 ? `${(h / 24).toFixed(1)} days` : `${h.toFixed(1)} h`; })()} of readings · kept 4 days)</span></div><div id="titem-stock" data-for="${r.c.code}:${r.i.id}"></div>
     <div class="chart-title">Price at home</div><div id="titem-price"></div>
     ${restocks.length ? `<div class="chart-title">Recent restocks (TCT)</div><table class="data"><tr><th>Between</th><th class="num">Before</th><th class="num">After</th></tr>
       ${restocks.map(x => `<tr><td>${tct(x.from)}–${tct(x.to)}</td><td class="num">${num(x.before)}</td><td class="num">${num(x.after)}</td></tr>`).join('')}</table>` : ''}
@@ -790,7 +789,7 @@ async function fillItemDetail(M, key) {
   if (!s || s.dataset.for !== key) return;
   lineChart(s, { series: [{ name: itemName(id).startsWith('Item ') ? 'Stock' : itemName(id), points: stock, step: true }], yZero: true, yFmt: v => num(Math.round(v)), empty: 'No stock readings recorded yet.' });
   const p = $('#titem-price');
-  if (p) lineChart(p, { series: [{ name: 'Market value', points: hist.mv }, { name: 'Lowest listing', points: hist.low }], yFmt: v => money(v, true), tipFmt: v => money(v), empty: 'No price history yet. It builds up as the app runs.' });
+  if (p) lineChart(p, { series: [{ name: 'Market value', points: hist.mv }, { name: 'Lowest listing', points: hist.low }], yFmt: v => money(v, true), tipFmt: v => money(v), empty: 'No price history yet.' });
 }
 
 async function refreshTrends(ids) {
@@ -814,7 +813,7 @@ function renderSell(body, M) {
   tvSortRows(top, SELL_COLS, ss);
   const unchecked = rows.filter(r => r.buySource !== 'market').slice(0, 25).map(r => r.id);
   body.innerHTML = `
-    <div class="note" style="margin-top:0">Foreign shops buy back what they sell: the Black Market pays its current price, other shops pay 75% of theirs. These are the items that sell abroad for more than they cost at home. Suitcases are left out: they can't be sold abroad.</div>
+    <div class="note" style="margin-top:0">Shops pay 75% of their price, the Black Market 100% · suitcases excluded</div>
     <div class="toolbar"><button data-tlive="${unchecked.join(',')}" ${unchecked.length ? '' : 'disabled'}>Check live home prices (${unchecked.length})</button>
       <span class="muted small">${rows.length > top.length ? `the ${top.length} most profitable of ${rows.length}` : `${rows.length} items`}</span>
       <span class="spacer"></span>${tvSortBar('sell', SELL_COLS, ss)}</div>
@@ -843,24 +842,24 @@ function renderFlights(body, M) {
         <td class="num"><input type="number" min="0" max="600" step="0.1" style="width:64px" data-set="travel.override.${c.code}|${M.method}" data-num placeholder="${M.flight(c).min.toFixed(0)}"></td>
         <td class="num">${M.ticket(c) ? money(M.ticket(c)) : 'free'}</td></tr>`).join('')}
     </table></div>
-    <div class="note">Defaults from the Torn wiki; flights vary by up to 3%. <b>Bold</b> = measured from your own flights (used automatically). An override beats both; set 0 to clear.
+    <div class="note"><b>Bold</b> = measured from your flights · an override beats both; 0 clears it.
       <a data-cmd="travel.learned.clear">Forget measured times</a></div>
 
     <h3>Trip costs and options</h3>
-    <div class="setting"><label>Read "Mailing Yourself Abroad" (−25% flight time, applied to wiki times)</label><input type="checkbox" data-set="travel.book"></div>
+    <div class="setting"><label>Read "Mailing Yourself Abroad" (−25% flight time)</label><input type="checkbox" data-set="travel.book"></div>
     <div class="setting"><label>Include selling items abroad in trip profit</label><input type="checkbox" data-set="travel.outbound"></div>
     <div class="setting"><label>Selling fee / trader discount at home (%)</label><input type="number" min="0" max="50" step="0.5" style="width:70px" data-set="travel.feePct" data-num></div>
-    <div class="note">Airstrip and WLT flights are free. Standard uses the wiki ticket price. Business Class uses one Business Class Ticket at its market value.</div>
+    <div class="note">Business Class = one Business Class Ticket at market value.</div>
 
     <h3>Carry capacity</h3>
     <div class="setting"><label>Items you can carry (0 = automatic)</label><input type="number" min="0" max="500" style="width:70px" data-set="travel.capacity" data-num></div>
-    <div class="note">${cap && cap.denied ? 'Your key can\'t read travel capacity (needs a Limited key), so the default for your method is used.' : cap && cap.base ? `From your API key: ${cap.base} items + ${cap.special} special (treated as flower/plushie slots). <a data-cmd="travel.capacity.refresh">Re-check</a>` : 'Checking your capacity…'}
+    <div class="note">${cap && cap.denied ? 'Travel capacity needs a Limited key: using your method\'s default.' : cap && cap.base ? `From your API key: ${cap.base} + ${cap.special} flower/plushie slots. <a data-cmd="travel.capacity.refresh">Re-check</a>` : 'Checking your capacity…'}
       Using ${M.general}${M.special ? ` + ${M.special}` : ''} (${M.capSource}).</div>
 
     <h3>Restocks</h3>
     <div class="setting"><label>Assume restocks every (minutes)</label><input type="number" min="5" max="240" style="width:70px" data-set="travel.restockInterval" data-num></div>
     <div class="setting"><label>Restock offset (minutes past the slot)</label><input type="number" min="0" max="239" style="width:70px" data-set="travel.restockOffset" data-num></div>
-    <div class="note">Used for "When to leave". Check the restock chart in the Trip planner (it shows when restocks were actually seen) and adjust these to match.</div>
+    <div class="note">Used for "When to leave" until restocks are learned.</div>
 
     <h3>Data source</h3>
     <div class="setting"><label>Get abroad stock from YATA (every 5 min, no key sent)</label><input type="checkbox" data-set="travel.yata"></div>`;

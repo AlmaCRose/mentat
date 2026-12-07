@@ -660,4 +660,49 @@ function shopTiming(travel, country, itemId, now = Date.now()) {
   return { stock: Number.isFinite(Number(it.quantity)) ? Number(it.quantity) : null, last: last ? last.to : 0, next, unc, soldOutSince: st.zeroSince || 0, read: c.update || 0 };
 }
 
-module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming };
+// A country's main cash item (the user's request, 2026-12-07): what its shop sells the most money's
+// worth of, from Travel's stock readings (units bought from the shop x its price, the last 14 days at
+// most). Buying abroad is always paid from cash on hand (the user, 2026-12-07), so someone there to buy
+// it carries a load's worth until they buy, and while it's sold out they wait holding it. Many buyers
+// never list what they bought in a bazaar (Cayman's Bearer Bonds: about 23% reach one), so this is the
+// Mugger's "best guess" when a player's own record says nothing. null: no readings for the country.
+const CASH_WINDOW = 14 * 86400e3;
+const cashCache = new Map(); // country -> { at, update, value }
+function cashItems(travel, country, now = Date.now()) {
+  const c = travel && travel.state && (travel.state.countries || []).find(x => x.name === country);
+  const h = c && travel.history && travel.history.data && travel.history.data.countries && travel.history.data.countries[c.code];
+  if (!c || !h || !h.items) return null;
+  const hit = cashCache.get(country);
+  if (hit && hit.update === c.update && now - hit.at < 10 * 60e3) {
+    if (hit.value) hit.value.top.shop = shopTiming(travel, country, hit.value.top.id, now); // stock and timing: always fresh
+    return hit.value;
+  }
+  const from = now - CASH_WINDOW;
+  let first = Infinity, last = 0, total = 0;
+  const list = [];
+  for (const it of c.items || []) {
+    if (!it.cost) continue;
+    const runs = (h.items[it.id] || []).filter(r => (r[2] ?? r[0]) >= from);
+    let bought = 0;
+    for (let k = 1; k < runs.length; k++) { const d = runs[k - 1][1] - runs[k][1]; if (d > 0) bought += d; }
+    if (runs.length) { first = Math.min(first, runs[0][0]); last = Math.max(last, runs[runs.length - 1][2] ?? runs[runs.length - 1][0]); }
+    if (bought > 0) { list.push({ id: Number(it.id), name: it.name, cost: it.cost, units: bought, cash: bought * it.cost }); total += bought * it.cost; }
+  }
+  let value = null;
+  if (list.length && last > first) {
+    const days = Math.max(1 / 24, (last - first) / 86400e3);
+    list.sort((x, y) => y.cash - x.cash);
+    const top = list[0];
+    value = {
+      country, days: Math.round(days * 10) / 10, cashDay: Math.round(total / days),
+      top: { id: top.id, name: top.name, cost: top.cost, perDay: Math.round(top.units / days), cashDay: Math.round(top.cash / days), share: Math.round(top.cash / total * 100) / 100, shop: shopTiming(travel, country, top.id, now) },
+      next: list.slice(1, 3).map(x => ({ id: x.id, name: x.name, cost: x.cost, share: Math.round(x.cash / total * 100) / 100 })),
+    };
+  }
+  cashCache.set(country, { at: now, update: c.update, value });
+  // The shop's stock and timing change between readings: always fresh.
+  if (value) value.top.shop = shopTiming(travel, country, value.top.id, now);
+  return value;
+}
+
+module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming, cashItems };

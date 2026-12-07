@@ -65,7 +65,7 @@ const { buildComparison } = require('./compare');
 const { intelHtml } = require('./intelrun');
 const { buildDossiers } = require('./dossier');
 const { AvatarsFeature } = require(path.join(LIB, 'features', 'avatars'));
-const { MuggerDb, rankTraders, scores, traderInfo, linked, playerSummary } = require(path.join(LIB, 'features', 'muggerdb'));
+const { MuggerDb, rankTraders, scores, traderInfo, linked, playerSummary, cashItems } = require(path.join(LIB, 'features', 'muggerdb'));
 const { SNAP_STATS } = require(path.join(LIB, 'features', 'research'));
 const { Push } = require('./push');
 const { Odds } = require('./odds');
@@ -1251,7 +1251,8 @@ async function run(file) {
       const c = cq ? COUNTRIES.find(x => x.name === cq) : null;
       if (cq && !c) return send(req, res, 400, { error: 'Unknown country' });
       const min = [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
-      return send(req, res, 200, { id, trader: playerSummary(muggerDb, id, c ? c.name : '', min) });
+      // cash: the country's main cash item (the script's "best guess" and "waiting with cash" note).
+      return send(req, res, 200, { id, trader: playerSummary(muggerDb, id, c ? c.name : '', min), cash: c ? cashItems(muggerDb.travel, c.name) : null });
     }
     // A page of players at once (the Mugger script's People page rows): each one's trader scores and
     // how likely they are to buy costly items in the country (no Torn calls; the market database only).
@@ -1264,7 +1265,7 @@ async function run(file) {
       const min = [10000, 25000, 50000, 100000, 250000, 500000, 1000000].includes(Number(url.searchParams.get('min'))) ? Number(url.searchParams.get('min')) : 100000;
       const players = {};
       for (const id of ids) { const t = playerSummary(muggerDb, id, c ? c.name : '', min); if (t.known) players[id] = t; }
-      return send(req, res, 200, { country: c ? c.name : '', players });
+      return send(req, res, 200, { country: c ? c.name : '', players, cash: c ? cashItems(muggerDb.travel, c.name) : null });
     }
     if (route === 'mugger/traders' && req.method === 'GET') {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });

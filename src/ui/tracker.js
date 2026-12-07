@@ -71,10 +71,10 @@ function renderLdTracker(body) {
       <label class="row small"><input type="checkbox" data-tr-opt="activeOnly" ${o.activeOnly ? 'checked' : ''}> Only members with war activity</label>
       <label class="small">Sort <select data-tr-opt="sort">${[['warHits', 'War hits'], ['bad', 'Dibs breaches'], ['order', 'Out of turn'], ['adherence', 'Lowest adherence'], ['queue', 'Queue'], ['name', 'Name']].map(([v, l]) => `<option value="${v}" ${o.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
-    <div class="note small" style="margin-top:0">The rule: hit the player you dibbed; don't hit someone else's dib or an offline player without dibbing them. Online and idle players are fair game for anyone, dibs or not. While the hit queue is enforced (Queue mode, not Hit at will), chain hits should come in queue order: a hit is out of turn when someone ahead of the hitter hadn't just hit. Hits on online or idle players never count as out of turn: they're free game and should be hit as soon as possible. Each war hit is judged by the dibs at that moment and the target's online status from the Mentat server's checks of the enemy (about every 30 s in a war; "unknown" when none ran around then).${r && r.recordingSince ? ` Dibs and status are recorded from ${esc(new Date(r.recordingSince).toISOString().slice(0, 10))}.` : ''}</div>
+    <div class="note small" style="margin-top:0">Breach: hitting someone else's dib, or an offline player without a dib. Online and idle players are fair game. Out of turn (Queue mode): a chain hit while someone ahead hadn't just hit; online and idle targets don't count. Status from server checks every ~30 s; "unknown" when none ran.${r && r.recordingSince ? ` Dibs and status are recorded from ${esc(new Date(r.recordingSince).toISOString().slice(0, 10))}.` : ''}</div>
     ${!d ? `<div class="empty">${TR.busy ? 'Loading the war: attacks with your key, dibs and status from the Mentat server…' : 'Pick a war.'}</div>` : `
     ${d.attacksOk ? '' : '<div class="note" style="border-color:var(--orange)">Your key can\'t read the faction\'s attack log (it needs faction API access), so hits can\'t be judged.</div>'}
-    ${r && !r.covered && r.totals.warHits ? '<div class="note" style="border-color:var(--orange)">The Mentat server has no status checks of the enemy for this war (it started recording after it, or the server wasn\'t checking), so hits without a dib show as unknown.</div>' : ''}
+    ${r && !r.covered && r.totals.warHits ? '<div class="note" style="border-color:var(--orange)">No server status checks of the enemy for this war: hits without a dib show as unknown.</div>' : ''}
     <div class="grid4" style="margin-bottom:8px">
       <div class="stat"><div class="k">War</div><div class="v small">vs ${esc(d.war.opponent)}</div><div class="small muted">${d.war.live ? (d.war.start > Date.now() ? `starts in ${countdown(d.war.start, 'now')}` : 'running') : `${trTime(d.war.start)} → ${trTime(d.war.end)} TCT`}</div></div>
       <div class="stat"><div class="k">War hits</div><div class="v">${num(r.totals.warHits)}</div><div class="small muted">${num(r.totals.dibs)} dibs made</div></div>
@@ -83,7 +83,7 @@ function renderLdTracker(body) {
       <div class="stat"><div class="k">Queue</div><div class="v small">${d.srv.queue.mode === 'will' ? 'Hit at will' : `${d.srv.queue.entries.length} waiting`}</div><div class="small ${r.totals.queueOut ? 'neg' : 'muted'}">${num(r.totals.queueOut)} out of turn${r.totals.queueOk ? ` · ${num(r.totals.queueOk)} in turn` : ''}</div></div>
     </div>
     <div class="table-wrap"><table class="data tr-table">
-      <tr><th>Member</th><th>Now</th><th class="num">Queue</th><th class="num" title="Chain hits made out of turn while the queue was enforced (in turn in grey); hits on online or idle players don't count">Out of turn</th><th class="num">War hits</th><th class="num">Respect</th><th class="num">Assists</th><th class="num">Losses</th>
+      <tr><th>Member</th><th>Now</th><th class="num">Queue</th><th class="num" title="Chain hits out of turn in Queue mode (in turn in grey); online and idle targets excluded">Out of turn</th><th class="num">War hits</th><th class="num">Respect</th><th class="num">Assists</th><th class="num">Losses</th>
         ${kinds.map(([k, l, t]) => `<th class="num" title="${esc(t)}">${esc(l)}</th>`).join('')}
         <th class="num" title="Dibs made · used (hit while dibbed) · ran out or dropped unused">Dibs</th><th class="num" title="Good hits ÷ judged hits (own dib, online, online with others' dib) ÷ (those + sniped + offline without dib)">Adherence</th></tr>
       ${rows.map(x => `<tr data-tr-row="${x.id}" class="${TR.open.has(x.id) ? 'open' : ''}">
@@ -101,7 +101,7 @@ function renderLdTracker(body) {
           return `<div class="tr-hit ${out ? 'bad' : k[3]}"><span class="muted">${trTime(h.t)}</span> ${link(profileUrl(h.target), esc((d.targets || {})[h.target] || `#${h.target}`))} <b>${esc(k[1])}</b>${h.status ? ` <span class="muted">(${h.status})</span>` : ''}${h.dibBy.length ? ` <span class="muted">dibbed by ${h.dibBy.map(esc).join(', ')}</span>` : ''}${out ? ` <b class="neg">· out of turn</b> <span class="muted">${h.order.next ? `(${esc(h.order.next)} was next${h.order.inQueue ? '' : "; they weren't in the queue"})` : "(they weren't in the queue)"}</span>` : ''}</div>`;
         }).join('')}${x.hits.length > 80 ? `<div class="muted small">…and ${x.hits.length - 80} more</div>` : ''}</div>` : '<span class="muted">No war hits.</span>'}</td></tr>` : ''}`).join('')}
     </table></div>
-    <div class="muted small" style="margin-top:6px">Click a member for their hits. "Now" and Queue are as of the last refresh.</div>`}`;
+    <div class="muted small" style="margin-top:6px">Click a member for their hits.</div>`}`;
 }
 
 function initLdTracker(el) {

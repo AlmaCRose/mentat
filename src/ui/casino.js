@@ -41,7 +41,7 @@ function renderCasino() {
   const c = S.features.casino || {};
   el.innerHTML = `
     ${navSubnav('casino', 'czsub')}
-    <div class="note small cz-note">Advice only: you play every hand yourself in Torn. Gamble with money you can afford to lose; over time the house wins every game except Poker and Russian Roulette.</div>
+    <div class="note small cz-note">Advice only: you play every hand in Torn. Every game has a house edge except Poker and Russian Roulette.</div>
     <div id="cz-body"></div>`;
   const body = $('#cz-body');
   body.dataset.view = sub;
@@ -77,7 +77,7 @@ function renderBJ(body) {
     const verdict = r.total > 21 ? 'Bust' : r.natural ? 'Blackjack!' : BJ_ACTION[r.best];
     out = `
       <div class="cz-verdict ${r.total > 21 ? 'bad' : ''}"><span class="k">${r.total > 21 ? 'Your hand' : r.natural ? 'You have' : 'Best move'}</span><span class="v">${verdict}</span>
-        <span class="small muted">${r.total > 21 ? 'Over 21: this hand is lost.' : r.natural ? `Pays 3:2 unless the dealer also has blackjack (${czPct(r.dealer.bj)}).` : `${r.soft ? 'Soft' : 'Hard'} ${r.total} against a dealer ${BJ_LABEL(b.up)}`}</span></div>
+        <span class="small muted">${r.total > 21 ? 'Over 21' : r.natural ? `Pays 3:2 · dealer blackjack ${czPct(r.dealer.bj)} (push)` : `${r.soft ? 'Soft' : 'Hard'} ${r.total} against a dealer ${BJ_LABEL(b.up)}`}</span></div>
       ${r.total <= 21 ? `<table class="data cz-acts"><tr><th>Move</th><th class="num">Average result</th>${bet ? '<th class="num">On your bet</th>' : ''}<th></th></tr>
         ${acts.map(([k, v]) => `<tr class="${k === r.best ? 'cz-best' : ''}"><td>${BJ_ACTION[k]}${k === 'double' ? ' <span class="muted small">(bet ×2)</span>' : ''}${k === 'split' ? ' <span class="muted small">(two hands)</span>' : ''}</td>
           <td class="num ${signClass(v)}">${czEV(v)}</td>${bet ? `<td class="num ${signClass(v)}">${money(v * bet)}</td>` : ''}
@@ -89,7 +89,7 @@ function renderBJ(body) {
         <div class="stat"><div class="k">${r.insurance ? 'Insurance' : 'Six Card Charlie'}</div><div class="v small">${r.insurance ? `<span class="neg">Don't take it</span> (${czEV(r.insurance.ev)}; dealer blackjack ${czPct(r.insurance.chance, 0)})` : charlieLeft > 0 && r.total < 21 ? `${charlieLeft} more card${charlieLeft === 1 ? '' : 's'} without busting wins` : r.total <= 21 && b.hand.length >= 6 ? '<span class="pos">Charlie: you win</span>' : '–'}</div></div>
       </div>`;
   } else {
-    out = `<div class="empty">${b.hand.length < 2 ? 'Tap your two cards, then the dealer\'s face-up card.' : 'Now tap the dealer\'s face-up card.'}<br><span class="small muted">Or type them: A, 2-9, 0 or T/J/Q/K for ten. Backspace undoes, N starts a new hand.</span></div>`;
+    out = `<div class="empty">${b.hand.length < 2 ? 'Tap your two cards, then the dealer\'s face-up card.' : 'Now tap the dealer\'s face-up card.'}<br><span class="small muted">Keys: A, 2–9, 0/T/J/Q/K · Backspace undo · N new hand</span></div>`;
   }
   body.innerHTML = `
     <div class="cz-cols">
@@ -109,7 +109,7 @@ function renderBJ(body) {
       <div class="cz-right">
         <div class="chart-title">Strategy chart <span class="muted small">(best move for any two cards)</span></div>
         <div id="cz-chart">${CZ.chart ? bjChartHtml() : '<button data-bjchart>Show the chart</button>'}</div>
-        <div class="note small">Torn's rules, as used here: 8 decks shuffled every game · dealer stands on soft 17 · blackjack pays 3:2 · double on any two cards, also after a split · one split (aces may draw) · early surrender (half back) · the dealer doesn't check for blackjack, so a dealer blackjack also takes doubled and split bets · Six Card Charlie. <b>Not confirmed:</b> what a Charlie pays (1:1 assumed). Results are averages over many hands: a single hand still goes either way.</div>
+        <div class="note small">Rules: 8 decks, shuffled every game · dealer stands on soft 17 · blackjack 3:2 · double on any two cards, also after a split · one split (aces may draw) · early surrender · no dealer peek (a dealer blackjack takes doubled and split bets) · Six Card Charlie. <b>Not confirmed:</b> Charlie pays 1:1.</div>
       </div>
     </div>`;
 }
@@ -191,18 +191,18 @@ function renderPoker(body, c) {
       const fair = 1 / (p.opp + 1);
       out = `
         <div class="grid3 cz-stats">
-          <div class="stat"><div class="k">Your share of the pot (equity)</div><div class="v cz-big">${czPct(res.equity)}</div><div class="small muted">an average hand here gets ${czPct(fair, 0)}</div></div>
+          <div class="stat"><div class="k">Equity</div><div class="v cz-big">${czPct(res.equity)}</div><div class="small muted">average hand ${czPct(fair, 0)}</div></div>
           <div class="stat"><div class="k">Win / split</div><div class="v">${czPct(res.win)} / ${czPct(res.tie)}</div><div class="small muted">against ${p.opp} random hand${p.opp === 1 ? '' : 's'}</div></div>
           <div class="stat"><div class="k">${now ? 'You have' : 'Stage'}</div><div class="v">${now || 'Before the flop'}</div><div class="small muted">${['', '', '', 'on the flop', 'on the turn', 'on the river'][p.board.length]}</div></div>
         </div>
         ${call > 0 ? `<div class="cz-verdict ${res.equity >= need ? 'good' : 'bad'}"><span class="k">Calling ${money(call)} into ${money(pot)}</span><span class="v">${res.equity >= need ? 'Call' : 'Fold'}</span>
-          <span class="small muted">You need ${czPct(need)} of the pot to break even; you have about ${czPct(res.equity)}. ${p.board.length < 5 ? 'More bets may follow, so treat close calls as folds.' : ''}</span></div>` : ''}
+          <span class="small muted">Need ${czPct(need)} · have ${czPct(res.equity)}${p.board.length < 5 ? ' · more betting to come: fold close calls' : ''}</span></div>` : ''}
         ${p.board.length < 5 ? `<div class="chart-title">How your hand ends up (by the river)</div>
         <table class="data cz-made">${res.made.map((x, i) => (x > 0.0005 ? `<tr><td>${GM.CATS[i]}</td><td class="num">${czPct(x)}</td><td class="cz-barcell"><span class="cz-bar pos" style="width:${Math.round(x * 100)}%"></span></td></tr>` : '')).reverse().join('')}</table>` : ''}
-        <div class="small muted">Simulated over ${num(res.iterations)} deals against random hands. Real opponents fold weak hands, so a strong bet from them means they're likely stronger than random.</div>`;
+        <div class="small muted">${num(res.iterations)} simulated deals against random hands</div>`;
     }
   } else {
-    out = `<div class="empty">${p.hole.length < 2 ? 'Pick your two cards from the deck below.' : 'Add the flop (3 cards), turn and river as they come, or leave the board empty for pre-flop odds.'}</div>`;
+    out = `<div class="empty">${p.hole.length < 2 ? 'Pick your two cards from the deck below.' : 'Add the flop, turn and river, or leave the board empty for pre-flop odds.'}</div>`;
   }
   const t = c.tables;
   body.innerHTML = `
@@ -229,7 +229,7 @@ function renderPoker(body, c) {
         ${t && t.length ? `<table class="data"><tr><th>Table</th><th class="num">Blinds</th><th class="num">Players</th><th class="num">Speed</th></tr>
           ${t.slice().sort((a, b2) => a.big - b2.big).map(x => `<tr><td>${esc(x.name)}</td><td class="num">${money(x.small, true)} / ${money(x.big, true)}</td><td class="num">${x.players}/${x.max}</td><td class="num">${x.speed}</td></tr>`).join('')}</table>`
           : `<div class="muted small">${S.api.hasKey ? 'Loading tables…' : 'Add your API key to see the tables.'}</div>`}
-        <div class="note small">No-limit Texas Hold'em, player against player with no rake, so good play wins money over time. Tip: on a table, your starting money is your risk: pick blinds you can afford to lose 50 big blinds of.</div>
+        <div class="note small">No-limit Hold'em, no rake. Pick blinds where 50 big blinds is money you can afford to lose.</div>
       </div>
     </div>`;
 }
@@ -253,7 +253,7 @@ function renderHL(body) {
     const r = GM.highLow(h.card, h.count ? h.seen : [], mod);
     out = `
       <div class="cz-verdict ${r.keepGoing ? 'good' : 'bad'}"><span class="k">Dealer shows ${HL_LABEL(h.card)}</span><span class="v">${r.keepGoing ? `Guess ${r.pick}` : 'Cash out'}</span>
-        <span class="small muted">${r.keepGoing ? `${czPct(r.pWin)} chance to be right; guessing is worth it above ${czPct(r.needed)}.` : `Only ${czPct(r.pWin)} chance (${r.pick}); with a ${h.mod}% gain you'd need ${czPct(r.needed)}. Take the money if the game lets you.`}</span></div>
+        <span class="small muted">${r.keepGoing ? `${czPct(r.pWin)} to be right · worth it above ${czPct(r.needed)}` : `${czPct(r.pWin)} (${r.pick}) · need ${czPct(r.needed)} at a ${h.mod}% gain`}</span></div>
       <div class="grid3 cz-stats">
         <div class="stat"><div class="k">Higher</div><div class="v">${czPct(r.higher)}</div></div>
         <div class="stat"><div class="k">Lower</div><div class="v">${czPct(r.lower)}</div></div>
@@ -267,7 +267,7 @@ function renderHL(body) {
       <div class="cz-left">
         <div class="cz-keypad hl">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(c => `<button data-hlcard="${c}" class="${c === h.card ? 'on' : ''}">${HL_LABEL(c)}</button>`).join('')}</div>
         <div class="toolbar cz-tools">
-          <label class="small" title="The pot's gain for a right guess, shown on the High-Low page">Gain per right guess <input type="number" min="1" max="100" data-hlmod value="${h.mod}" style="width:64px">%</label>
+          <label class="small" title="As shown on the High-Low page">Gain per right guess <input type="number" min="1" max="100" data-hlmod value="${h.mod}" style="width:64px">%</label>
           <label class="small"><input type="checkbox" data-hlcount ${h.count ? 'checked' : ''}> Count cards seen this game</label>
           ${h.count ? `<span class="small muted">${h.seen.length} seen</span><button data-hlreset>New game</button>` : ''}
           ${link(GAME_URL.highlow, 'Open High-Low')}
@@ -278,7 +278,7 @@ function renderHL(body) {
       <div class="cz-right">
         <div class="chart-title">Every card at a ${h.mod}% gain <span class="muted small">(full deck)</span></div>
         <table class="data"><tr><th>Card</th><th>Pick</th><th class="num">Chance</th><th></th></tr>${table.join('')}</table>
-        <div class="note small">A right guess grows the pot by the gain shown on the page (15–35%); a wrong one loses it all, so a guess pays only when you're more likely right than 1 ÷ (1 + gain). Aces are high and a tie replays the card. <b>Not confirmed:</b> whether Torn deals from one deck per game; if it reshuffles every card, leave counting off.</div>
+        <div class="note small">Gain 15–35% a right guess; a wrong guess loses the pot. Guess only above 1 ÷ (1 + gain). Aces high; a tie replays. <b>Not confirmed:</b> one deck per game (if not, leave counting off).</div>
       </div>
     </div>`;
 }
@@ -300,7 +300,7 @@ function renderGames(body, c) {
     sess = `
       <div class="cz-verdict ${hitStop ? 'bad' : hitTarget ? 'good' : ''}"><span class="k">Session (${esc(GAME_LABEL[s.game])}), started ${ago(s.startedAt)}</span>
         <span class="v ${signClass(diff)}">${diff >= 0 ? '+' : ''}${money(diff)}</span>
-        <span class="small">${hitStop ? '<b>Stop-loss reached: stop playing now.</b>' : hitTarget ? '<b>Target reached: a good time to stop.</b>' : `${s.stopLoss ? `${money(s.stopLoss + diff)} left before your stop-loss` : 'No stop-loss set'}${s.target ? ` · ${money(s.target - diff)} to your target` : ''}`}</span></div>
+        <span class="small">${hitStop ? '<b>Stop-loss reached: stop playing now.</b>' : hitTarget ? '<b>Target reached.</b>' : `${s.stopLoss ? `${money(s.stopLoss + diff)} left before your stop-loss` : 'No stop-loss set'}${s.target ? ` · ${money(s.target - diff)} to your target` : ''}`}</span></div>
       <form class="toolbar cz-tools" data-czform="sessnow"><label class="small">Money now <input type="number" min="0" name="now" value="${s.now}" style="width:130px"></label><button>Update</button>
         <button type="button" data-czsessend="log" class="primary">End and log it</button><button type="button" data-czsessend="drop">End</button></form>`;
   } else {
@@ -310,7 +310,7 @@ function renderGames(body, c) {
       <label class="small">Stop-loss <input type="number" min="0" name="stopLoss" placeholder="lose at most" style="width:110px"></label>
       <label class="small">Target <input type="number" min="0" name="target" placeholder="win" style="width:100px"></label>
       <button class="primary">Start session</button></form>
-      <div class="small muted">Decide before you play how much you'll lose at most, and stop there. Chasing losses is how bankrolls disappear.</div>`;
+      <div class="small muted">Set a stop-loss and stop there.</div>`;
   }
   body.innerHTML = `
     <div class="cz-cols">
@@ -331,10 +331,10 @@ function renderGames(body, c) {
         <div class="toolbar"><span class="small">Numbers picked</span> <span class="seg">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-kenopick="${n}" class="${CZ.keno === n ? 'on' : ''}">${n}</button>`).join('')}</span></div>
         <table class="data"><tr><th>Matches</th><th class="num">Chance</th><th class="num">Pays</th></tr>
           ${k.rows.filter(r => r.pays !== 0 || r.matches === 0).map(r => `<tr><td>${r.matches}</td><td class="num">${r.chance < 0.0001 ? `1 in ${num(Math.round(1 / r.chance))}` : czPct(r.chance, 2)}</td><td class="num">${r.pays === null ? '?' : r.pays ? `×${r.pays}` : '–'}</td></tr>`).join('')}</table>
-        <div class="small">Pays back ${k.unknown ? 'at least ' : ''}<b>${czPct(k.rtp)}</b> of what you bet${k.unknown ? ' (some payouts unknown)' : ''}. Best: <b>${bestKeno.picks} number${bestKeno.picks === 1 ? '' : 's'} (${czPct(bestKeno.rtp)})</b>. 10 of 80 numbers are drawn; payouts as listed on the Torn wiki.</div>
+        <div class="small">Pays back ${k.unknown ? 'at least ' : ''}<b>${czPct(k.rtp)}</b>${k.unknown ? ' (some payouts unknown)' : ''}. Best: <b>${bestKeno.picks} number${bestKeno.picks === 1 ? '' : 's'} (${czPct(bestKeno.rtp)})</b>. 10 of 80 drawn.</div>
         <div class="chart-title">Roulette <span class="muted small">(single zero)</span></div>
         <table class="data"><tr><th>Bet</th><th class="num">Pays</th><th class="num">Chance</th></tr>${ROULETTE.map(([n, p, w]) => `<tr><td>${n}</td><td class="num">${p}:1</td><td class="num">${czPct(w / 37)}</td></tr>`).join('')}</table>
-        <div class="small muted">Every bet loses 2.7% on average: no system changes that.</div>
+        <div class="small muted">House edge 2.7% on every bet.</div>
         <div class="chart-title">Lottery</div>
         <form class="toolbar cz-tools" data-czform="lottery">
           <label class="small">Your tickets <input type="number" min="0" name="mine" value="${lot.mine || ''}" style="width:80px"></label>
@@ -342,7 +342,7 @@ function renderGames(body, c) {
           <label class="small">Pot <input type="number" min="0" name="pot" value="${lot.pot || ''}" style="width:120px"></label>
           <label class="small">Ticket price <input type="number" min="0" name="price" value="${lot.price || ''}" style="width:90px"></label>
           <button>Work out</button></form>
-        ${lot.total ? `<div class="small">Chance to win: <b>${lotChance < 0.0001 ? `1 in ${num(Math.round(1 / lotChance))}` : czPct(lotChance, 3)}</b>${lot.pot && lot.price ? ` · each ticket is worth about <b>${money(lot.pot / lot.total)}</b> against its ${money(lot.price)} price: ${lot.pot / lot.total > lot.price ? '<span class="pos">worth buying</span>' : '<span class="neg">not worth it</span>'}` : ''}</div>` : '<div class="small muted">Daily Dime $100 · Lucky Shot $10,000 · Holy Grail $1,000,000 a ticket.</div>'}
+        ${lot.total ? `<div class="small">Chance to win: <b>${lotChance < 0.0001 ? `1 in ${num(Math.round(1 / lotChance))}` : czPct(lotChance, 3)}</b>${lot.pot && lot.price ? ` · a ticket is worth ~<b>${money(lot.pot / lot.total)}</b> vs its ${money(lot.price)} price:${lot.pot / lot.total > lot.price ? '<span class="pos">worth buying</span>' : '<span class="neg">not worth it</span>'}` : ''}</div>` : '<div class="small muted">Daily Dime $100 · Lucky Shot $10,000 · Holy Grail $1,000,000 a ticket.</div>'}
       </div>
     </div>`;
 }
@@ -392,7 +392,7 @@ function czSportFor(league) {
 }
 function czTake(text) {
   const found = GM.parseBookie(text);
-  if (!found.length) { toast("Couldn't find any prices in that. On Torn's Bookie page, select a match from its name down to its last price, copy, and paste."); return false; }
+  if (!found.length) { toast("No prices found. Copy a match from its name down to its last price."); return false; }
   const pe = found[0];
   const calc = czCalc();
   const outs = pe.outcomes.slice(0, 3);
@@ -440,8 +440,7 @@ function renderBookie(body, c) {
       <div class="cz-left">
         <div class="chart-title">Bet calculator</div>
         <details class="cz-paste" ${ev0 ? '' : 'open'}><summary class="small">Paste a match from Torn's Bookie</summary>
-          <textarea data-czpaste rows="3" placeholder="On Torn's Bookie page, select a match from its name down to its last price (like '41/50  x1.82  Orlando Magic'), copy, and paste it here."></textarea>
-          <div class="small muted">Mentat reads the match, its start time and every price, fills the calculator, and finds the match in the live odds when that sport is there.</div></details>
+          <textarea data-czpaste rows="3" placeholder="A match from Torn's Bookie, from its name down to its last price"></textarea></details>
         ${eventLine}
         <form class="cz-calc" data-czform="bookcalc">
           <div class="toolbar cz-tools"><span class="small">Torn's odds:</span>
@@ -449,7 +448,7 @@ function renderBookie(body, c) {
           <div class="toolbar cz-tools">
             ${named ? `<label class="small">Your pick <select name="pick">${[0, 1, 2].filter(i => calc.names[i]).map(i => `<option value="${i}" ${i === pick ? 'selected' : ''}>${esc(calc.names[i])}</option>`).join('')}</select></label>` : ''}
             <label class="small">Stake <input type="number" min="0" name="stake" value="${calc.stake || ''}" style="width:120px"></label>
-            <label class="small" title="Leave empty to use ${liveFair ? 'the fair chance from the live bookmaker odds' : "the fair chance from Torn's own odds"}">Your chance <input type="number" min="0" max="100" step="0.1" name="chance" value="${calc.chance || ''}" placeholder="${chance && chanceFrom !== 'yours' ? (chance * 100).toFixed(1) : ''}" style="width:70px">%</label>
+            <label class="small" title="Empty: fair chance from ${liveFair ? 'the live odds' : "Torn's odds"}">Your chance <input type="number" min="0" max="100" step="0.1" name="chance" value="${calc.chance || ''}" placeholder="${chance && chanceFrom !== 'yours' ? (chance * 100).toFixed(1) : ''}" style="width:70px">%</label>
             <label class="small">Bankroll <input type="number" min="0" name="bank" value="${calc.bank || ''}" style="width:120px"></label>
             <label class="small">Kelly <select name="frac">${[[0.25, '¼ (safer)'], [0.5, '½'], [1, 'full']].map(([v, l]) => `<option value="${v}" ${calc.frac === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
             <button>Work out</button>${o1 > 1 && stake ? ' <button type="button" data-czcalclog title="Add this bet to the tracker as pending">Log bet</button>' : ''}</div>
@@ -459,7 +458,7 @@ function renderBookie(body, c) {
           <div class="stat"><div class="k">Odds say</div><div class="v">${o1 > 1 ? czPct(1 / o1) : '–'}</div><div class="small muted">${mk && pickAt >= 0 ? `fair ${czPct(mk.fair[pickAt])} after Torn's ${czPct(mk.margin)} margin` : 'enter every outcome\'s odds for the margin'}${liveFair ? `<br>live bookmakers: <b>${czPct(liveFair)}</b>` : ''}</div></div>
           <div class="stat"><div class="k">Value</div><div class="v ${val === null ? '' : signClass(val)}">${val === null ? '–' : czEV(val)}</div><div class="small muted">${val === null ? '' : `${chanceFrom === 'live' ? 'against the live odds · ' : chanceFrom === 'torn' ? "against Torn's own odds · " : ''}${val > 0 ? `bet up to ${czPct(kel)} of your bankroll${calc.bank ? ` (${money(kel * calc.bank)})` : ''}` : 'no bet: the price is too short'}`}</div></div>
         </div>
-        <div class="note small">Torn shows each price two ways: <b>41/50</b> (win $41 for every $50) and <b>x1.82</b> (a $1,000 bet returns $1,820). Type either, or plain 1.82. A bet has <b>value</b> when your chance of winning is higher than the odds say. With no chance of your own, the fair chance from Torn's odds always shows a loss (the margin): use the live odds to find prices Torn has set too long. Kelly is a stake size for value bets; a quarter of it is much less bumpy.</div>
+        <div class="note small">Odds: <b>41/50</b>, <b>x1.82</b> or 1.82. <b>Value</b>: your chance above what the odds say. Against Torn's own odds it's always a loss (the margin): compare with the live odds.</div>
         ${hedgeHtml(c)}
       </div>
       <div class="cz-right">
@@ -470,7 +469,7 @@ function renderBookie(body, c) {
           : !od.sports ? '<div class="muted small"><span class="spinner"></span> Loading sports…</div>'
           : `<div class="toolbar"><select data-czsport><option value="">Pick a sport…</option>${groupSports(od.sports)}</select>${od.loading ? ' <span class="spinner"></span>' : ''}</div>`}
         ${od.events && od.events.note ? `<div class="small muted">${esc(od.events.note)}</div>` : ''}
-        ${events.length ? `<div class="small muted">Fair chance: ${esc(events[0].source)}. Type Torn's odds for an outcome (x1.82 or 41/50), or paste matches from Torn's Bookie in the calculator, to check their value.</div>
+        ${events.length ? `<div class="small muted">Fair chance: ${esc(events[0].source)}. Type Torn's odds (x1.82 or 41/50) or paste matches for value.</div>
           <div class="cz-events">${events.slice(0, 40).map(ev => `
             <div class="card cz-event"><div class="small"><b>${esc(ev.home)}</b> v <b>${esc(ev.away)}</b> <span class="muted">${new Date(ev.start).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
               <table class="data"><tr><th>Outcome</th><th class="num">Fair</th><th class="num">Fair odds</th><th class="num">Best price</th><th class="num">Torn's odds</th><th class="num">Value</th></tr>
@@ -478,7 +477,7 @@ function renderBookie(body, c) {
                 <td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-czodds="${esc(k)}" value="${czOddsVal(t)}" placeholder="x1.82" style="width:70px"></td>
                 <td class="num ${v === null ? '' : signClass(v)}">${v === null ? '' : `${czEV(v)}${v > 0 ? (CZ.betting === k ? ` <form class="cz-inline" data-czform="logbet" data-key="${esc(k)}"><input type="number" min="1" name="stake" placeholder="stake" style="width:90px" autofocus><button>Log</button></form>` : ` <a data-czlogbet="${esc(k)}" title="Add to the tracker as a pending bet">log</a>`) : ''}`}</td></tr>`; }).join('')}</table></div>`).join('')}</div>`
           : od.events ? '<div class="muted small">No upcoming matches with odds.</div>' : ''}
-        <div class="note small">Torn's bookie also has over/under, handicap and odd/even bets; live odds here cover match results. For the others, put Torn's prices for each side in the calculator.</div>
+        <div class="note small">Live odds cover match results only; for over/under, handicap and odd/even, use the calculator.</div>
       </div>
     </div>`;
   if (od.sport) { const sel = $('[data-czsport]', body); if (sel) sel.value = od.sport; }
@@ -503,7 +502,7 @@ function hedgeHtml(c) {
   const pending = Object.values(c.log || {}).filter(e => e.open && e.game === 'bookie' && e.stake > 0 && e.odds > 1).sort((a, b) => b.at - a.at);
   const p = hedgePlans(h);
   const names = ['Other side', 'Third (draw)'];
-  let out = '<div class="small muted">Enter your bet and today\'s odds on the other side (and the draw, for a 3-way match).</div>';
+  let out = '<div class="small muted">Enter your bet and today\'s odds on the other side (and the draw).</div>';
   if (p) {
     const lock = p.plans.find(x => x.key === 'lock');
     const locked = lock.results[0];
@@ -511,7 +510,7 @@ function hedgeHtml(c) {
     out = `
       <div class="cz-verdict ${locked >= 0 ? 'good' : 'bad'}"><span class="k">Hedging now</span>
         <span class="v">${locked >= 0 ? `Locks in ${money(locked)}` : `Locks a ${money(-locked)} loss`}</span>
-        <span class="small muted">${locked >= 0 ? `Bet ${lock.stakes.map((s, i) => `${money(s)} on ${names[i].toLowerCase()}`).join(' and ')} and you win ${money(locked)} whatever the result.` : `The odds have moved against your pick. Hedging caps the loss at ${money(-locked)}; not hedging risks your whole ${money(h.stake)} for a chance at ${money(h.stake * (h.odds - 1))}.`}</span></div>
+        <span class="small muted">${locked >= 0 ? `Bet ${lock.stakes.map((s, i) => `${money(s)} on ${names[i].toLowerCase()}`).join(' and ')} and you win ${money(locked)} whatever the result.` : `Caps the loss at ${money(-locked)} · unhedged: ${money(h.stake)} at risk to win ${money(h.stake * (h.odds - 1))}`}</span></div>
       <table class="data cz-hedge"><tr><th>Plan</th><th class="num">Bet${p.others.length > 1 ? 's' : ''} to add</th><th class="num">Your pick wins</th>${p.others.map((_, i) => `<th class="num">${names[i]} wins</th>`).join('')}<th></th></tr>
         ${p.plans.map(x => `<tr class="${x.key === 'lock' ? 'cz-best' : ''}"><td>${x.name}</td><td class="num">${x.stakes.some(s => s) ? x.stakes.map(s => money(s, true)).join(' + ') : '–'}</td>
           ${x.results.map(fmt).map(v => `<td class="num">${v}</td>`).join('')}
@@ -528,7 +527,7 @@ function hedgeHtml(c) {
         <label class="small">Other side now <input type="text" inputmode="decimal" autocomplete="off" name="o1" value="${czOddsVal(h.o1)}" placeholder="x2.00" style="width:70px"></label>
         <label class="small">Draw now <input type="text" inputmode="decimal" autocomplete="off" name="o2" value="${czOddsVal(h.o2)}" placeholder="–" style="width:70px"></label>
       </div>
-      ${czCalc().names.some(Boolean) ? `<div class="toolbar cz-tools"><a class="small" data-czhedgepaste title="Your pick's price stays as you bet it; the other sides take the pasted prices">Use today's prices from the pasted match</a></div>` : ''}
+      ${czCalc().names.some(Boolean) ? `<div class="toolbar cz-tools"><a class="small" data-czhedgepaste title="Other sides only; your pick keeps the price you bet at">Use today's prices from the pasted match</a></div>` : ''}
       <div class="toolbar cz-tools">
         <label class="small" title="Try your own hedge stakes">Your hedge: other <input type="number" min="0" name="h1" value="${h.h1 || ''}" placeholder="optional" style="width:100px"></label>
         <label class="small">draw <input type="number" min="0" name="h2" value="${h.h2 || ''}" placeholder="–" style="width:100px"></label>
@@ -536,7 +535,7 @@ function hedgeHtml(c) {
       </div>
     </form>
     ${out}
-    <div class="note small">Hedging trades a chance at the full win for a sure result. It works when the price on the other side has lengthened since you bet (your pick looks likelier), so both sides together pay more than you put in. Every hedge pays Torn's margin again, so it lowers your average result: use it to protect a big bet, not as a habit. You can only hedge while Torn still takes bets on that match.</div>`;
+    <div class="note small">Every hedge pays Torn's margin again, lowering your average result.</div>`;
 }
 
 function groupSports(list) {
@@ -614,9 +613,9 @@ function czWinnersHtml(signedIn) {
   const when = t => (t ? `${pmDay(t)} ${new Date(t).toISOString().slice(11, 16)}` : '–');
   function pmDay(t) { return new Date(t).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10) ? 'Today' : day(t); }
   const top = od.top;
-  const status = !signedIn ? 'Sign in to the Mentat server for live odds; until then the list has only matches you paste from Torn\'s Bookie.'
-    : od.topError ? `${esc(od.topError)} The list has only matches you paste from Torn's Bookie.`
-      : top ? `${top.events.length} upcoming matches from ${top.sports.filter(x => x.at).length} of ${top.sports.length} big leagues${top.scanning || top.pending ? ', fetching more in the background…' : ''}${CZ.pasted && CZ.pasted.length ? `, plus ${CZ.pasted.length} pasted` : ''}.`
+  const status = !signedIn ? 'Sign in to the Mentat server for live odds; until then, pasted matches only.'
+    : od.topError ? `${esc(od.topError)} Pasted matches only.`
+      : top ? `${top.events.length} upcoming matches from ${top.sports.filter(x => x.at).length} of ${top.sports.length} big leagues${top.scanning || top.pending ? ', fetching more…' : ''}${CZ.pasted && CZ.pasted.length ? `, plus ${CZ.pasted.length} pasted` : ''}.`
         : od.loading === 'top' ? '<span class="spinner"></span> Loading…' : '';
   const sel = (name, opts, v) => `<select data-czw="${name}">${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   return `
@@ -632,13 +631,13 @@ function czWinnersHtml(signedIn) {
         <td class="nowrap">${when(r.start)}</td>
         <td><span class="small">${esc(r.match)}</span>${r.league ? `<div class="small muted">${esc(r.league)}</div>` : ''}</td>
         <td><b>${esc(r.name)}</b></td>
-        <td class="num" title="${r.src === 'live' ? 'From real bookmakers, margin removed' : "From Torn's own prices, margin removed (no live odds for this match)"}">${czPct(r.chance)}${r.src === 'torn' ? ' <span class="muted small">Torn</span>' : ''}</td>
-        <td class="num">${r.src === 'live' ? `<input type="text" inputmode="decimal" autocomplete="off" data-czodds="${esc(r.key)}" value="${czOddsVal(r.torn)}" placeholder="fair x${r.fairOdds ? r.fairOdds.toFixed(2) : '–'}" title="Type Torn's price (x1.82 or 41/50), or paste the match from Torn's Bookie. It's value when Torn pays more than the fair price." style="width:78px">` : `x${r.torn.toFixed(2)}`}</td>
+        <td class="num" title="${r.src === 'live' ? 'Bookmakers, margin removed' : "Torn's prices, margin removed (no live odds)"}">${czPct(r.chance)}${r.src === 'torn' ? ' <span class="muted small">Torn</span>' : ''}</td>
+        <td class="num">${r.src === 'live' ? `<input type="text" inputmode="decimal" autocomplete="off" data-czodds="${esc(r.key)}" value="${czOddsVal(r.torn)}" placeholder="fair x${r.fairOdds ? r.fairOdds.toFixed(2) : '–'}" title="Torn's price: x1.82 or 41/50" style="width:78px">` : `x${r.torn.toFixed(2)}`}</td>
         <td class="num ${r.value === null ? '' : signClass(r.value)}">${r.value === null ? '' : czEV(r.value)}</td>
         <td><a data-czwuse="${esc(r.key)}" title="Open in the bet calculator">use</a></td></tr>`).join('')}</table>
       ${total > rows.length ? `<div class="small muted">Showing the first ${rows.length} of ${total}.</div>` : ''}`
-    : `<div class="muted small">${all ? 'Nothing matches those filters.' : 'No matches yet. Paste matches from Torn\'s Bookie into the calculator (several at once is fine), or sign in for live odds.'}</div>`}
-    <div class="note small">Chance = how often that side should win, from real bookmakers' prices with their margin taken out. A likely winner pays little: it's only worth backing when Torn's price is above the fair price (Value above 0). Torn's API has no Bookie data, so Torn's prices come from what you paste or type.</div>`;
+    : `<div class="muted small">${all ? 'Nothing matches those filters.' : 'No matches yet. Paste matches from Torn\'s Bookie into the calculator, or sign in for live odds.'}</div>`}
+    <div class="note small">Chance: bookmakers' prices, margin removed. Worth backing only at Value above 0.</div>`;
 }
 async function loadOddsTop(again = 0) {
   const od = CZ.odds;
@@ -703,7 +702,7 @@ function renderTracker(body, c) {
           </div>
           <div class="toolbar cz-tools">
             <span class="seg">${[['won', 'Won'], ['lost', 'Lost'], ['push', 'Push'], ['open', 'Pending']].map(([v, l]) => `<button type="button" data-czoutcome="${v}" class="${form.outcome === v ? 'on' : ''}">${l}</button>`).join('')}</span>
-            <label class="small" title="Profit, not counting your stake back. Leave empty to work it out from the odds.">Profit <input type="number" name="net" style="width:110px" placeholder="${form.outcome === 'won' ? 'from odds' : ''}"></label>
+            <label class="small" title="Excluding your stake. Empty: from the odds">Profit <input type="number" name="net" style="width:110px" placeholder="${form.outcome === 'won' ? 'from odds' : ''}"></label>
             <input name="note" placeholder="Note (optional)" maxlength="200" style="flex:1;min-width:120px">
             <button class="primary">Add</button>
           </div>

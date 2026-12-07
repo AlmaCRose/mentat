@@ -143,7 +143,7 @@ function simulate(input) {
     if (it.type === 'gym' || it.type === 'crimes') {
       const s = it.type === 'gym' ? E : N;
       const word = it.type === 'gym' ? 'energy' : 'nerve';
-      if (b && b.id !== it.id) r.warn.push(`You'll be ${busyWord(b)} then: ${it.type === 'gym' ? 'the gym' : 'crimes'} won't be open to you.`);
+      if (b && b.id !== it.id) r.warn.push(`You'll be ${busyWord(b)} then: no ${it.type === 'gym' ? 'gym' : 'crimes'}.`);
       if (!s) { r.info.push(`Add your API key to project your ${word}.`); }
       else {
         const want = it.amount > 0 ? it.amount : s.cur;
@@ -162,12 +162,12 @@ function simulate(input) {
       const k = kinds[it.kind] || kinds.custom;
       if (k.daily) {
         const key = `${k.daily}|${pmDayKey(t)}`;
-        if (refills[key]) r.warn.push(refills[key] === 'api' ? `You've already used today's ${k.daily} refill.` : `That's a second ${k.daily} refill on this day (one per TCT day).`);
+        if (refills[key]) r.warn.push(refills[key] === 'api' ? `You've already used today's ${k.daily} refill.` : `Second ${k.daily} refill on this TCT day.`);
         else refills[key] = it.id;
       }
       const cdName = it.cd !== undefined ? it.cd : k.cd || '';
       const cdHours = it.cdHours !== undefined && it.cdHours !== null ? it.cdHours : k.cdHours || 0;
-      if (cdName === 'drug' && cd.drug > t) r.warn.push(`Your drug cooldown runs until ${pmHM(cd.drug)}${pmDayKey(cd.drug) !== pmDayKey(t) ? ` (${pmDayKey(cd.drug).slice(5)})` : ''}: no drugs before then.`);
+      if (cdName === 'drug' && cd.drug > t) r.warn.push(`Drug cooldown until ${pmHM(cd.drug)}${pmDayKey(cd.drug) !== pmDayKey(t) ? ` (${pmDayKey(cd.drug).slice(5)})` : ''}.`);
       if (cdName === 'booster' && cd.booster - t >= BOOSTER_CAP_H * PM_HOUR) r.warn.push(`Booster cooldown is full (${Math.round((cd.booster - t) / PM_HOUR)} h) until ${pmHM(cd.booster - BOOSTER_CAP_H * PM_HOUR)}.`);
       if (s) {
         if (k.fill) {
@@ -210,7 +210,7 @@ function simulate(input) {
         }
         if (fills.length < n) r.warn.push(`Only ${fills.length} of ${n} fills fit.`);
         const away = fills.map(f => ({ f, w: busyAt(busy, f) })).filter(x => x.w);
-        if (away.length) r.warn.push(`${away.length === fills.length ? 'Every fill falls' : `${away.length} fill${away.length === 1 ? '' : 's'} (${away.map(x => pmHM(x.f)).join(', ')}) fall${away.length === 1 ? 's' : ''}`} while you're ${busyWord(away[0].w)}: blood bags are filled at the hospital in Torn.`);
+        if (away.length) r.warn.push(`${away.length === fills.length ? 'Every fill falls' : `${away.length} fill${away.length === 1 ? '' : 's'} (${away.map(x => pmHM(x.f)).join(', ')}) fall${away.length === 1 ? 's' : ''}`} while you're ${busyWord(away[0].w)}.`);
         r.doneAt = fills.length ? fills[fills.length - 1] : t;
       }
     } else if (it.type === 'life') {

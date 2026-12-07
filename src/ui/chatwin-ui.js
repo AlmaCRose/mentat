@@ -13,7 +13,7 @@ function splitEmojis(text) {
 
 function render(state) {
   $('#cb-pin').classList.toggle('active', !!state.onTop);
-  $('#cb-pin').title = state.onTop ? 'On top of other windows (click to turn off)' : 'Keep this window on top of other windows';
+  $('#cb-pin').title = state.onTop ? 'On top (click to turn off)' : 'Keep on top';
   const list = splitEmojis(state.emojis || DEFAULT_EMOJIS).slice(0, 30);
   $('#cb-emojis').innerHTML = '';
   for (const e of list) {

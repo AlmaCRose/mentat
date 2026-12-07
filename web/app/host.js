@@ -284,7 +284,7 @@
   }
   let installPrompt = null; // Android / desktop Chrome and Edge offer this; iPhones don't
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
-  window.addEventListener('appinstalled', () => { installPrompt = null; if (typeof window.toast === 'function') window.toast('Mentat is installed. Open it from your home screen.', 7000); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; if (typeof window.toast === 'function') window.toast('Mentat is installed.', 7000); });
   const say = (text, ms = 9000) => { if (typeof window.toast === 'function') window.toast(text, ms); };
   function installHelp() {
     if (standalone) return 'Mentat is already running as an installed app.';
@@ -410,7 +410,7 @@
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.publicKey) });
     const device = isPhone ? (isIOS ? 'iPhone / iPad' : 'Android phone') : 'Computer browser';
     pushCfg = await core.sync.req('POST', 'push/subscribe', { body: { subscription: sub.toJSON(), key, device } });
-    say('Alerts are on. You\'ll get them here even when Mentat is closed.');
+    say('Alerts are on.');
   }
   async function pushOff() {
     const reg = await navigator.serviceWorker.getRegistration('/app/');

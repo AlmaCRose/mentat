@@ -80,8 +80,8 @@ function plTrip(it, M, now) {
   if (!it.itemId) return out;
   const item = c && c.items.find(i => i.id === it.itemId);
   const name = esc(plItemName(it.itemId));
-  if (!c || !c.update) { add('info', 'No abroad stock data yet (Travel tab, YATA).'); return out; }
-  if (!item) { add('bad', `${name} isn't sold in ${esc(c.name)} (by the last stock reading).`); return out; }
+  if (!c || !c.update) { add('info', 'No abroad stock data yet.'); return out; }
+  if (!item) { add('bad', `${name} isn't sold in ${esc(c.name)}.`); return out; }
   const st = item.stats || {};
   const cad = st.cadence;
   const move = (leave, label) => { if (leave > now + 30000 && Math.abs(leave - it.at) >= 30000) out.moves.push({ at: leave, label }); };
@@ -93,11 +93,11 @@ function plTrip(it, M, now) {
       // A sell-out timer: the next restock is after you land.
       const delay = landingDelay(st);
       add(item.quantity > 0 ? 'ok' : 'bad', item.quantity > 0
-        ? `${name} is in stock now (${item.quantity}); it should still be there unless it sells out first.`
+        ? `${name} in stock now (${item.quantity}).`
         : `${name} is sold out and should restock ~${pmHM(next)} (±${Math.round(cad.uncertainty / PM_MIN)} min): you'd land before that.`);
       if (item.quantity <= 0) move(next + delay - f, `Leave ${pmHM(next + delay - f)} (${plSigned(next + delay - f - it.at)}) to land just after the ~${pmHM(next)} restock`);
       out.restock = { prev: null, next, conf: cad.confidence, period: P };
-      if (out.landAt - now > 24 * PM_HOUR) add('info', 'More than a day ahead: restock times this far out are rough. Check again on the day.');
+      if (out.landAt - now > 24 * PM_HOUR) add('info', 'Over a day ahead: restock times are rough.');
       return out;
     }
     const delay = landingDelay(st);
@@ -110,7 +110,7 @@ function plTrip(it, M, now) {
     if (pred.q > 0 && !lateRisk && !tooEarly) {
       add('ok', `About ${pred.q} ${name} when you land at ${pmHM(out.landAt)}: restock ~${pmHM(prev)} (${conf}).`);
     } else if (tooEarly) {
-      add('warn', `You land right at the ~${pmHM(prev)} restock, give or take ${Math.round(cad.uncertainty / PM_MIN)} min: it may not have happened yet.`);
+      add('warn', `You land right at the ~${pmHM(prev)} restock (±${Math.round(cad.uncertainty / PM_MIN)} min): it may not have happened yet.`);
       move(prev + delay - f, `Leave ${pmHM(prev + delay - f)} (${plSigned(prev + delay - f - it.at)})`);
     } else {
       add(pred.q > 0 ? 'warn' : 'bad', pred.q > 0
@@ -124,11 +124,11 @@ function plTrip(it, M, now) {
   } else {
     const I = Math.max(5, ts.restockInterval || 15) * PM_MIN, O = (ts.restockOffset || 0) * PM_MIN;
     const nextR = Math.ceil((out.landAt - O) / I) * I + O, prevR = nextR - I;
-    add('info', `${name}'s restock rhythm isn't learned yet: assuming a restock every ${I / PM_MIN} min (Travel → Flights & settings). Now ${item.quantity} in stock.`);
+    add('info', `${name}'s restocks not learned yet: assuming every ${I / PM_MIN} min · ${item.quantity} in stock now.`);
     move(prevR + PM_MIN - f, `Leave ${pmHM(prevR + PM_MIN - f)} (${plSigned(prevR + PM_MIN - f - it.at)}) to land a minute after ~${pmHM(prevR)}`);
     move(nextR + PM_MIN - f, `Leave ${pmHM(nextR + PM_MIN - f)} (${plSigned(nextR + PM_MIN - f - it.at)}) to land a minute after ~${pmHM(nextR)}`);
   }
-  if (out.landAt - now > 24 * PM_HOUR) add('info', 'More than a day ahead: restock times are projected from the learned rhythm and can drift. Check again on the day.');
+  if (out.landAt - now > 24 * PM_HOUR) add('info', 'Over a day ahead: restock times can drift.');
   // Expected profit with your Travel settings (only for the flight method Travel uses).
   if (M && method === M.method) {
     try {
@@ -176,7 +176,7 @@ function plBringText(b, it) {
   if (b.ticket) parts.push(`${money(b.ticket)} Standard ticket`);
   // (An item missing from the stock reading has its own warning below; only the ticket counts here.)
   const why = b.basis === 'forecast' && !b.lines.length ? ' (nothing worth buying is forecast in stock)' : '';
-  return `Bring <b>${money(b.total)}</b>${parts.length ? `: ${parts.join(' + ')}` : ''}${why}.${b.basis === 'forecast' && b.lines.length ? ' <span class="muted">No item picked: the best load by the stock forecast.</span>' : ''}`;
+  return `Bring <b>${money(b.total)}</b>${parts.length ? `: ${parts.join(' + ')}` : ''}${why}.${b.basis === 'forecast' && b.lines.length ? ' <span class="muted">Best forecast load.</span>' : ''}`;
 }
 // The short form kept with the plan item for its reminder (worked out here, sent with the item).
 function plBringSummary(d) {
@@ -619,10 +619,8 @@ function plForm(mdl) {
     fields += field('Medical cooldown (h)', `<input name="cdHours" type="number" min="0" max="24" step="0.25" value="${esc(d.cdHours || 0)}" style="width:70px">`);
   }
   const hint = {
-    energy: 'Xanax: +250 energy and about 6–8 h of drug cooldown. Refills fill the bar once per TCT day. FHC fills it and adds 6 h of booster cooldown. Energy drinks: set the can\'s energy and cooldown.',
-    blood: 'Each fill costs 30% of your max life and adds 1 h of medical cooldown (Torn wiki). Mentat times each fill for when your life is full again, so no regen is lost.',
-    gym: 'Mentat projects your energy to this time (regen, earlier boosts and sessions) and warns when you\'d be short.',
-    crimes: 'Mentat projects your nerve to this time and warns when you\'d be short.',
+    energy: 'Energy drinks: set the can\'s energy and cooldown.',
+    blood: 'Each fill −30% max life, +1 h medical cooldown · timed for full life',
   }[d.type];
   return `<form class="pl-form" data-plform autocomplete="off">
     <div class="pl-fields">
@@ -709,7 +707,7 @@ function renderPlanner(force) {
       <div class="pl-dayhead"><h3>${label} <span class="muted small">${new Date(d0).toUTCString().slice(5, 11)} · TCT</span></h3>
         <span class="row wrap">${its.length ? `<button data-plcopy="${key}" title="Copy this day's plan to the next day">Copy to next day</button><button data-plclear="${key}" class="danger">Clear</button>` : ''}<button class="primary" data-pladd="${key}">+ Add</button></span></div>
       <div class="chart pl-tl" data-pltl="${key}"></div>
-      ${lost.length ? `<div class="pl-msg warn"><span class="pl-msg-ic" aria-hidden="true">!</span><span>Regen lost while full this day: ${esc(lost.join(', '))}. Spend or plan a session before the bar fills.</span></div>` : ''}
+      ${lost.length ? `<div class="pl-msg warn"><span class="pl-msg-ic" aria-hidden="true">!</span><span>Regen lost while full this day: ${esc(lost.join(', '))}</span></div>` : ''}
       ${formHere && !PLS.form.id ? plForm(mdl) : ''}
       ${its.length ? `<ul class="pl-list">${its.map(it => (PLS.form && PLS.form.id === it.id ? `<li class="pl-item editing">${plForm(mdl)}</li>` : plItemRow(it, mdl))).join('')}</ul>` : formHere ? '' : '<div class="muted small pl-empty">Nothing planned.</div>'}
     </section>`);
@@ -719,7 +717,7 @@ function renderPlanner(force) {
     <div class="pl-head">
       <div>
         <h2 class="pl-h">Planner</h2>
-        <div class="note" style="margin:0">Plan the next few days: trips (timed to restocks), gym and crimes, boosts, blood bags and notes. Each day is a 24-hour timeline: your plan on top, your energy, nerve and life projected underneath from your live data, and time away from Torn shaded through both. Hover for details, click a block to change it, or click an empty spot to plan something at that time. Times are Torn City Time; the plan syncs to your other devices.</div>
+        <div class="note" style="margin:0">Times in TCT · syncs to your other devices · click a block to change it, or an empty spot to plan there</div>
       </div>
       <div class="pl-days row"><span class="muted small">Plan covers</span><button data-pldays="-1" ${mdl.days <= 1 ? 'disabled' : ''} aria-label="One day fewer">−</button><b>${mdl.days} day${mdl.days === 1 ? '' : 's'}</b><button data-pldays="1" ${mdl.days >= 60 ? 'disabled' : ''}>+ Add a day</button></div>
     </div>
@@ -727,7 +725,7 @@ function renderPlanner(force) {
       ${barCard('energy', 'Energy')}${barCard('nerve', 'Nerve')}${barCard('life', 'Life')}
       <div class="stat"><div class="k">Next up</div><div class="v small">${next.length ? next.map(it => `${pmHM(it.at)} ${esc(plTitle(it))}`).join('<br>') : '<span class="muted">Nothing planned</span>'}</div></div>
     </div>
-    ${!u || !u.bars ? '<div class="note">Add your Torn API key (Settings → Account) to project your energy, nerve and life through the plan.</div>' : `<div class="muted small" style="margin:-4px 0 8px">Cooldowns at the end of the plan: ${cds}. Regen counted from your API data (${bars.energy ? `energy +${bars.energy.inc} every ${bars.energy.interval / PM_MIN} min` : ''}${bars.nerve ? `, nerve +${bars.nerve.inc} every ${bars.nerve.interval / PM_MIN} min` : ''}${bars.life ? `, life +${bars.life.inc} every ${bars.life.interval / PM_MIN} min` : ''}).</div>`}
+    ${!u || !u.bars ? '<div class="note">Add your Torn API key (Settings → Account) to project energy, nerve and life.</div>' : `<div class="muted small" style="margin:-4px 0 8px">Cooldowns at the end of the plan: ${cds} · regen ${bars.energy ? `energy +${bars.energy.inc} every ${bars.energy.interval / PM_MIN} min` : ''}${bars.nerve ? `, nerve +${bars.nerve.inc} every ${bars.nerve.interval / PM_MIN} min` : ''}${bars.life ? `, life +${bars.life.inc} every ${bars.life.interval / PM_MIN} min` : ''}</div>`}
     ${dayHtml.join('')}
     ${later ? `<div class="note">${later} item${later === 1 ? '' : 's'} after the last day: add days to see ${later === 1 ? 'it' : 'them'}.</div>` : ''}`;
   // Each day's 24-hour timeline, drawn to the panel's width.

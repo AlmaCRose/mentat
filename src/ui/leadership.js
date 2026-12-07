@@ -145,10 +145,10 @@ function ldPayoutHtml() {
   <div class="ld-settings">
     <div class="card"><h3>Setup</h3>
       <div class="seg" role="group" aria-label="Payout mode" style="margin-bottom:8px"><button data-ld-mode="percent" class="${s.mode === 'percent' ? 'on' : ''}">Percentage</button><button data-ld-mode="flat" class="${s.mode === 'flat' ? 'on' : ''}">Flat rate</button></div>
-      <div class="muted small" style="margin-bottom:8px">${s.mode === 'percent' ? 'Share the budget out by metric weights (%): each metric\'s share is split by each member\'s part of it.' : 'Pay a fixed $ per unit of each metric; losses are deducted.'}</div>
+      <div class="muted small" style="margin-bottom:8px">${s.mode === 'percent' ? 'Budget split by metric weights (%), then by each member\'s part of each metric.' : 'Fixed $ per unit of each metric; losses deducted.'}</div>
       <div class="ld-grid">
         <label>Total payout budget $<input type="number" min="0" step="1000000" data-ldf="budget" value="${s.budget || ''}" placeholder="0"></label>
-        <label title="Members need at least this many attacks made (war hits that counted) to be paid for performance">Minimum attacks made<input type="number" min="0" step="1" data-ldf="minAttacks" value="${s.minAttacks}"></label>
+        <label title="War hits needed for performance pay">Minimum attacks made<input type="number" min="0" step="1" data-ldf="minAttacks" value="${s.minAttacks}"></label>
         <label>Round payouts down to<select data-ldf="roundTo">${[[1, '$1'], [1000, '$1,000'], [10000, '$10,000'], [100000, '$100,000'], [1000000, '$1,000,000']].map(([v, l]) => opt(v, s.roundTo, l)).join('')}</select></label>
       </div>
     </div>
@@ -159,7 +159,7 @@ function ldPayoutHtml() {
     </div>
 
     <div class="card"><h3>War filters</h3>
-      <div class="ld-sub">Payout cutoff <span class="muted small">stop counting hits at this time (TCT), e.g. when hits were called off. Torn's war totals don't change.</span></div>
+      <div class="ld-sub">Payout cutoff <span class="muted small">hits after this time (TCT) don't count</span></div>
       <div class="row"><input type="datetime-local" data-ldf="cutoff" value="${s.cutoff ? new Date(s.cutoff * 1000).toISOString().slice(0, 16) : ''}" min="${new Date(d.start * 1000).toISOString().slice(0, 16)}" max="${new Date(d.end * 1000).toISOString().slice(0, 16)}"> ${s.cutoff ? '<button data-ld-act="clearCutoff">Clear</button>' : '<span class="muted small">No cutoff: the whole war counts.</span>'}</div>
       <div class="ld-sub">Which outside hits get paid? <span class="muted small">non-war wins your members made during the war</span></div>
       <label class="row"><input type="radio" name="ld-scope" data-ldf="outsideScope" value="chains" ${s.outsideScope === 'chains' ? 'checked' : ''}> Hits in the faction's chains of 10+ (ticked below)</label>
@@ -180,13 +180,13 @@ function ldPayoutHtml() {
     <div class="card"><h3>Bonus rules <span class="muted small">for members who meet the minimum</span></h3>
       ${ruleRows(s.bonusRules, 'bonusRules', [['top', 'top (how many)'], ['atleast', 'at least']])}
       <button data-ld-act="add" data-list="bonusRules">+ Bonus rule</button>
-      <div class="muted small" style="margin-top:4px">E.g. top 1 attacks made +$50,000,000; at least 20 assists +$5,000,000. In Percentage mode bonuses come out of the budget before the shares.</div>
+      <div class="muted small" style="margin-top:4px">Percentage mode: bonuses come out of the budget before the shares.</div>
     </div>
 
     <div class="card"><h3>Penalty rules</h3>
       ${ruleRows(s.penaltyRules, 'penaltyRules', [['atleast', 'at least'], ['below', 'below']])}
       <button data-ld-act="add" data-list="penaltyRules">+ Penalty rule</button>
-      <div class="muted small" style="margin-top:4px">E.g. losses at least 5 −$10,000,000. Nobody goes below $0. Individual bonuses and penalties are in the results table.</div>
+      <div class="muted small" style="margin-top:4px">Nobody goes below $0. Individual bonuses and penalties: results table.</div>
     </div>
 
     <div class="card"><h3>Faction defaults <span class="muted small">where every new war's payout starts</span></h3>

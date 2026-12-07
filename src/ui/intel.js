@@ -319,7 +319,7 @@ const irTh = (label, kind = 'num', title = '') => `<th data-k="${kind}"${title ?
 const irTd = (v, text, cls = 'num') => `<td class="${cls}" data-v="${v == null || !Number.isFinite(v) ? '' : v}">${text}</td>`;
 const irName = (m, mode) => (mode === 'app' ? `${avatar(m.id)}${link(profileUrl(m.id), esc(m.name))}` : `<a href="${profileUrl(m.id)}" target="_blank" rel="noopener">${esc(m.name)}</a>`);
 const irRoleCls = r => (/Heavy/.test(r) ? 'r-heavy' : /Core/.test(r) ? 'r-core' : /Surge/.test(r) ? 'r-surge' : /^Regular/.test(r) ? 'r-reg' : /New/.test(r) ? 'r-new' : 'r-low');
-const irTable = (id, head, rows, mode, filter = true) => `${filter && mode !== 'pdf' ? `<div class="ir-tools"><input class="ir-filter" data-for="${id}" placeholder="Filter rows… (any text, e.g. a name or role)"><span class="ir-count" data-count-for="${id}"></span></div>` : ''}
+const irTable = (id, head, rows, mode, filter = true) => `${filter && mode !== 'pdf' ? `<div class="ir-tools"><input class="ir-filter" data-for="${id}" placeholder="Filter rows…"><span class="ir-count" data-count-for="${id}"></span></div>` : ''}
   <div class="ir-wrap"><table class="ir-t" id="${id}"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const irHeat = v => (v == null ? 'class="ir-hm-empty"' : `style="background:rgba(59,130,246,${(0.08 + Math.min(1, v) * 0.85).toFixed(2)})"`);
 
@@ -346,10 +346,10 @@ function irBody(M, mode) {
   const ma = M.activity.find(a => a && a.key === M.mainActivity);
 
   const exec = [
-    `${M.wars.length} ranked wars analysed${M.pendingWars ? ` (${M.pendingWars} more still loading)` : ''}. Historical behaviour suggests about <b>${M.expectedActive}</b> current members record hits in a typical war.`,
+    `${M.wars.length} ranked wars analysed${M.pendingWars ? ` (${M.pendingWars} more still loading)` : ''}. About <b>${M.expectedActive}</b> current members record hits in a typical war.`,
     M.peakHits != null ? `Hitting power: peak output <b>${num(M.peakHits)}</b> hits in one war; <b>${irF(M.avgWin, 1)}</b> hits on average in wins and <b>${irF(M.avgLoss, 1)}</b> in losses.` : '',
     M.top5 != null ? `Dependency on ${M.self ? "your" : "their"} busiest members: of the hits current members made, the top 5 made <b>${irP(M.top5)}</b>, top 10 <b>${irP(M.top10)}</b>${M.top15 != null ? `, top 15 <b>${irP(M.top15)}</b>` : ''}.` : '',
-    M.rosterShare != null ? `Current members made <b>${irP(M.rosterShare)}</b> of the faction's hits in these wars${M.rosterShare < 0.8 ? ', so a good part of ${M.self ? "your" : "their"} past output has left' : ''}.` : '',
+    M.rosterShare != null ? `Current members made <b>${irP(M.rosterShare)}</b> of the faction's hits in these wars${M.rosterShare < 0.8 ? '; much of the past output has left' : ''}.` : '',
     `<b>${M.heavy.length}</b> heavy hitter${M.heavy.length === 1 ? '' : 's'}${M.attendance != null ? ` (average attendance ${irP(M.attendance, 0)})` : ''}, <b>${M.surge.length}</b> surge fighter${M.surge.length === 1 ? '' : 's'}, <b>${M.lowNoShow.length}</b> low / no-show member${M.lowNoShow.length === 1 ? '' : 's'}.`,
     `Revivable now: <b>${M.revivable}</b> of ${M.rosterSize} current members.`,
     M.dangerousUnreliable.length ? `${L.unreliable}: ${M.dangerousUnreliable.map(m => `${esc(m.name)} (${irCompact(m.est)} est., ${irP(m.participation, 0)} participation)`).join('; ')}.` : '',
@@ -421,24 +421,24 @@ function irBody(M, mode) {
     ${tile('Expected active roster', M.expectedActive)}${tile('Avg faction hits / war', irF(M.avgHits))}${tile('Peak faction hits', M.peakHits == null ? '–' : num(M.peakHits))}${tile('Record (last ' + M.wars.length + ')', `${M.wins}–${M.losses}`)}
     ${tile('Avg hits · wins', irF(M.avgWin))}${tile('Avg hits · losses', irF(M.avgLoss))}${tile('Loss persistence', irP(M.persistence), 'losing-war hits ÷ winning-war hits')}${tile('Duration-adjusted', irP(M.persistenceAdj), 'same, per hour of war')}
     ${tile('Top 5 hit share', irP(M.top5), 'of current members’ hits')}${tile('Top 10 hit share', irP(M.top10))}${tile('Top 15 hit share', M.top15 == null ? '–' : irP(M.top15))}${tile('Heavy hitters', `${M.heavy.length}${M.attendance != null ? ` <span class="ir-sub">· ${irP(M.attendance, 0)} attendance</span>` : ''}`)}
-    ${tile('Low / no-show members', M.lowNoShow.length)}${tile('Surge fighters', M.surge.length)}${tile('Revivable now', `${M.revivable} / ${M.rosterSize}`)}${tile('Output from current members', irP(M.rosterShare), 'of all hits in these wars; the rest came from people who left')}${tile('Joined with a record elsewhere', M.joinedElsewhere.length)}
+    ${tile('Low / no-show members', M.lowNoShow.length)}${tile('Surge fighters', M.surge.length)}${tile('Revivable now', `${M.revivable} / ${M.rosterSize}`)}${tile('Output from current members', irP(M.rosterShare), 'of all hits in these wars')}${tile('Joined with a record elsewhere', M.joinedElsewhere.length)}
   </div>
   ${sec('Executive assessment', '', `<ul class="ir-list">${exec.map(x => `<li>${x}</li>`).join('')}</ul>`)}
   ${M.heavy.length ? sec('Heavy hitters', '', `<div class="ir-heavy">${M.heavy.map(m => `<div class="ir-hh"><b>${nm(m)}</b> · ${esc(m.role)} · ${est(m)} est. · ${irP(m.participation, 0)} attendance · ${irF(m.avgWar)} hits per war · revivable: ${m.revivable ? 'yes' : 'no'}</div>`).join('')}</div>`) : ''}
   ${sec('Core 15', `Highest ${M.self ? 'impact' : 'War Threat'} among members with war history.`, irTable('ir-core', [irTh('Player', 'text'), irTh('Est. stats'), irTh(M.self ? 'Impact' : 'War threat'), irTh('Role', 'text'), irTh('Attendance'), irTh('Revivable', 'text')].join(''), coreRows, mode, false))}
   ${sec('Full current roster', `Sorted by ${M.self ? 'impact' : 'War Threat'}.`+' Eligible = analysed wars they were in the faction for (a hit in a war, or joining before it started, counts). Participation = wars with a hit ÷ eligible wars.', irTable('ir-roster', rosterHead, rosterRows, mode), 'ir-break')}
-  ${sec('Hitting power', 'Per member across eligible analysed wars. Zero-hit wars count, to show real output in wins vs losses.', irTable('ir-power', [irTh('Player', 'text'), irTh('Days in faction'), irTh('Peak hits'), irTh('Avg · wins'), irTh('Avg · losses'), irTh('Total hits'), irTh('Total score'), irTh('Consistency', 'num', '100% = the same output every war')].join(''), powerRows, mode))}
+  ${sec('Hitting power', 'Per member across eligible analysed wars; zero-hit wars count.', irTable('ir-power', [irTh('Player', 'text'), irTh('Days in faction'), irTh('Peak hits'), irTh('Avg · wins'), irTh('Avg · losses'), irTh('Total hits'), irTh('Total score'), irTh('Consistency', 'num', '100% = the same output every war')].join(''), powerRows, mode))}
   ${sec(`${M.wars.length}-war output matrix`, 'Faction hits include members who have since left; "Current" counts only today\'s members. Attack energy = hits × 25.',
     `${irTable('ir-wars', [irTh('#'), irTh('Ended', 'text'), irTh('Opponent', 'text'), irTh('Result', 'text'), irTh('Hours'), irTh('Faction hits'), irTh('Current members'), irTh('Hits / hour'), irTh('Attack energy'), irTh('Hitters'), irTh('Longest chain'), irTh('Their score'), irTh('Opp. score'), irTh('Opp. hits'), irTh('Rank', 'text')].join(''), warRowsH, mode)}
-     <div class="ir-callout"><b>Loss persistence</b> · Winning wars: ${irF(M.avgWin)} avg hits (${irF(M.phWin)} / hour) · Losing wars: ${irF(M.avgLoss)} avg hits (${irF(M.phLoss)} / hour) · Raw: ${irP(M.persistence)} · Duration-adjusted: ${irP(M.persistenceAdj)}. This measures how much output falls when they're losing, not why.</div>`, 'ir-break')}
-  ${chainRows ? sec('Chain breakdown during those wars', `${M.chainsAnalysed} chains${M.chainsMissing ? ` (${M.chainsMissing} still loading)` : ''}. From Torn's chain reports: hits by type, assists, retaliations (counter-attacks), hits abroad, and losses. "Sat out" = listed by Torn as a member who didn't attack in that chain.`,
+     <div class="ir-callout"><b>Loss persistence</b> · Winning wars: ${irF(M.avgWin)} avg hits (${irF(M.phWin)} / hour) · Losing wars: ${irF(M.avgLoss)} avg hits (${irF(M.phLoss)} / hour) · Raw: ${irP(M.persistence)} · Duration-adjusted: ${irP(M.persistenceAdj)}.</div>`, 'ir-break')}
+  ${chainRows ? sec('Chain breakdown during those wars', `${M.chainsAnalysed} chains${M.chainsMissing ? ` (${M.chainsMissing} still loading)` : ''}. "Sat out" = in the faction but didn't attack in that chain.`,
     irTable('ir-chains', [irTh('Player', 'text'), irTh('Chains'), irTh('Sat out'), irTh('Hits'), irTh('War hits'), irTh('Assists'), irTh('Retals'), irTh('Abroad'), irTh('Losses'), irTh('Escapes'), irTh('Hosp %'), irTh('Leave %'), irTh('Mug %'), irTh('Respect / hit'), irTh('Best hit')].join(''), chainRows, mode), 'ir-break') : ''}
-  ${momRows ? sec('Momentum', 'How much each member actually plays and uses, from Torn\'s daily stat snapshots weekly over the last 10 weeks (time played, Xanax, refills, energy drinks, stat enhancers). Estimated battle-stat growth is from FFScouter\'s stat history.',
+  ${momRows ? sec('Momentum', 'Weekly rates over the last 10 weeks, from daily stat snapshots. Estimated growth from FFScouter\'s stat history.',
     `${momFaction}${irTable('ir-mom', [irTh('Player', 'text'), irTh('Est. stats'), irTh('Est. growth 10 wk'), irTh('Est. growth 4 wk'), irTh('Hours / week'), irTh('Hours / week (last 2)'), irTh('Trend', 'num'), irTh('Xanax / wk'), irTh('Refills / wk'), irTh('Cans / wk'), irTh('SEs / wk'), irTh('Attacks won / wk'), irTh('RW hits / wk'), irTh('Active streak'), irTh('Weeks')].join(''), momRows, mode)}`, 'ir-break') : ''}
-  ${commitRows ? sec('Commitment during recent wars', `Average per war over the last ${M.commitWars.length} ranked wars (${M.commitWars.map(w => `vs ${esc(w.opp)}`).join(', ')}). Each war counts what was used between the day before it started and the day after it ended (daily snapshots, so it can include a little before or after the war).`, irTable('ir-commit', commitHead, commitRows, mode)) : ''}
-  ${actSecs ? sec('Activity intelligence', 'Share of 15-minute slots in which each member was seen active. "Your server" counts last-action times from its own checks; FFScouter uses its scanner. Neither proves someone was offline.', actSecs, 'ir-break') : ''}
+  ${commitRows ? sec('Commitment during recent wars', `Average per war over the last ${M.commitWars.length} ranked wars (${M.commitWars.map(w => `vs ${esc(w.opp)}`).join(', ')}), from the day before each war to the day after.`, irTable('ir-commit', commitHead, commitRows, mode)) : ''}
+  ${actSecs ? sec('Activity intelligence', 'Share of 15-minute slots in which each member was seen active. Not seen doesn\'t mean offline.', actSecs, 'ir-break') : ''}
   ${keyThreats.length && keyThreats.some(m => m.activity) ? sec(L.keyAct, `${L.keyActSub}: share of observed 15-minute slots active in each 2-hour block (TCT), from ${esc(M.activityLabel)}.`, threatHm) : ''}
-  ${prior ? sec('Joined from elsewhere', 'Current members with ranked-war history in other factions (from every war report your server has archived).', irTable('ir-prior', [irTh('Player', 'text'), irTh('Days here'), irTh('Est. stats'), irTh('Previous wars', 'text'), irTh('Avg hits there')].join(''), prior, mode)) : ''}
+  ${prior ? sec('Joined from elsewhere', 'Current members with ranked-war history in other factions.', irTable('ir-prior', [irTh('Player', 'text'), irTh('Days here'), irTh('Est. stats'), irTh('Previous wars', 'text'), irTh('Avg hits there')].join(''), prior, mode)) : ''}
   ${sec('Notes', '', `<ul class="ir-list ir-notes">
     <li><b>${M.self ? 'Impact' : 'War Threat'} (0–100)</b> = 30% estimated stats (log scale, 10k → 0, ~30b → 1; unknown counts as 0.35) + 25% hits per eligible war (vs their top member) + 20% participation + 10% hit share + 10% consistency + 5% trend.</li>
     <li><b>Roles.</b> Proven Heavy Hitter: 3+ eligible wars, 2+ active, 60%+ attendance, and threat ≥ 70 or ≥10% hit share with 40+ hits per war or ≥5% with 70+. Emerging: 1–2 eligible wars, threat ≥ 70, 60+ hits per war. Core Regular: 80%+ participation. Regular: 60%+. Surge Fighter: below 60% but hits hard when present. Sporadic: 30–60%. Low Participation: under 30%. New: no analysed wars since joining.</li>
@@ -566,8 +566,8 @@ function irCsv(M) {
 // ---------------------------------------------------------------- scouting view
 function irScoutView(V, mode = 'app') {
   if (!V || (!V.pool && !V.enabled)) {
-    return `<div class="empty">Scouting is off on this PC. It collects activity history and war records for every faction around your rank, so a new opponent already has weeks of history.
-      ${V && V.local !== false ? '<div style="margin-top:10px"><button class="primary" data-sc-enable="1">Turn on scouting on this PC</button></div><div class="muted small" style="margin-top:6px">Best run on a sync server (Settings → Data source), which scouts 24/7.</div>' : ''}</div>`;
+    return `<div class="empty">Scouting is off on this PC. It collects activity history and war records for every faction around your rank.
+      ${V && V.local !== false ? '<div style="margin-top:10px"><button class="primary" data-sc-enable="1">Turn on scouting on this PC</button></div><div class="muted small" style="margin-top:6px">Best run on a sync server (Settings → Data source).</div>' : ''}</div>`;
   }
   const pool = [...(V.pool || [])];
   const sortKey = prefs.get('scout.sort', 'position');
@@ -605,6 +605,6 @@ function irScoutView(V, mode = 'app') {
         <td class="num">${f.firstAt ? days(f.firstAt) : '–'}<div class="muted small">${num(f.samples || 0)} checks</div></td>
         <td>${mode === 'app' && S.features.research && S.features.research.canPick === false ? '' : `<button data-sc-research="${f.id}" title="Research this faction: full war record, momentum and activity report">Research</button>`}</td></tr>`; }).join('')}
     </table></div>
-    <div class="note">The pool is rebuilt from Torn's rank ladder every day (and after each of your wars), so factions that move up or down join or leave it automatically. Activity history is kept per player, so it follows people between factions.</div>
+    <div class="note">Pool rebuilt daily from the rank ladder. Activity history follows players between factions.</div>
     ${V.log && V.log.length ? `<div class="note">${V.log.slice().reverse().map(l => `${fmtAgo(l[0])}: ${esc(l[1])}`).join('<br>')}</div>` : ''}`;
 }

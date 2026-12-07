@@ -402,7 +402,7 @@ function renderNavEditor() {
       <button data-nav-ed="up" data-id="${id}" title="Move earlier" aria-label="Move earlier"${i <= 0 ? ' disabled' : ''}>${NAV_ARROW}</button>
       <button data-nav-ed="down" data-id="${id}" title="Move later" aria-label="Move later" class="down"${i >= len - 1 ? ' disabled' : ''}>${NAV_ARROW}</button>
       ${extra}
-      ${id === 'settings' ? '<span class="nav-ed-fixed muted small" title="Settings always stays, so you can get back here">always shown</span>'
+      ${id === 'settings' ? '<span class="nav-ed-fixed muted small" title="Cannot be hidden">always shown</span>'
     : `<label class="nav-ed-show"><input type="checkbox" data-nav-ed="show" data-id="${id}"${hidden ? '' : ' checked'}> Show</label>`}
     </span>`;
   const rows = m.order.map((id, i) => {

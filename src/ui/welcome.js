@@ -142,17 +142,17 @@ function winAppCard() {
   return `<div class="card winapp-card" role="region" aria-label="Mentat for Windows">
     <img src="../assets/mentat-mark.png" alt="">
     <div class="winapp-text"><b>Get Mentat for Windows</b>
-      <div class="muted small">Torn in its own browser window with tabs, a pop-out chat, tabs that pop out into bubbles on top of other windows, and alerts while it runs in the tray. Sign in the same way; your settings and plan come with you.</div></div>
+      <div class="muted small">Torn browser with tabs, pop-out chat, bubbles and tray alerts. Same sign-in; your settings and plan come with you.</div></div>
     <span class="row"><a class="btn primary" href="/download" data-winapp>Download</a><button data-winapp-hide>Not now</button></span>
   </div>`;
 }
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-winapp]')) { toast('Downloading Mentat for Windows. Open the file when it finishes to install it, then sign in with your API key.', 9000); return; }
+  if (e.target.closest('[data-winapp]')) { toast('Downloading Mentat for Windows…', 9000); return; }
   if (e.target.closest('[data-winapp-hide]')) {
     prefs.set('winapp.dismissed', true);
     const c = e.target.closest('.winapp-card');
     if (c) c.remove();
-    toast('The Windows app stays in Settings → This device and in your account menu.', 6000);
+    toast('The Windows app is in Settings → This device and your account menu.', 6000);
   }
 });
 
@@ -214,7 +214,7 @@ document.addEventListener('click', async e => {
     const sec = $('#set-account');
     if (sec) sec.scrollIntoView({ block: 'start' });
   } else if (a.dataset.acct === 'winapp') {
-    toast('Downloading Mentat for Windows. Open the file when it finishes to install it, then sign in with your API key.', 9000);
+    toast('Downloading Mentat for Windows…', 9000);
     location.href = '/download';
   } else if (a.dataset.acct === 'signout') {
     const web = document.documentElement.classList.contains('web');
@@ -239,27 +239,27 @@ function toast(text, ms = 9000) {
 
 // ---- First-run tour ----
 const TOUR = [
-  { title: 'Welcome to Mentat', text: 'A quick look at where everything is. It takes about a minute, and you can stop any time (Esc).' },
-  { at: '#panel-nav', title: 'Your tabs', text: 'Every tool has a tab. Drag a tab to move it; right-click one to hide it, pop it out or customise the bar. Ctrl+1 to Ctrl+0 jump to the first ten.' },
-  { at: '#panel-nav [data-panel="research"], #panel-nav [data-panel="travel"]', title: 'Sub-tabs', text: 'Some tabs have sub-tabs (Oppo Research, Travel, Market). Drag a sub-tab onto the main bar to give it a tab of its own, or drag tabs into any order.' },
-  { at: '#panel-nav [data-panel="chain"], #panel-nav', title: 'Pop-outs and bubbles', text: 'Right-click any tab and pick "Pop out" to give it its own small window. Minimise it and it turns into a bubble that floats on top with a live badge: the chain timer, your energy or landing time, targets ready, the war lead.' },
-  { at: '#btn-torn', title: 'The Torn browser', text: 'Torn opens in Mentat\'s own browser window, with tabs. Every Torn link in the tools opens there (Ctrl+D).' },
-  { at: '#btn-pages', title: 'Pages', text: 'Jump straight to a Torn page (gym, items, travel agency…) in a new browser tab.' },
-  { at: '#btn-chat', title: 'Chat', text: 'Torn\'s chat in a compact window of its own that can stay on top, and collapses to a bubble that lights up with new messages (Ctrl+K).' },
-  { at: '#clocks', title: 'Clocks', text: 'Your time, Torn City Time and a third time zone of your choice (click it to change).' },
-  { at: '#panel-nav [data-panel="war"], #panel-nav [data-panel="research"]', title: 'War and Oppo Research', text: 'War follows ranked wars live. Oppo Research, the war reports and scouting come from the faction\'s Mentat server, which collects around the clock, so they cost your key nothing.' },
-  { at: '#btn-account', title: 'Your account', text: 'Who you\'re signed in as. Click it for your account settings, or to sign out.' },
-  { at: '#panel-nav [data-panel="settings"]', title: 'Settings', text: 'Themes (dark and light), the tab layout, alerts and your account. You can replay this tour from Settings → App & browser.' },
+  { title: 'Welcome to Mentat', text: 'Where everything is. About a minute; Esc to stop.' },
+  { at: '#panel-nav', title: 'Your tabs', text: 'Drag a tab to move it; right-click to hide, pop out or customise. Ctrl+1 to Ctrl+0 open the first ten.' },
+  { at: '#panel-nav [data-panel="research"], #panel-nav [data-panel="travel"]', title: 'Sub-tabs', text: 'Oppo Research, Travel and Market have sub-tabs. Drag one onto the main bar to give it its own tab.' },
+  { at: '#panel-nav [data-panel="chain"], #panel-nav', title: 'Pop-outs and bubbles', text: 'Right-click a tab → Pop out for its own window. Minimised, it becomes a bubble on top with a live badge: chain timer, energy or landing time, targets ready, war lead.' },
+  { at: '#btn-torn', title: 'The Torn browser', text: 'Torn in Mentat\'s own browser window, with tabs. Torn links in the tools open there (Ctrl+D).' },
+  { at: '#btn-pages', title: 'Pages', text: 'A Torn page (gym, items, travel agency…) in a new browser tab.' },
+  { at: '#btn-chat', title: 'Chat', text: 'Torn\'s chat in a compact window that can stay on top and collapse to a bubble (Ctrl+K).' },
+  { at: '#clocks', title: 'Clocks', text: 'Your time, Torn City Time and a third zone (click it to change).' },
+  { at: '#panel-nav [data-panel="war"], #panel-nav [data-panel="research"]', title: 'War and Oppo Research', text: 'War follows ranked wars live. Oppo Research, war reports and scouting come from the faction\'s Mentat server, so they cost your key nothing.' },
+  { at: '#btn-account', title: 'Your account', text: 'Account settings and Sign out.' },
+  { at: '#panel-nav [data-panel="settings"]', title: 'Settings', text: 'Themes, tab layout, alerts and your account. Replay this tour from Settings → App & browser.' },
 ];
 // On the web and phones some steps read differently (no Torn browser window, chat window or pop-outs).
 const TOUR_WEB = {
-  'Your tabs': 'Every tool has a tab. Right-click (or long-press) a tab to hide it or customise the bar; your layout follows you between devices.',
-  'Pop-outs and bubbles': 'In Torn PDA and browsers you can add Mentat tools to your Torn pages: the war board, Mugger and the Deal finder. Settings → This device shows how.',
+  'Your tabs': 'Right-click (or long-press) a tab to hide it or customise the bar. Your layout syncs between devices.',
+  'Pop-outs and bubbles': 'The war board, Mugger and Deal finder also run on your Torn pages in Torn PDA and browsers: see Settings → This device.',
   'The Torn browser': 'Torn links open in a new tab here, or in Torn PDA on a phone (Settings → This device).',
 };
 const TOUR_PHONE = {
-  'Your tabs': 'Your tabs are along the bottom: the first four, then More for the rest, in the same order as on your other devices.',
-  'Sub-tabs': 'Some tabs have sub-tabs (Oppo Research, Travel, Market) along the top of the page.',
+  'Your tabs': 'The first four tabs are along the bottom; More has the rest.',
+  'Sub-tabs': 'Oppo Research, Travel and Market have sub-tabs along the top of the page.',
 };
 const tourText = s => (document.documentElement.classList.contains('phone') && TOUR_PHONE[s.title]) || (document.documentElement.classList.contains('web') && TOUR_WEB[s.title]) || s.text;
 let tourStep = -1;
@@ -271,7 +271,7 @@ function offerTour(me) {
   d.setAttribute('role', 'dialog');
   d.setAttribute('aria-labelledby', 'tour-offer-title');
   d.innerHTML = `<img src="../assets/mentat-mark.png" alt=""><div><b id="tour-offer-title">Welcome${me && me.name ? `, ${esc(me.name)}` : ''}!</b>
-    <div class="muted small">Want a quick look at where everything is? About a minute; skip any time.</div>
+    <div class="muted small">A quick tour? About a minute.</div>
     <div class="row" style="margin-top:8px"><button class="primary" data-tour-offer="go">Show me around</button><button data-tour-offer="no">Not now</button></div></div>`;
   document.body.appendChild(d);
   d.querySelector('[data-tour-offer="go"]').focus();
@@ -348,7 +348,7 @@ document.addEventListener('click', e => {
   const o = e.target.closest('[data-tour-offer]');
   if (o) {
     if (o.dataset.tourOffer === 'go') startTour();
-    else { $('#tour-offer').remove(); cmd('settings.set', 'ui.tourDone', true); toast('You can take the tour any time from Settings → App & browser.', 6000); }
+    else { $('#tour-offer').remove(); cmd('settings.set', 'ui.tourDone', true); toast('The tour is in Settings → App & browser.', 6000); }
     return;
   }
   const b = e.target.closest('[data-tour]');

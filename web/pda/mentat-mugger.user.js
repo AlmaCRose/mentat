@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.2.0
+// @version      1.2.1
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -46,7 +46,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -873,7 +873,7 @@
     if (!local.length) return null;
     const staple = local[0];
     const pt = perTrip(rec, p);
-    return { amount: pt.n * staple.cost, items: pt.n, basis: pt.basis, name: staple.name, cost: staple.cost, why: 'what they have sold most from there' };
+    return { amount: pt.n * staple.cost, items: pt.n, basis: pt.basis, name: staple.name, cost: staple.cost, why: 'their top seller from there' };
   }
   function row(t, country, isLive) {
     const p = players[t.id] || null;
@@ -884,7 +884,7 @@
     const specItems = ((t.dir && t.dir.spec) || []).map(([id, customers]) => { const m = traders.items[id]; return m ? { id, q: customers, name: m[0], cost: m[1], countries: m[2] || [] } : null; }).filter(Boolean);
     const local = t.none ? [] : tradesFrom(t, items, specItems, country);
     const tc = tripCash(local, rec, p); // not a trader: no trip money
-    const unknown = !t.none && !local.length ? 'No record in the market database of them selling anything from ' + country + ", so what they buy there (and the money it takes) isn't known." : '';
+    const unknown = !t.none && !local.length ? 'No sales of ' + country + ' items on record.' : '';
     let cash = null, take = null;
     if (isLive && p && p.place) {
       cash = { trip: 0, bazaar: 0, market: 0, total: 0, since: p.awaySince || 0 };
@@ -1068,7 +1068,7 @@
   panel.innerHTML = `<div class="head">
       <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">Mugger</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
       <div class="wip" role="note">Work In Progress</div>
-      <div class="trip" id="trip"></div><div class="small" id="apim"></div>
+      <div class="trip" id="trip"></div><div class="small" id="apim"></div><div class="small" id="lrep"></div>
     </div><div class="body" id="body"></div>`;
   root.appendChild(panel);
   const $ = id => panel.querySelector(`#${id}`);
@@ -1168,7 +1168,7 @@
   const updateReady = () => newer(latest(), VERSION);
   function updateHtml() {
     if (!updateReady()) return '';
-    const how = isPda ? 'Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page.'
+    const how = isPda ? `Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page.`
       : /userscripts/i.test(handler) ? 'Userscripts (Safari): open the script address in Safari, then the Userscripts extension, and install the update.'
         : 'Your script manager opens its update screen: click <b>Update</b>, then reload this page. If it only shows the text: Dashboard → Utilities → Install from URL with the address below.';
     return `<div class="note update"><b>Update available: ${esc(latest())}</b> <span class="small">(you have ${VERSION})</span>
@@ -1201,16 +1201,16 @@
       const inNow = p.place && p.place.kind === 'hospital';
       const when = `${inNow ? 'In hospital' : 'Was in hospital'} in ${h.place}, first seen ${ago(h.at)}`;
       const why = h.mugged
-        ? `${h.text}. ${when}. What they had left is protected, less each hour, gone after 12 hours. Flag ends ${tct(h.at + PROTECT)} TCT.`
-        : `${when}${h.text ? ` (${h.text})` : ''}. If they were mugged, what they had left is protected, less each hour, for 12 hours. Flag ends ${tct(h.at + PROTECT)} TCT.`;
+        ? `${h.text} · ${when} · protected until ${tct(h.at + PROTECT)} TCT`
+        : `${when}${h.text ? ` (${h.text})` : ''} · maybe protected until ${tct(h.at + PROTECT)} TCT`;
       out.tags.push(`<span class="pill warn" title="${esc(why)}">${h.mugged ? `mugged ${ago(h.at)}` : 'may be mug-protected'}</span>`);
       out.line = esc(why);
     }
     const lost = p && p.rec && !p.rec.error && p.rec.lostAbroad;
     if (lost && lost.n > 0) {
-      const why = `Lost ${lost.n} fight${lost.n === 1 ? '' : 's'} abroad since yesterday (Torn's daily count doesn't say where). A mug is a lost fight, so they may be protected.`;
+      const why = `Lost ${lost.n} fight${lost.n === 1 ? '' : 's'} abroad since yesterday · maybe protected`;
       if (!out.tags.length) out.tags.push(`<span class="pill warn" title="${esc(why)}">lost ${lost.n} abroad</span>`);
-      out.line = out.line ? `${out.line} ${esc(why)}` : esc(why);
+      out.line = out.line ? `${out.line} · ${esc(why)}` : esc(why);
     }
     return out;
   }
@@ -1228,11 +1228,11 @@
     const out = [];
     if (x && x.ff !== null && x.ff !== undefined) {
       const ff = Number(x.ff);
-      out.push(`<span class="pill ${ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad'}" title="Fair fight (FFScouter): higher = tougher">FF ${ff.toFixed(2)}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`);
+      out.push(`<span class="pill ${ff < 2 ? 'ok' : ff < 2.75 ? 'warn' : 'bad'}" title="Fair fight (FFScouter)">FF ${ff.toFixed(2)}${x.bsHuman ? ` · ${esc(x.bsHuman)}` : ''}</span>`);
     }
     if (x && x.bs && meta.me && meta.me.total) {
       const ratio = x.bs / meta.me.total;
-      out.push(`<span class="pill ${ratio < 0.8 ? 'ok' : ratio < 1.25 ? 'warn' : 'bad'}" title="FFScouter's estimate of their battle stats ÷ yours">${ratio < 10 ? ratio.toFixed(2) : Math.round(ratio)}× you</span>`);
+      out.push(`<span class="pill ${ratio < 0.8 ? 'ok' : ratio < 1.25 ? 'warn' : 'bad'}" title="Est. battle stats ÷ yours">${ratio < 10 ? ratio.toFixed(2) : Math.round(ratio)}× you</span>`);
     }
     if (r.p && r.p.life) out.push(`<span class="small">Life ${num(r.p.life[0])}/${num(r.p.life[1])}</span>`);
     return out.join(' ') || `<span class="small">${ffs.on ? 'no estimate' : 'FFScouter off'}</span>`;
@@ -1240,16 +1240,16 @@
   function detailHtml(r, country) {
     const c = r.cash, tc = r.tc, lines = [];
     if (c) {
-      if (c.trip && tc) lines.push(`Trip money ${money(c.trip)}: still flying out. ${num(Math.round(tc.items))} items, ${esc(tc.basis)}, × ${money(tc.cost)} for ${esc(tc.name)} (${esc(tc.why || '')}).`);
+      if (c.trip && tc) lines.push(`Trip money ${money(c.trip)} (flying out): ${num(Math.round(tc.items))} × ${money(tc.cost)} ${esc(tc.name)} (${esc(tc.why || '')}); ${esc(tc.basis)}.`);
       else if (r.unknown && r.p.place.kind === 'flying') lines.push(`Trip money: not known. ${esc(r.unknown)}`);
-      else if (tc && r.p.place.kind !== 'flying') lines.push(`A trip here takes them about ${money(tc.amount)}; they've landed, so it's probably spent and isn't counted.`);
+      else if (tc && r.p.place.kind !== 'flying') lines.push(`Trip ≈ ${money(tc.amount)}: landed, not counted.`);
       if (c.since) lines.push(`Bazaar sales since ${tct(c.since)} TCT: ${money(c.bazaar)}.`);
-      lines.push(r.p.trade0 ? `Item market revenue less fees since ${tct(r.p.trade0.at)} TCT: ${money(c.market)}.` : `Item market sales: checked every ${Math.round(marketEvery() / MIN)} minutes while they are in this country.`);
-      if (r.take) lines.push(`Mug: ${pct(r.take.pctLo)}–${pct(r.take.pctHi)} of ${money(c.total)} = <b>${money(r.take.lo)}–${money(r.take.hi)}</b>${r.take.clothing ? ' (7★ Clothing Store: −75%)' : ''}. Low rolls are much likelier.`);
+      lines.push(r.p.trade0 ? `Item market revenue less fees since ${tct(r.p.trade0.at)} TCT: ${money(c.market)}.` : `Item market sales: not read yet (every ${Math.round(marketEvery() / MIN)} min).`);
+      if (r.take) lines.push(`Mug: ${pct(r.take.pctLo)}–${pct(r.take.pctHi)} of ${money(c.total)} = <b>${money(r.take.lo)}–${money(r.take.hi)}</b>${r.take.clothing ? ' (7★ Clothing Store −75%)' : ''}.`);
       const prot = protectOf(r.p, country);
       if (prot.line) lines.push(`<span class="bad">${prot.line}</span>`);
-    } else if (tc) lines.push(`A trip to ${esc(country)} takes them about <b>${money(tc.amount)}</b> (${num(Math.round(tc.items))} × ${esc(tc.name)}, ${esc(tc.basis)}; ${esc(tc.why || '')}).`);
-    else if (r.unknown) lines.push(`A trip to ${esc(country)}: not known. ${esc(r.unknown)}`);
+    } else if (tc) lines.push(`Trip to ${esc(country)} ≈ <b>${money(tc.amount)}</b> (${num(Math.round(tc.items))} × ${esc(tc.name)}, ${esc(tc.basis)}; ${esc(tc.why || '')}).`);
+    else if (r.unknown) lines.push(`Trip to ${esc(country)}: not known. ${esc(r.unknown)}`);
     const job = r.p && r.p.job && !r.p.job.error ? (r.p.job.company ? `Works at ${esc(r.p.job.company)} (${r.p.job.rating}★${r.p.job.clothing ? ', Clothing Store' : ''}).` : 'No company.') : '';
     const items = r.all.length ? `<table><tr><th>In their bazaar</th><th>Qty</th><th>Abroad</th></tr>${r.all.slice(0, 8).map(i => `<tr><td>${esc(i.name)}${i.small ? ' <span class="small">(not counted)</span>' : ''}</td><td>${num(i.q)}</td><td>${money(i.cost)}</td></tr>`).join('')}</table>` : '';
     const ev = events(r.t).slice(-8).reverse().map(e => { const m = traders.items[e[1]]; return `${e[2] > 0 ? '+' : ''}${num(e[2])} ${esc(m ? m[0] : `#${e[1]}`)}${e[4] ? ' (sold out)' : ''}${e[2] > 0 && e[2] <= TRADE_QTY ? ' (small, not counted)' : ''} · ${ago(e[0])}`; }).join('; ');
@@ -1277,7 +1277,7 @@
     const checked = pool().filter(id => players[id] && players[id].tripKey === (trip && trip.key) && players[id].at).length;
     const intro = isLive
       ? `<p class="small" style="margin:0 0 8px">${num(checked)}/${num(pool().length)} ${pasteActive(trip) ? 'pasted people' : 'traders'} located · your mug ${pct(0.05 * mult())}–${pct(0.10 * mult())} of cash on hand${tornError ? ` · <span class="err">${esc(tornError)}</span>` : ''}${!myKey() ? ' · <span class="err">No API key: sign out and in again.</span>' : ''}</p>`
-      : trip && !cfg.sweep ? `<p class="small" style="margin:0 0 8px">Background checks are off (Settings): on Torn's People list, <b>Scan</b> anyone to see them here in the scan card, with their trader score. The traders of ${esc(country)} from the market database:</p>`
+      : trip && !cfg.sweep ? `<p class="small" style="margin:0 0 8px">Background checks off (Settings): use <b>Scan</b> on Torn's People list. Traders of ${esc(country)}:</p>`
         : '<p class="small" style="margin:0 0 8px">Mugger checks who is where once you fly abroad (it uses your API key only then). Meanwhile, the traders of a country from the market database:</p>';
     const li = rows.map(r => {
       const t = r.t, p = r.p, o = open.has(t.id);
@@ -1285,9 +1285,9 @@
       const top = t.items.slice(0, 2).map(([id, q]) => `${num(q)} ${esc((traders.items[id] || [`#${id}`])[0])}`).join(', ');
       const scoreCls = r.total >= 60 ? 'ok' : r.total >= 35 ? 'warn' : '';
       const tags = [];
-      if (p && p.job && p.job.clothing && p.job.rating >= 7) tags.push('<span class="pill bad" title="Works at a 7★ Clothing Store: mugs take 75% less (Torn wiki)">7★ Clothing −75%</span>');
+      if (p && p.job && p.job.clothing && p.job.rating >= 7) tags.push('<span class="pill bad" title="Works at a 7★ Clothing Store">7★ Clothing −75%</span>');
       const mm = mugByMe(t.id);
-      if (mm) tags.push(`<span class="pill bad" title="You mugged them ${ago(mm)}: what they had left is protected for 12 hours (Torn wiki)">mugged by you ${ago(mm)}</span>`);
+      if (mm) tags.push(`<span class="pill bad" title="You mugged them ${ago(mm)} · protected until ${tct(mm + PROTECT)} TCT">mugged by you ${ago(mm)}</span>`);
       if (isLive) tags.push(...protectOf(p, country).tags);
       return `<li>
         <div class="top"><a class="nm" href="https://www.torn.com/profiles.php?XID=${t.id}">${esc(name)}</a><span class="small">[${t.id}]${p && p.level ? ` · lvl ${p.level}` : ''}</span>${p && p.last ? `<span class="small"><span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}</span>` : ''}<span class="sc pill ${scoreCls}" title="Score for ${esc(country)}: its items only (0–100)">here ${r.total}</span><span class="pill ${r.overall >= 60 ? 'ok' : r.overall >= 35 ? 'warn' : ''}" title="Overall score: every abroad item (0–100)">all ${r.overall}</span></div>
@@ -1300,15 +1300,15 @@
         ${o ? detailHtml(r, country) : ''}</li>`;
     }).join('');
     const empty = isLive ? `<p class="muted">Nobody from the ${num(pool().length)} ${pasteActive(trip) ? 'people you pasted' : 'traders'} is ${cfg.flying ? 'in or flying to' : 'in'} ${esc(country)} yet${checked < pool().length ? ` (${num(checked)} checked so far)` : ''}.</p>` : `<p class="muted">No traders of ${esc(country)}'s items in the database yet.</p>`;
-    const protectedBox = muggedList.length ? '<div class="paste"><p class="small" style="margin:8px 0 4px"><b>Mug protected</b> (' + num(muggedList.length) + '): mugged in ' + esc(country) + ', so off the list and not checked again until their protection ends, 12 hours from when they were first seen in hospital.</p>' + muggedList.map(({ t, p }) => '<p class="small" style="margin:2px 0"><a href="https://www.torn.com/profiles.php?XID=' + t.id + '">' + esc((p && p.name) || t.name || '#' + t.id) + '</a> [' + t.id + '] · ' + esc(p.hosp.text || 'Mugged') + ' · ' + ago(p.hosp.at) + ' · protected until ' + tct(p.hosp.at + PROTECT) + ' TCT</p>').join('') + '</div>' : '';
+    const protectedBox = muggedList.length ? '<div class="paste"><p class="small" style="margin:8px 0 4px"><b>Mug protected</b> (' + num(muggedList.length) + '): mugged in ' + esc(country) + ', off the list until protection ends.</p>' + muggedList.map(({ t, p }) => '<p class="small" style="margin:2px 0"><a href="https://www.torn.com/profiles.php?XID=' + t.id + '">' + esc((p && p.name) || t.name || '#' + t.id) + '</a> [' + t.id + '] · ' + esc(p.hosp.text || 'Mugged') + ' · ' + ago(p.hosp.at) + ' · protected until ' + tct(p.hosp.at + PROTECT) + ' TCT</p>').join('') + '</div>' : '';
     return `${updateHtml()}${opts}${isLive ? pasteHtml(trip) : ''}${intro}${li ? `<ul class="list">${li}</ul>` : empty}${protectedBox}
-      <p class="small">Market database: ${plural((traders.db || {}).sellers, 'trader')}, ${plural((traders.db || {}).days, 'day')} of history, from your Mentat server. Cash on hand counts trip money while they're still flying out, and bazaar and item market sales since they left Torn; what they had before isn't known.${ffs.on ? ' Estimates from <a href="https://ffscouter.com">FFScouter</a>.' : ''}</p>`;
+      <p class="small">Market database: ${plural((traders.db || {}).sellers, 'trader')}, ${plural((traders.db || {}).days, 'day')}. Cash on hand = trip money (while flying out) + bazaar and item market sales since leaving Torn.${ffs.on ? ' Estimates from <a href="https://ffscouter.com">FFScouter</a>.' : ''}</p>`;
   }
   let pasteMsg = '';
   function pasteHtml(trip) {
     const ps = pasteFor(trip), c = esc(trip.country);
     let state;
-    if (!ps) state = "Copy Torn's People list for " + c + " and paste it here (a page at a time). Once you've landed, Mugger checks only those people, traders or not, and drops anyone who leaves.";
+    if (!ps) state = "Paste Torn's People list for " + c + " (a page at a time). Once landed, only those people are checked.";
     else {
       const bits = [pasteActive(trip) ? 'Checking only the <b>' + num(ps.ids.length) + '</b> people you pasted' : '<b>' + num(ps.ids.length) + '</b> pasted; checked once you land'];
       if (ps.lookups.length) bits.push('looking up ' + plural(ps.lookups.length, 'name'));
@@ -1353,9 +1353,9 @@
       <h3>Your mug</h3>
       <div class="opts"><label>Masterful Looting <select data-cfg="looting">${opt('auto', `from my merits (${merits})`, cfg.looting)}${Array.from({ length: 11 }, (_, i) => opt(i, `${i}/10`, cfg.looting)).join('')}</select></label>
       <label>Plunder <select data-cfg="plunder">${opt(0, 'none', cfg.plunder)}${Array.from({ length: 30 }, (_, i) => opt(20 + i, `${20 + i}%`, cfg.plunder)).join('')}</select></label></div>
-      <p class="small" style="margin:0">5–10% × ${mult().toFixed(2)} = ${pct(0.05 * mult())}–${pct(0.10 * mult())} of cash on hand (Torn wiki). A 7★ Clothing Store cuts it by 75%.</p>
+      <p class="small" style="margin:0">5–10% × ${mult().toFixed(2)} = ${pct(0.05 * mult())}–${pct(0.10 * mult())} of cash on hand · 7★ Clothing Store −75%</p>
       <h3>Checking</h3>
-      <label class="chk"><input type="checkbox" data-set="sweep" ${cfg.sweep ? 'checked' : ''}> <span>Background checks while abroad: find which traders are in your country and estimate their cash on hand and mug take (about 1.2 calls a minute for each trader there). Off: use the People list's Scan buttons.</span></label>
+      <label class="chk"><input type="checkbox" data-set="sweep" ${cfg.sweep ? 'checked' : ''}> <span>Background checks while abroad: locate traders in your country, estimate cash and mug take (about 1.2 calls a minute for each trader there). Off: use the People list's Scan buttons.</span></label>
       <div class="opts"><label>Items from <select data-cfg="min">${[10000, 25000, 50000, 100000, 250000, 500000, 1000000].map(v => opt(v, money(v), cfg.min)).join('')}</select></label>
       <label>Check <select data-cfg="pool">${[20, 40, 60, 100, 150].map(v => opt(v, `${v} traders`, cfg.pool)).join('')}</select></label>
       <label>In your country every <select data-cfg="here">${[1, 2, 3].map(v => opt(v, `${v} min`, cfg.here)).join('')}</select></label>
@@ -1407,6 +1407,12 @@
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'close') return togglePanel(false);
+    if (act === 'layout') {
+      const t = layoutReport();
+      $('lrep').innerHTML = `<textarea readonly style="width:100%;height:180px;font:11px monospace">${esc(t)}</textarea><div>Copied: paste it to Mentat's maker.</div>`;
+      try { await navigator.clipboard.writeText(t); } catch (err) { $('lrep').lastElementChild.textContent = 'Select all and copy it for Mentat\'s maker.'; }
+      return;
+    }
     if (act === 'settings') { view = view === 'settings' ? 'main' : 'settings'; return render(true); }
     if (act === 'back') { view = 'main'; return render(true); }
     if (act === 'signin') {
@@ -1519,8 +1525,79 @@
   // hospital by a player, or a lost fight) until it would end, and a 7★ Clothing Store job (-75%, Torn
   // wiki). Latest scan wins; a new trip starts with none.
   let scanMarks = await store.get('scanMarks', null); // { trip, ids: { id: { at, prot: { sure, ends, why }, job } } }
-  function scanMark(p, now) {
-    const out = { at: now, prot: null, job: '' };
+  // Their travel record (the user's request, 2026-12-07): trips per country and items bought abroad, public.
+  // The background checks' reading if it's fresh, else read on Scan (2 calls, every 6 hours).
+  function travelOf(p) {
+    const r = p && p.rec, st = p && p.scanTravel, now = Date.now();
+    if (r && !r.error && r.per && (!st || r.at > st.at) && now - r.at < SCAN_JOB_AGAIN) return { at: r.at, trips: r.trips, items: r.items, per: r.per, week: r.week || null };
+    return st && !st.error ? st : null;
+  }
+  async function readTravel(p, id, now) {
+    try {
+      const d = await torn(`/v2/user/${id}/personalstats?cat=travel`);
+      const t = (d.personalstats && d.personalstats.travel) || {};
+      const per = { Mexico: t.mexico, 'Cayman Islands': t.cayman_islands, Canada: t.canada, Hawaii: t.hawaii, 'United Kingdom': t.united_kingdom, Argentina: t.argentina, Switzerland: t.switzerland, Japan: t.japan, China: t.china, UAE: t.united_arab_emirates, 'South Africa': t.south_africa };
+      const rec = { at: now, trips: Number(t.total) || 0, items: Number(t.items_bought) || 0, per: {}, week: null };
+      for (const [c, v] of Object.entries(per)) rec.per[c] = Number(v) || 0;
+      try {
+        const w = await torn(`/v2/user/${id}/personalstats?stat=itemsboughtabroad,traveltimes&timestamp=${Math.floor((now - 7 * DAY) / SEC)}`);
+        const then = {};
+        for (const x of w.personalstats || []) if (x && x.name) then[x.name] = Number(x.value) || 0;
+        if ('itemsboughtabroad' in then || 'traveltimes' in then) rec.week = { items: Math.max(0, rec.items - (then.itemsboughtabroad || 0)), trips: Math.max(0, rec.trips - (then.traveltimes || 0)) };
+      } catch (e) { /* the week unknown */ }
+      p.scanTravel = rec;
+    } catch (e) { if (e.kind === 'soft') p.scanTravel = { at: now, error: e.message }; }
+  }
+  // A full load (the user's rules, 2026-11-25): 15 base + airstrip/WLT/ticket, 10 faction excursions
+  // (assumed), 3 large suitcase (assumed), plus a Cruise Line job's 2 (3★) or 5 (10★).
+  const loadCap = j => 28 + (j && j.cruise ? (j.rating >= 10 ? 5 : j.rating >= 3 ? 2 : 0) : 0);
+  const LIKELY_CONF = { high: 1, medium: 0.7, low: 0.4 };
+  function guessConf(share, own) {
+    if (share === null || share === undefined) return 0.1;
+    let c = Math.min(0.9, Math.max(0.1, share * 1.5));
+    if (own !== null && own !== undefined && own < 10) c *= 0.5;
+    return Math.round(c * 100) / 100;
+  }
+  let scanCash = null; // the scanned player's country: its main cash item (server, muggerdb.js cashItems)
+  // What they're likely carrying in cash in a country (the user's request, 2026-12-07; buying abroad is
+  // paid from cash on hand): a full load of what their own record says they buy there; with nothing of
+  // their own, a "best guess": a load of the country's main cash item. null: no idea.
+  function cashEstimate(id, country) {
+    if (!country || country === 'Torn') return null;
+    const p = players[id] || {};
+    const cap = loadCap(p.scanJob);
+    const t = id === scanId && scanTrader ? scanTrader : peopleInfo.players[id];
+    const l = t && t.known !== false && t.likely;
+    if (l && l.buys && l.buys.length) {
+      const b = l.buys[0];
+      return { kind: 'likely', item: b.name, itemId: b.id, cost: b.cost, n: cap, amt: b.cost * cap, conf: LIKELY_CONF[l.level] || 0.4 };
+    }
+    const ci = id === scanId && scanCash && scanCash.country === country ? scanCash : peopleInfo.country === country ? peopleInfo.cash : null;
+    if (!ci || !ci.top) return null;
+    const tr = travelOf(p);
+    const tripsHere = tr ? Number(tr.per[country]) || 0 : null;
+    const share = tr && tr.trips ? tripsHere / tr.trips : null;
+    const own = tr && tr.week && tr.week.trips > 0 ? tr.week.items / tr.week.trips : null;
+    const n = Math.min(88, Math.max(cap, Math.round(own || 0)));
+    return { kind: 'guess', item: ci.top.name, itemId: ci.top.id, cost: ci.top.cost, n, amt: ci.top.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: ci.top.share };
+  }
+  const moneyS = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
+  function cashTip(c) {
+    // The user's wording, 2026-12-07: "Best Guess: Jaguar Plushie: 28 × $10k = $280k".
+    return `Best Guess: ${c.item}: ${c.n} × ${moneyS(c.cost)} = ${moneyS(c.amt)}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
+  }
+  // A People row's likely cash: your scan this trip, else a load of what the market database says they buy here.
+  function rowCash(id) {
+    const m = marksNow();
+    const mk = m && m.ids[id];
+    if (mk && mk.cash && Date.now() - mk.at <= DAY) return mk.cash;
+    const t = peopleInfo.players[id];
+    const l = t && t.likely;
+    if (l && l.buys && l.buys.length) { const b = l.buys[0]; return { amt: b.cost * 28, kind: 'likely', conf: LIKELY_CONF[l.level] || 0.4, item: b.name, n: 28, cost: b.cost }; }
+    return null;
+  }
+  function scanMark(p, now, cash = null) {
+    const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null } : null };
     const h = p.hosp;
     const yday = Math.floor(now / DAY) * DAY - DAY;
     const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
@@ -1529,8 +1606,8 @@
     else if (ev) out.prot = { sure: false, ends: ev[1] + PROTECT, why: `Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between two scans` };
     else if (sinceDay > 0) out.prot = { sure: false, ends: now + PROTECT, why: `Lost ${sinceDay === 1 ? 'a fight' : `${sinceDay} fights`} since yesterday 00:00 TCT` };
     const j = p.scanJob;
-    if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'A company'} (7★ Clothing Store): mugs take 75% less (Torn wiki)`;
-    return out.prot || out.job ? out : null;
+    if (j && j.clothing && j.rating >= 7) out.job = `${j.company || 'Company'}: 7★ Clothing Store, −75% mugs`;
+    return out.prot || out.job || out.cash ? out : null;
   }
   // Kept unless Mentat knows you're on a different trip (your own status, read once a minute, can be a
   // minute behind or not read yet: the marks don't wait for it), and never past a day.
@@ -1554,7 +1631,7 @@
     marksFor(trip);
     if (!scanMarks) scanMarks = { trip: trip ? trip.key : '', ids: {} };
     for (const [k, v] of Object.entries(scanMarks.ids)) if (now - v.at > MARK_KEEP) delete scanMarks.ids[k];
-    const mk = scanMark(p, now);
+    const mk = scanMark(p, now, trip ? cashEstimate(id, trip.country) : null);
     if (mk) scanMarks.ids[id] = mk;
     else delete scanMarks.ids[id];
     await store.set('scanMarks', scanMarks);
@@ -1574,7 +1651,7 @@
     const pr = mk.prot && now < mk.prot.ends ? mk.prot : null;
     let out = '';
     if (pr && !(mm && pr.sure)) {
-      const tip = `${pr.why}${pr.sure ? '' : ': if it was a mug'}, what they had left is protected (less each hour) until ${tct(pr.ends)} TCT at most. Scanned at ${tct(mk.at)} TCT.`;
+      const tip = `${pr.why} · ${pr.sure ? '' : 'maybe '}protected until ${tct(pr.ends)} TCT`;
       out += pr.sure ? `<span title="${esc(tip)}" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">Mug prot.</span>`
         : `<span title="${esc(tip)}" style="${PB}cursor:default;background:#3a2c14;color:#ffcf8f;border:1px solid #b8893a;">Prot.?</span>`;
     }
@@ -1641,6 +1718,10 @@
           p.scanJob = j && j.type === 'company' ? { at: now, company: j.name || '', rating: j.rating || 0, clothing, cruise } : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
       }
+      // Their travel record: on the first scan and every 6 hours after (2 calls), unless the background
+      // checks read it lately.
+      const tv = p.scanTravel;
+      if (force || (!travelOf(p) && !(tv && now - tv.at < SCAN_JOB_AGAIN))) await readTravel(p, scanId, now);
       scanState = { id: scanId, at: now, error: '' };
       await noteScanMark(scanId, p, now);
     } catch (e) {
@@ -1667,7 +1748,10 @@
       const country = pl.place && pl.place !== 'Torn' ? pl.place : '';
       const r = await server('GET', `mugger/player?id=${scanId}&country=${encodeURIComponent(country)}&min=${cfg.min}`, null, session);
       scanTrader = r.status === 200 && r.json ? r.json.trader || null : null;
+      scanCash = r.status === 200 && r.json && r.json.cash ? r.json.cash : null;
     } catch (e) { scanTrader = null; }
+    // Now their trader record and the country's cash item are in: keep the cash estimate on their row.
+    if (players[scanId] && scanState && !scanState.error) { await noteScanMark(scanId, players[scanId], Date.now()); decoratePeople(); }
     renderScan();
   }
   // Fight: FFScouter's fair fight and estimated battle stats, against yours (your stats are read on trips).
@@ -1706,30 +1790,66 @@
     const cruise = j && j.cruise ? (j.rating >= 10 ? 5 : j.rating >= 3 ? 2 : 0) : 0;
     const n = 28 + cruise;
     const why = `${n} slots: 15 base + airstrip/WLT/ticket, 10 faction excursions (assumed), 3 large suitcase (assumed)${cruise ? `, ${cruise} from a ${j.rating}★ Cruise Line` : ''}; ${money(b[0].cost)} each in the shop`;
-    return `<b>${esc(b[0].name)}</b> ×${n} ≈ <b title="${esc(why)}">${money(b[0].cost * n)}</b> <span class="muted">full load</span>${b.length > 1 ? ` <span class="muted">· also ${b.slice(1).map(x => esc(x.name)).join(', ')}</span>` : ''}`;
+    return `<b>${esc(b[0].name)}</b> ×${n} ≈ <b title="${esc(why)}">${money(b[0].cost * n)}</b>${b.length > 1 ? ` <span class="muted">· also ${b.slice(1).map(x => esc(x.name)).join(', ')}</span>` : ''}`;
   }
   // Mug potential (the user's request, 2026-12-06): a mug of a full load's money (Torn wiki "Mug": 5–10%
   // × your Masterful Looting/Plunder, 75% less at a 7★ Clothing Store), if they're carrying it.
   function scanTakeHtml(t, j) {
     const b = t && t.known && t.likely && t.likely.buys && t.likely.buys[0];
-    if (!b) return '';
+    const g = !b ? scanGuess() : null; // the best guess (the user, 2026-12-07)
+    if (!b && !g) return '';
     const cruise = j && j.cruise ? (j.rating >= 10 ? 5 : j.rating >= 3 ? 2 : 0) : 0;
-    const cash = b.cost * (28 + cruise);
+    const cash = b ? b.cost * (28 + cruise) : g.amt;
     const cloth = !!(j && j.clothing && j.rating >= 7);
     const k = mult() * (cloth ? 0.25 : 1);
-    return `<b>${money(cash * 0.05 * k)}–${money(cash * 0.10 * k)}</b> <span class="muted">(${pct(0.05 * k)}–${pct(0.10 * k)} of ${money(cash)}${cloth ? ', 7★ Clothing −75%' : ''}; if carrying it)</span>`;
+    return `<b>${money(cash * 0.05 * k)}–${money(cash * 0.10 * k)}</b> <span class="muted">(${pct(0.05 * k)}–${pct(0.10 * k)} of ${money(cash)}${cloth ? ', 7★ Clothing' : ''}${g ? ', best guess' : ''})</span>`;
   }
   // The shop's timing for that item (Mentat's own stock readings and learned restock timers).
   function scanShopHtml(t) {
     const l = t && t.known && t.likely;
-    const sh = l && l.shop;
+    const own = l && l.shop && l.buys && l.buys[0];
+    const g = !own ? scanGuess() : null;
+    const sh = own ? l.shop : g && scanCash && scanCash.top && scanCash.top.id === g.itemId ? scanCash.top.shop : null;
     if (!sh) return '';
     const now = Date.now();
     const bits = [];
     bits.push(sh.stock === 0 ? `<span class="bad">sold out${sh.soldOutSince ? ` since ${tct(sh.soldOutSince)}` : ''}</span>` : sh.stock !== null ? `${num(sh.stock)} in stock` : '');
     if (sh.last) bits.push(`restocked ${tct(sh.last)} TCT (${ago(sh.last)})`);
     bits.push(sh.next ? `next ~${tct(sh.next)} TCT (${sh.next > now ? `in ${durTxt(sh.next - now)}` : 'due now'}${sh.unc ? `, ±${Math.round(sh.unc / MIN)}m` : ''})` : '<span class="muted">next restock not predicted yet</span>');
-    return `${esc(l.buys[0].name)}: ${bits.filter(Boolean).join(' · ')}`;
+    return `${esc(own ? l.buys[0].name : g.item)}: ${bits.filter(Boolean).join(' · ')}`;
+  }
+  // The scanned player's country (where they are, else your trip's).
+  function scanCountry() {
+    const pl = (players[scanId] && players[scanId].place) || {};
+    if (pl.place && pl.place !== 'Torn') return pl.place;
+    const trip = myTrip();
+    return trip ? trip.country : '';
+  }
+  function scanGuess() {
+    const c = cashEstimate(scanId, scanCountry());
+    return c && c.kind === 'guess' ? c : null;
+  }
+  // Their travel record (the user's request, 2026-12-07).
+  function scanTravelHtml() {
+    const p = players[scanId] || {};
+    const t = travelOf(p);
+    if (!t) return p.scanTravel && p.scanTravel.error ? '<span class="muted">Not shown</span>' : '<span class="muted">Reading…</span>';
+    const c = scanCountry();
+    const here = c ? Number(t.per[c]) || 0 : null;
+    const bits = [`${num(t.trips)} trips`];
+    if (here !== null) bits.push(`<b>${t.trips ? Math.round(here / t.trips * 100) : 0}%</b> ${esc(c)}`);
+    if (t.week && t.week.trips) bits.push(`${Math.round(t.week.items / t.week.trips)} items/trip last week`);
+    else if (t.week) bits.push('no trips last week');
+    return bits.join(' · ');
+  }
+  // Best guess (the user's request, 2026-12-07): only when there's nothing else, a load of the country's
+  // main cash item, as sure as their travel record makes it.
+  function scanGuessHtml() {
+    const g = scanGuess();
+    if (!g) return '';
+    const why = g.share === null || g.share === undefined ? 'no travel record yet'
+      : `${g.share >= 0.25 ? 'regular' : g.share >= 0.1 ? 'sometimes' : 'rarely'} here (${Math.round(g.share * 100)}%)`;
+    return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(`Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`)}">${money(g.amt)}</b> <span class="muted">· ${why}</span>`;
   }
   function scanTraderHtml(t) {
     if (t === undefined) return { score: '<span class="muted">Reading…</span>', likely: '' };
@@ -1760,26 +1880,26 @@
     const life = p.life ? `${num(p.life[0])}/${num(p.life[1])}<span class="hp"><i style="width:${p.life[1] ? Math.round(p.life[0] / p.life[1] * 100) : 0}%"></i></span>` : '–';
     const h = p.hosp;
     const prot = h && now - h.at < PROTECT && BY_PLAYER.test(h.text || '')
-      ? (h.mugged ? `<span class="bad">Mugged ${ago(h.at)}: ~${Math.round(Math.max(0, 1 - (now - h.at) / PROTECT) * 100)}% of what's left protected, gone by ${tct(h.at + PROTECT)} TCT</span>`
-        : `<span class="warn">${esc(h.text)} ${ago(h.at)}: if it was a mug, protected until ${tct(h.at + PROTECT)} TCT</span>`)
+      ? (h.mugged ? `<span class="bad">Mugged ${ago(h.at)} · protected until ${tct(h.at + PROTECT)} TCT</span>`
+        : `<span class="warn">${esc(h.text)} ${ago(h.at)} · maybe protected until ${tct(h.at + PROTECT)} TCT</span>`)
       : '';
     // Fights lost (a mug is one): Mentat's readings, else Torn's daily count.
     const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
     const base = p.defBase && p.defLast && p.defBase.day === Math.floor(now / DAY) * DAY - DAY ? Math.max(0, p.defLast.n - p.defBase.n) : null;
-    const lostLine = ev ? `<span class="warn">Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between ${tct(ev[0])} and ${tct(ev[1])} TCT: if it was a mug, protected until ${tct(ev[1] + PROTECT)} TCT at most</span>`
-      : base === null ? '' : base > 0 ? `<span class="warn">Lost ${base === 1 ? 'a fight' : `${base} fights`} since yesterday 00:00 TCT: maybe mug-protected</span>` : '<span class="ok">No fights lost since yesterday 00:00 TCT</span>';
+    const lostLine = ev ? `<span class="warn">Lost ${ev[2] === 1 ? 'a fight' : `${ev[2]} fights`} between ${tct(ev[0])} and ${tct(ev[1])} TCT · maybe protected until ${tct(ev[1] + PROTECT)} TCT</span>`
+      : base === null ? '' : base > 0 ? `<span class="warn">Lost ${base === 1 ? 'a fight' : `${base} fights`} since yesterday 00:00 TCT · maybe protected</span>` : '<span class="ok">No fights lost since yesterday 00:00 TCT</span>';
     const mine = mugByMe(scanId);
-    const mineLine = mine ? `<span class="bad">You mugged them ${ago(mine)}: ~${Math.round(Math.max(0, 1 - (now - mine) / PROTECT) * 100)}% of what's left protected, gone by ${tct(mine + PROTECT)} TCT</span>` : '';
+    const mineLine = mine ? `<span class="bad">You mugged them ${ago(mine)} · protected until ${tct(mine + PROTECT)} TCT</span>` : '';
     const protLine = mineLine || prot || lostLine || '<span class="muted">None seen</span>';
     const j = p.scanJob;
     const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
-      : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="bad">Clothing Store: +75% mug protection</span>' : ' · Clothing Store (+75% needs 7★)') : ''}`
+      : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="bad">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
         : j.job ? `${esc(j.job)}${j.position ? ` (${esc(j.position)})` : ''} <span class="muted">city job</span>` : '<span class="muted">None</span>';
     const tr = scanTraderHtml(scanTrader);
     scanInner.innerHTML = `${head}
       <div class="who">${esc(p.name || `#${scanId}`)} <span class="small">Lv ${num(p.level)} [${scanId}]</span></div>
-      <div class="g"><span class="k">Life</span><span>${life}${st.state === 'Hospital' ? ` · <span class="bad">in hospital${st.until > now ? ` ${durTxt(st.until - now)}` : ''}</span>` : ''}</span><span class="k">Fight</span><span>${scanFightHtml()}</span><span class="k">Last action</span><span>${p.last ? `<span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}${p.last.at ? ` · ${ago(p.last.at)} (${tct(p.last.at)} TCT)` : ''}` : '–'}</span><span class="k">Mug prot.</span><span>${protLine}</span><span class="k">Job</span><span>${job}</span><span class="k">Donator</span><span>${p.donator ? `<b>${esc(p.donator)}</b>` : 'No'}</span><span class="k">Trader</span><span>${tr.score}</span>${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}${scanBuysHtml(scanTrader, p.scanJob) ? `<span class="k">Likely buys</span><span>${scanBuysHtml(scanTrader, p.scanJob)}</span>` : ''}${scanTakeHtml(scanTrader, p.scanJob) ? `<span class="k">Mug potential</span><span>${scanTakeHtml(scanTrader, p.scanJob)}</span>` : ''}${scanShopHtml(scanTrader) ? `<span class="k">Shop</span><span>${scanShopHtml(scanTrader)}</span>` : ''}</div>
-      <div class="foot"><span data-apim>${apiMeterText()}</span> · read ${scanState.busy ? 'just now' : ago(scanState.at)} with your key${scanState.error ? ` · <span class="bad">${esc(scanState.error)}</span>` : ''}. Mug protection: sure if Mentat saw them in hospital "Mugged by" someone; a lost fight (their fight count lags a few minutes) means maybe.</div>`;
+      <div class="g"><span class="k">Life</span><span>${life}${st.state === 'Hospital' ? ` · <span class="bad">in hospital${st.until > now ? ` ${durTxt(st.until - now)}` : ''}</span>` : ''}</span><span class="k">Fight</span><span>${scanFightHtml()}</span><span class="k">Last action</span><span>${p.last ? `<span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}${p.last.at ? ` · ${ago(p.last.at)} (${tct(p.last.at)} TCT)` : ''}` : '–'}</span><span class="k">Mug prot.</span><span>${protLine}</span><span class="k">Job</span><span>${job}</span><span class="k">Donator</span><span>${p.donator ? `<b>${esc(p.donator)}</b>` : 'No'}</span><span class="k">Travel</span><span>${scanTravelHtml()}</span><span class="k">Trader</span><span>${tr.score}</span>${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}${scanBuysHtml(scanTrader, p.scanJob) ? `<span class="k">Likely buys</span><span>${scanBuysHtml(scanTrader, p.scanJob)}</span>` : ''}${scanGuessHtml() ? `<span class="k">Best guess</span><span>${scanGuessHtml()}</span>` : ''}${scanTakeHtml(scanTrader, p.scanJob) ? `<span class="k">Mug potential</span><span>${scanTakeHtml(scanTrader, p.scanJob)}</span>` : ''}${scanShopHtml(scanTrader) ? `<span class="k">Shop</span><span>${scanShopHtml(scanTrader)}</span>` : ''}</div>
+      <div class="foot"><span data-apim>${apiMeterText()}</span> · read ${scanState.busy ? 'just now' : ago(scanState.at)}${scanState.error ? ` · <span class="bad">${esc(scanState.error)}</span>` : ''}</div>`;
   }
   // The scan card moves by its header (the user's request, 2026-12-06) and resizes like the panel.
   function placeScan() { placeBox(scanBox, cfg.scanPos, 380); }
@@ -1853,7 +1973,7 @@
   function updateApiMeter() {
     const t = apiMeterText();
     const el = $('apim');
-    if (el && el.textContent !== t) { el.textContent = t; el.title = "Mugger's Torn calls in the last minute, against the limit in Settings. Torn allows 100 a minute per player across everything."; }
+    if (el && el.textContent !== t) { el.textContent = t; el.title = "Mugger's Torn calls in the last minute / limit (Settings)"; }
     const c = scanBox.querySelector('[data-apim]');
     if (c && c.textContent !== t) c.textContent = t;
   }
@@ -1865,7 +1985,55 @@
   // changed, and nothing is clicked or sent for you.
   const onPeople = /^\/index\.php$/i.test(location.pathname) && /[?&]page=people\b/i.test(location.search);
   const PEOPLE_MARK = 'data-mentat-mug';
+  // Where the buttons and pills go (the user's report, 2026-12-07: on a phone they ran over Torn's
+  // status and level): beside the name on a wide row; on a narrow one, a line of their own at the
+  // bottom of the player's row. Table rows keep them beside the name.
+  const INLINE_CSS = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
+  const LINE_CSS = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;width:100%;flex-basis:100%;box-sizing:border-box;padding:4px 6px;clear:both;';
+  function placeRowBox(row, a, box) {
+    const narrow = row.tagName !== 'TR' && row.getBoundingClientRect().width < 640;
+    const want = narrow ? 'line' : 'inline';
+    if (box.dataset.place === want && (narrow ? box.parentElement === row && box === row.lastElementChild : box.previousElementSibling === a)) return;
+    box.dataset.place = want;
+    box.style.cssText = narrow ? LINE_CSS : INLINE_CSS;
+    if (narrow) row.appendChild(box);
+    else a.insertAdjacentElement('afterend', box);
+  }
   const PB = 'font:600 11px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;padding:0 6px;border-radius:5px;cursor:pointer;text-decoration:none;';
+  // A layout report (test copies only: the build turns it on): the People list's tags, classes, sizes and
+  // where Mentat's bar and buttons ended up. No names, text or links, only lengths of text.
+  const LAYOUT_REPORT = false;
+  function layoutReport() {
+    const d = el => (el ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList && el.classList.length ? `.${[...el.classList].slice(0, 4).join('.')}` : ''}` : '-');
+    const cs = el => { const st = getComputedStyle(el); const r = el.getBoundingClientRect(); return `${st.display}/${st.position}${st.overflow !== 'visible' ? `/ov:${st.overflow}` : ''}${st.flexDirection && st.display.includes('flex') ? `/${st.flexDirection}/${st.flexWrap}` : ''} ${Math.round(r.width)}x${Math.round(r.height)}`; };
+    const out = [`window ${innerWidth}x${innerHeight} · Mugger ${typeof GM_info !== 'undefined' && GM_info.script ? GM_info.script.version : '?'} · PDA ${isPda}`];
+    const groups = peopleRows();
+    out.push(`groups: ${groups.map(g => g.length).join(',') || 'none'}`);
+    const g = groups[0];
+    if (g) {
+      const row = g[0][0];
+      const chain = [];
+      for (let up = row, i = 0; up && i < 8; i++, up = up.parentElement) chain.push(`${d(up)} ${cs(up)}`);
+      out.push(`row and up: ${chain.join(' < ')}`);
+      out.push('row:');
+      const outline = (el, depth, pre) => {
+        if (depth > 4) return;
+        for (const c of el.children) {
+          if (c.hasAttribute(PEOPLE_MARK)) { out.push(`${pre}[Mentat box] ${cs(c)}`); continue; }
+          out.push(`${pre}${d(c)} ${cs(c)}${c.children.length ? '' : ` text:${(c.textContent || '').trim().length}`}`);
+          outline(c, depth + 1, `${pre}  `);
+        }
+      };
+      outline(row, 0, '  ');
+      const path = [];
+      for (let x = g[0][1].a; x && x !== row; x = x.parentElement) path.push(d(x));
+      out.push(`profile link in: ${path.join(' < ')}`);
+      out.push(`next rows: ${g.slice(1, 3).map(x => d(x[0])).join(', ')}`);
+    }
+    const bar = document.querySelector('[data-mentat-bar]');
+    out.push(`bar: ${bar ? `${cs(bar)} in ${d(bar.parentElement)}, before ${d(bar.nextElementSibling)}, after ${d(bar.previousElementSibling)}, shown ${!!bar.offsetParent}` : 'none'}`);
+    return out.join('\n');
+  }
   function peopleRows() {
     const seen = new Map();
     for (const a of document.querySelectorAll('a[href*="profiles.php?XID="]')) {
@@ -1887,16 +2055,18 @@
   function wantPeopleInfo(ids) {
     const trip = myTrip();
     const country = trip ? trip.country : '';
-    if (peopleInfo.country !== country || peopleInfo.min !== cfg.min) peopleInfo = { country, min: cfg.min, players: {}, asked: new Set(), done: new Set() };
+    if (peopleInfo.country !== country || peopleInfo.min !== cfg.min) peopleInfo = { country, min: cfg.min, players: {}, asked: new Set(), done: new Set(), cash: null, cashAt: 0 };
     const need = ids.filter(id => !peopleInfo.asked.has(id));
-    if (!need.length || peopleInfoTimer) return;
+    // New players, or the country's cash item and its shop every 2 minutes (no ids: just that).
+    if ((!need.length && Date.now() - (peopleInfo.cashAt || 0) < 2 * MIN) || peopleInfoTimer) return;
+    peopleInfo.cashAt = Date.now();
     peopleInfoTimer = setTimeout(async () => {
       peopleInfoTimer = 0;
       const batch = need.slice(0, 150);
       batch.forEach(id => peopleInfo.asked.add(id));
       try {
         const r = await server('GET', `mugger/players?ids=${batch.join(',')}&country=${encodeURIComponent(country)}&min=${cfg.min}`, null, session);
-        if (r.status === 200 && r.json && r.json.players) { Object.assign(peopleInfo.players, r.json.players); batch.forEach(id => peopleInfo.done.add(id)); }
+        if (r.status === 200 && r.json && r.json.players) { Object.assign(peopleInfo.players, r.json.players); batch.forEach(id => peopleInfo.done.add(id)); peopleInfo.cash = r.json.cash || null; }
         else batch.forEach(id => peopleInfo.asked.delete(id)); // try again on the next change
       } catch (e) { batch.forEach(id => peopleInfo.asked.delete(id)); }
       // FFScouter's estimates for the page (your FFScouter key, up to 205 a request; every 6 hours).
@@ -1918,7 +2088,7 @@
     if (!x || !x.bs) return '';
     const ff = x.ff === null || x.ff === undefined ? null : Number(x.ff);
     const b = estBand(x.bs);
-    const tip = `FFScouter: estimated battle stats ${x.bsHuman || num(x.bs)}${b ? `, ${pctOf(b.r)} of yours (the ${b.label} band)` : " (your own stats aren't read yet, so not coloured)"}${ff !== null ? `; fair fight ${ff.toFixed(2)}` : ''}`;
+    const tip = `${x.bsHuman || num(x.bs)} est.${b ? ` · ${pctOf(b.r)} of yours` : ''}${ff !== null ? ` · FF ${ff.toFixed(2)}` : ''}`;
     return `<span title="${esc(tip)}" style="${PB}cursor:default;background:#2c2924;color:${b ? EST_COLOUR[b.key] : '#cfd3d8'};${b && b.key === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${esc(x.bsHuman || num(x.bs))}</span>`;
   }
   const LEVEL = { high: ['H', '#9fde8e', 'High'], medium: ['M', '#ffcf8f', 'Medium'], low: ['L', '#ff8a84', 'Low'] };
@@ -1933,13 +2103,13 @@
   }
   // Sort and filter the list (the user's request, 2026-12-06): a small bar above it. Sorting moves Torn's
   // rows; hiding sets them out of view; "Torn's order" puts them back as they first came.
-  const P_SORTS = [['torn', "Torn's order"], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
-  const P_SHOWS = [['all', 'Everyone'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  const P_SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
+  const P_SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
   const LV_RANK = { high: 3, medium: 2, low: 1 };
   let peopleSeq = 0;
   function rowFacts(id) {
     const t = peopleInfo.players[id];
-    return { known: !!t, score: t ? (t.here !== null && t.here !== undefined ? t.here : t.all) : -1, lv: t && t.likely ? LV_RANK[t.likely.level] || 0 : 0, bs: (ffsStats[id] && ffsStats[id].bs) || Infinity, mugged: !!mugByMe(id) || sureProt(id) }; // mugged by you, or a scan saw them "Mugged by" (the user, 2026-12-06)
+    return { known: !!t, score: t ? (t.here !== null && t.here !== undefined ? t.here : t.all) : -1, lv: t && t.likely ? LV_RANK[t.likely.level] || 0 : 0, bs: (ffsStats[id] && ffsStats[id].bs) || Infinity, mugged: !!mugByMe(id) || sureProt(id), ...(c => ({ cash: c ? c.amt * (c.conf || 0) : 0, likelyCash: !!c && (c.conf || 0) >= 0.3 }))(rowCash(id)) }; // mugged by you, or a scan saw them "Mugged by" (the user, 2026-12-06)
   }
   function peopleBar(group) {
     const parent = group[0][0].parentElement;
@@ -1952,12 +2122,24 @@
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
       bar.innerHTML = `<b style="color:#e9cf9f">Mugger</b><label>Sort <select data-mentat-psort style="${sel}">${P_SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label>Show <select data-mentat-pshow style="${sel}">${P_SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
-        + `<label title="Hides who you mugged and who a scan this trip saw in hospital &quot;Mugged by&quot; someone, until their protection ends"><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span>`;
+        + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', bar);
     }
     bar.querySelector('[data-mentat-psort]').value = cfg.pSort;
     bar.querySelector('[data-mentat-pshow]').value = cfg.pShow;
     bar.querySelector('[data-mentat-phide]').checked = !!cfg.pHideMugged;
+    // While the country's main cash item is sold out, anyone here to buy it waits holding the cash
+    // (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
+    const nb = bar.querySelector('[data-mentat-pnote]');
+    const ci = peopleInfo.cash && peopleInfo.cash.top;
+    const sh = ci && ci.shop;
+    const amt = ci ? ci.cost * 28 : 0;
+    const txt = !ci ? '' : sh && sh.stock === 0
+      ? `${ci.name} sold out${sh.soldOutSince ? ` since ${tct(sh.soldOutSince)}` : ''}${sh.next ? ` · restock ~${tct(sh.next)} TCT` : ''} · ${moneyS(amt)} a load`
+      : `${ci.name} in stock${sh && sh.stock ? ` (${num(sh.stock)})` : ''}${sh && sh.next ? ` · restock ~${tct(sh.next)} TCT` : ''}`;
+    const tip = ci ? `Main buy here (${Math.round(ci.share * 100)}% of shop sales) · 28 × ${moneyS(ci.cost)}` : '';
+    if (nb.textContent !== txt) { nb.textContent = txt; nb.title = tip; }
+    nb.style.display = txt ? '' : 'none';
     return bar;
   }
   function arrangePeople(group) {
@@ -1967,7 +2149,7 @@
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = rowFacts(id);
-      const ok = (cfg.pShow === 'all' || (cfg.pShow === 'known' && f.known) || (cfg.pShow === 'hm' && f.lv >= 2) || (cfg.pShow === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged);
+      const ok = (cfg.pShow === 'all' || (cfg.pShow === 'cash' && f.likelyCash) || (cfg.pShow === 'known' && f.known) || (cfg.pShow === 'hm' && f.lv >= 2) || (cfg.pShow === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged);
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -1977,6 +2159,7 @@
     if (c.textContent !== ct) c.textContent = ct;
     const torn = x => Number(x[0].getAttribute('data-mentat-i'));
     const by = {
+      cash: (a, b) => rowFacts(b[1].id).cash - rowFacts(a[1].id).cash,
       score: (a, b) => rowFacts(b[1].id).score - rowFacts(a[1].id).score,
       buys: (a, b) => (rowFacts(b[1].id).lv - rowFacts(a[1].id).lv) || (rowFacts(b[1].id).score - rowFacts(a[1].id).score),
       stats: (a, b) => rowFacts(a[1].id).bs - rowFacts(b[1].id).bs,
@@ -2007,20 +2190,23 @@
       if (!box) {
         box = document.createElement('span');
         box.setAttribute(PEOPLE_MARK, String(id));
-        box.style.cssText = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
-        a.insertAdjacentElement('afterend', box);
       }
+      placeRowBox(row, a, box);
       const mm = mugByMe(id);
       const t = peopleInfo.players[id];
       const fx = ffsStats[id];
       const marks = markPills(id, mm);
-      const key = `${id}|${mm}|${scanId === id}|${t ? `${t.here}/${t.all}/${t.likely ? t.likely.level : ''}` : peopleInfo.done.has(id) ? 'na' : ''}|${fx ? `${fx.bs}/${fx.ff}/${meta.me && meta.me.total}` : ''}|${marks}`;
+      // Likely cash: a load of what they buy here (their record), or a best guess ("?").
+      const rc = rowCash(id);
+      const cashPill = rc ? `<span title="${esc(cashTip(rc))}" style="${PB}cursor:default;background:#2c2924;color:${rc.kind === 'guess' ? '#ffcf8f' : '#9fde8e'};border:1px ${rc.kind === 'guess' ? 'dashed' : 'solid'} #6b6052;">${moneyS(rc.amt)}${rc.kind === 'guess' ? '?' : ''}</span>` : '';
+      const key = `${id}|${mm}|${scanId === id}|${t ? `${t.here}/${t.all}/${t.likely ? t.likely.level : ''}` : peopleInfo.done.has(id) ? 'na' : ''}|${fx ? `${fx.bs}/${fx.ff}/${meta.me && meta.me.total}` : ''}|${marks}|${cashPill}`;
       if (box.dataset.k === key) continue;
       box.dataset.k = key;
       box.innerHTML = `<button type="button" data-mentat-pick="${id}" title="Show in the Mugger card" style="${PB}background:${scanId === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
         + `<a href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Open the attack page" style="${PB}background:#7a2a24;color:#fff;border:1px solid #c4554e;">Attack</a>`
         + statsPill(id)
         + traderPill(id)
+        + cashPill
         + marks
         + (mm ? `<span title="You mugged them ${ago(mm)}: protected until ${tct(mm + PROTECT)} TCT" style="${PB}cursor:default;background:#45201d;color:#ff9d96;border:1px solid #c4554e;">✓ mugged</span>` : '');
     }
@@ -2039,6 +2225,25 @@
     // The list arrives and changes after the page loads: look again shortly after any change.
     let t = 0;
     new MutationObserver(() => { clearTimeout(t); t = setTimeout(decoratePeople, 300); }).observe(document.body, { childList: true, subtree: true });
+    if (LAYOUT_REPORT) {
+      $('lrep').innerHTML = '<button class="btn" data-act="layout">Layout report</button>';
+      // Also a button on the page itself (the user couldn't find the panel's, 2026-12-07).
+      const fl = document.createElement('div');
+      fl.style.cssText = 'position:fixed;left:8px;top:120px;z-index:2147483000;max-width:calc(100vw - 16px);font:13px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;';
+      fl.innerHTML = '<button type="button" style="padding:6px 10px;border-radius:6px;border:1px solid #c99a4a;background:#2c2924;color:#f6f1e9;font:inherit;">Mentat layout report</button>';
+      root.appendChild(fl);
+      fl.firstElementChild.addEventListener('click', async () => {
+        const t = layoutReport();
+        fl.innerHTML = '<div style="background:#1e1c19;color:#f6f1e9;border:1px solid #c99a4a;border-radius:8px;padding:8px;width:min(92vw,520px)"><div>Copy all of this and paste it to Mentat\'s maker:</div><textarea readonly style="width:100%;height:220px;font:11px monospace;margin:6px 0"></textarea><button type="button" data-x style="padding:4px 10px">Close</button> <span data-msg></span></div>';
+        const ta = fl.querySelector('textarea');
+        ta.value = t;
+        ta.focus(); ta.select();
+        try { await navigator.clipboard.writeText(t); fl.querySelector('[data-msg]').textContent = 'Copied.'; } catch (err) { fl.querySelector('[data-msg]').textContent = 'Selected: press and hold, then Copy.'; }
+        fl.querySelector('[data-x]').addEventListener('click', () => fl.remove());
+      });
+    }
+    // The country's cash item and its shop (the bar's note): looked at again every minute.
+    setInterval(() => { if (!document.hidden) decoratePeople(); }, 60 * SEC);
     // A tap on a Scan button: only ours, and it goes no further (Torn's row doesn't see it).
     document.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-mentat-pick]');
