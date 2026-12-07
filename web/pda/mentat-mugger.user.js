@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.2.1
+// @version      1.2.2
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -46,7 +46,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.1';
+  const VERSION = '1.2.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -1559,9 +1559,19 @@
     return Math.round(c * 100) / 100;
   }
   let scanCash = null; // the scanned player's country: its main cash item (server, muggerdb.js cashItems)
+  // What someone there is most likely waiting for (the user's request, 2026-12-07; muggerdb.js waitingFor):
+  // of the items players wait for (a full load or more usually bought in the 10 min after a restock), those
+  // sold out now, the soonest predicted restock first. Else the country's main cash item.
+  function guessItem(ci) {
+    if (!ci || !ci.top) return null;
+    const out = (ci.wait || []).filter(w => w.shop && w.shop.stock === 0);
+    out.sort((x, y) => (x.shop.next || Infinity) - (y.shop.next || Infinity) || y.rush * y.cost - x.rush * x.cost);
+    return out[0] ? { ...out[0], waiting: true } : { ...ci.top, waiting: false };
+  }
   // What they're likely carrying in cash in a country (the user's request, 2026-12-07; buying abroad is
   // paid from cash on hand): a full load of what their own record says they buy there; with nothing of
-  // their own, a "best guess": a load of the country's main cash item. null: no idea.
+  // their own, a "best guess": a load of what players there wait for that's sold out now, else of the
+  // country's main cash item. null: no idea.
   function cashEstimate(id, country) {
     if (!country || country === 'Torn') return null;
     const p = players[id] || {};
@@ -1573,18 +1583,19 @@
       return { kind: 'likely', item: b.name, itemId: b.id, cost: b.cost, n: cap, amt: b.cost * cap, conf: LIKELY_CONF[l.level] || 0.4 };
     }
     const ci = id === scanId && scanCash && scanCash.country === country ? scanCash : peopleInfo.country === country ? peopleInfo.cash : null;
-    if (!ci || !ci.top) return null;
+    const gi = guessItem(ci);
+    if (!gi) return null;
     const tr = travelOf(p);
     const tripsHere = tr ? Number(tr.per[country]) || 0 : null;
     const share = tr && tr.trips ? tripsHere / tr.trips : null;
     const own = tr && tr.week && tr.week.trips > 0 ? tr.week.items / tr.week.trips : null;
     const n = Math.min(88, Math.max(cap, Math.round(own || 0)));
-    return { kind: 'guess', item: ci.top.name, itemId: ci.top.id, cost: ci.top.cost, n, amt: ci.top.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: ci.top.share };
+    return { kind: 'guess', item: gi.name, itemId: gi.id, cost: gi.cost, n, amt: gi.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: gi.share, wait: gi.waiting, rush: gi.rush || 0, shop: gi.shop || null };
   }
   const moneyS = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
   function cashTip(c) {
     // The user's wording, 2026-12-07: "Best Guess: Jaguar Plushie: 28 × $10k = $280k".
-    return `Best Guess: ${c.item}: ${c.n} × ${moneyS(c.cost)} = ${moneyS(c.amt)}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
+    return `Best Guess: ${c.item}: ${c.n} × ${moneyS(c.cost)} = ${moneyS(c.amt)}${c.wait ? ' · waiting for restock' : ''}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
   }
   // A People row's likely cash: your scan this trip, else a load of what the market database says they buy here.
   function rowCash(id) {
@@ -1597,7 +1608,7 @@
     return null;
   }
   function scanMark(p, now, cash = null) {
-    const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null } : null };
+    const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null, wait: !!cash.wait } : null };
     const h = p.hosp;
     const yday = Math.floor(now / DAY) * DAY - DAY;
     const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
@@ -1809,7 +1820,7 @@
     const l = t && t.known && t.likely;
     const own = l && l.shop && l.buys && l.buys[0];
     const g = !own ? scanGuess() : null;
-    const sh = own ? l.shop : g && scanCash && scanCash.top && scanCash.top.id === g.itemId ? scanCash.top.shop : null;
+    const sh = own ? l.shop : g ? g.shop : null;
     if (!sh) return '';
     const now = Date.now();
     const bits = [];
@@ -1849,7 +1860,8 @@
     if (!g) return '';
     const why = g.share === null || g.share === undefined ? 'no travel record yet'
       : `${g.share >= 0.25 ? 'regular' : g.share >= 0.1 ? 'sometimes' : 'rarely'} here (${Math.round(g.share * 100)}%)`;
-    return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(`Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`)}">${money(g.amt)}</b> <span class="muted">· ${why}</span>`;
+    const tip = g.wait ? `Waited for: ~${g.rush} bought in the 10 min after a restock` : `Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`;
+    return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(tip)}">${money(g.amt)}</b>${g.wait ? ' · <span class="warn">waiting for restock</span>' : ''} <span class="muted">· ${why}</span>`;
   }
   function scanTraderHtml(t) {
     if (t === undefined) return { score: '<span class="muted">Reading…</span>', likely: '' };
@@ -2128,16 +2140,16 @@
     bar.querySelector('[data-mentat-psort]').value = cfg.pSort;
     bar.querySelector('[data-mentat-pshow]').value = cfg.pShow;
     bar.querySelector('[data-mentat-phide]').checked = !!cfg.pHideMugged;
-    // While the country's main cash item is sold out, anyone here to buy it waits holding the cash
-    // (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
+    // The best guess's item: sold out and waited for, else the main cash item. Anyone here to buy it
+    // waits holding the cash (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
     const nb = bar.querySelector('[data-mentat-pnote]');
-    const ci = peopleInfo.cash && peopleInfo.cash.top;
+    const ci = guessItem(peopleInfo.cash);
     const sh = ci && ci.shop;
     const amt = ci ? ci.cost * 28 : 0;
     const txt = !ci ? '' : sh && sh.stock === 0
       ? `${ci.name} sold out${sh.soldOutSince ? ` since ${tct(sh.soldOutSince)}` : ''}${sh.next ? ` · restock ~${tct(sh.next)} TCT` : ''} · ${moneyS(amt)} a load`
       : `${ci.name} in stock${sh && sh.stock ? ` (${num(sh.stock)})` : ''}${sh && sh.next ? ` · restock ~${tct(sh.next)} TCT` : ''}`;
-    const tip = ci ? `Main buy here (${Math.round(ci.share * 100)}% of shop sales) · 28 × ${moneyS(ci.cost)}` : '';
+    const tip = !ci ? '' : ci.waiting ? `Waited for: ~${ci.rush} bought in the 10 min after a restock · 28 × ${moneyS(ci.cost)}` : `Main buy here (${Math.round(ci.share * 100)}% of shop sales) · 28 × ${moneyS(ci.cost)}`;
     if (nb.textContent !== txt) { nb.textContent = txt; nb.title = tip; }
     nb.style.display = txt ? '' : 'none';
     return bar;

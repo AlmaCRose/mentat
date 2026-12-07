@@ -94,7 +94,7 @@ function mentatPeople(tag) {
     const txt = !note ? '' : sh && sh.stock === 0
       ? `${note.item} sold out${sh.soldOutSince ? ` since ${hm(sh.soldOutSince)}` : ''}${sh.next ? ` · restock ~${hm(sh.next)} TCT` : ''} · ${M(note.amt)} a load`
       : `${note.item} in stock${sh && sh.stock ? ` (${sh.stock})` : ''}${sh && sh.next ? ` · restock ~${hm(sh.next)} TCT` : ''}`;
-    const tip = note ? `Main buy here (${Math.round(note.share * 100)}% of shop sales) · ${note.n} × ${M(note.cost)}` : '';
+    const tip = !note ? '' : note.wait ? `Waited for: ~${note.rush} bought in the 10 min after a restock · ${note.n} × ${M(note.cost)}` : `Main buy here (${Math.round(note.share * 100)}% of shop sales) · ${note.n} × ${M(note.cost)}`;
     if (nb.textContent !== txt) { nb.textContent = txt; nb.title = tip; }
     nb.style.display = txt ? '' : 'none';
     return b;

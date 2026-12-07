@@ -1,4 +1,4 @@
-// Mentat 0.1.41: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.43: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -5292,7 +5292,7 @@ const { EventEmitter } = require('events');
 const { Store } = require('../store');
 const { COUNTRIES } = require('./travel');
 const { parseTrip, flightRange, COUNTRY_BY_NAME } = require('./war');
-const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary, cashItems } = require('./muggerdb');
+const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary, cashItems, guessItem } = require('./muggerdb');
 
 const FLYING_EVERY = 3 * 60e3;
 const FAR_EVERY = 20 * 60e3;
@@ -5362,10 +5362,10 @@ function guessConf(share, own) {
 function cashTip(c) {
   const m = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
   // The user's wording, 2026-12-07: "Best Guess: Jaguar Plushie: 28 × $10k = $280k".
-  return `Best Guess: ${c.item}: ${c.n} × ${m(c.cost)} = ${m(c.amt)}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
+  return `Best Guess: ${c.item}: ${c.n} × ${m(c.cost)} = ${m(c.amt)}${c.wait ? ' · waiting for restock' : ''}${c.kind === 'guess' && c.share !== null && c.share !== undefined ? ` (${Math.round(c.share * 100)}% of trips here)` : ''}`;
 }
 function scanMark(p, now, cash = null) {
-  const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null } : null };
+  const out = { at: now, prot: null, job: '', cash: cash ? { amt: cash.amt, kind: cash.kind, conf: cash.conf, item: cash.item, n: cash.n, cost: cash.cost, share: cash.share ?? null, wait: !!cash.wait } : null };
   const h = p.hosp;
   const yday = Math.floor(now / DAY) * DAY - DAY;
   const ev = (p.defEv || []).filter(e => now - e[1] < PROTECT).slice(-1)[0];
@@ -5915,7 +5915,8 @@ class MuggerFeature extends EventEmitter {
 
   // What they're likely carrying in cash in a country (the user's request, 2026-12-07; buying abroad is
   // paid from cash on hand): a full load of what their own record says they buy there; with nothing of
-  // their own, a "best guess": a load of the country's main cash item (muggerdb.js cashItems). null: no idea.
+  // their own, a "best guess": a load of what players there wait for that's sold out now, else of the
+  // country's main cash item (muggerdb.js cashItems, guessItem). null: no idea.
   cashEstimate(id, p, country, now = Date.now()) {
     if (!country || country === 'Torn') return null;
     const cap = loadCap(p && p.scanJob);
@@ -5926,22 +5927,23 @@ class MuggerFeature extends EventEmitter {
       const b = l.buys[0];
       return { kind: 'likely', item: b.name, itemId: b.id, cost: b.cost, n: cap, amt: b.cost * cap, conf: LIKELY_CONF[l.level] || 0.4, level: l.level };
     }
-    const ci = cashItems(this.mdb.travel, country, now);
-    if (!ci) return null;
+    const gi = guessItem(cashItems(this.mdb.travel, country, now));
+    if (!gi) return null;
     const tr = p ? this.travelOf(p, now) : null;
     const tripsHere = tr ? Number(tr.per[country]) || 0 : null;
     const share = tr && tr.trips ? tripsHere / tr.trips : null;
     const own = tr && tr.week && tr.week.trips > 0 ? tr.week.items / tr.week.trips : null;
     const n = Math.min(88, Math.max(cap, Math.round(own || 0)));
-    return { kind: 'guess', item: ci.top.name, itemId: ci.top.id, cost: ci.top.cost, n, amt: ci.top.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: ci.top.share };
+    return { kind: 'guess', item: gi.name, itemId: gi.id, cost: gi.cost, n, amt: gi.cost * n, conf: guessConf(share, own), share, tripsHere, trips: tr ? tr.trips : null, own, mainShare: gi.share, wait: gi.waiting, rush: gi.rush || 0 };
   }
-  // The country's main cash item and its shop now, for the People page bar and the scan card.
+  // The best guess's item (sold out and waited for, else the main cash item) and its shop now, for the
+  // People page bar and the scan card.
   cashNote(country, now = Date.now()) {
     if (!country || country === 'Torn') return null;
-    const ci = cashItems(this.mdb.travel, country, now);
-    if (!ci) return null;
+    const gi = guessItem(cashItems(this.mdb.travel, country, now));
+    if (!gi) return null;
     const n = 28;
-    return { country, item: ci.top.name, id: ci.top.id, cost: ci.top.cost, share: ci.top.share, n, amt: ci.top.cost * n, shop: ci.top.shop };
+    return { country, item: gi.name, id: gi.id, cost: gi.cost, share: gi.share, n, amt: gi.cost * n, shop: gi.shop, wait: gi.waiting, rush: gi.rush || 0 };
   }
 
   // What the scan card shows: null while no profile is open (or nothing read yet).
@@ -7130,7 +7132,7 @@ function cashItems(travel, country, now = Date.now()) {
   if (!c || !h || !h.items) return null;
   const hit = cashCache.get(country);
   if (hit && hit.update === c.update && now - hit.at < 10 * 60e3) {
-    if (hit.value) hit.value.top.shop = shopTiming(travel, country, hit.value.top.id, now); // stock and timing: always fresh
+    if (hit.value) freshShops(travel, hit.value, now);
     return hit.value;
   }
   const from = now - CASH_WINDOW;
@@ -7139,29 +7141,68 @@ function cashItems(travel, country, now = Date.now()) {
   for (const it of c.items || []) {
     if (!it.cost) continue;
     const runs = (h.items[it.id] || []).filter(r => (r[2] ?? r[0]) >= from);
-    let bought = 0;
-    for (let k = 1; k < runs.length; k++) { const d = runs[k - 1][1] - runs[k][1]; if (d > 0) bought += d; }
+    let bought = 0, restocks = 0, rush = 0;
+    for (let k = 1; k < runs.length; k++) {
+      const d = runs[k - 1][1] - runs[k][1];
+      if (d > 0) bought += d;
+      else if (d < 0) {
+        // A restock: what's bought in the next WAIT_RUSH minutes was waited for by players already there.
+        restocks++;
+        let q = runs[k][1];
+        for (let j = k + 1; j < runs.length && runs[j][0] - runs[k][0] <= WAIT_RUSH; j++) { if (runs[j][1] < q) rush += q - runs[j][1]; q = runs[j][1]; }
+      }
+    }
     if (runs.length) { first = Math.min(first, runs[0][0]); last = Math.max(last, runs[runs.length - 1][2] ?? runs[runs.length - 1][0]); }
-    if (bought > 0) { list.push({ id: Number(it.id), name: it.name, cost: it.cost, units: bought, cash: bought * it.cost }); total += bought * it.cost; }
+    if (bought > 0) { list.push({ id: Number(it.id), name: it.name, cost: it.cost, units: bought, cash: bought * it.cost, rush: restocks ? rush / restocks : 0 }); total += bought * it.cost; }
   }
   let value = null;
   if (list.length && last > first) {
     const days = Math.max(1 / 24, (last - first) / 86400e3);
     list.sort((x, y) => y.cash - x.cash);
     const top = list[0];
+    const share = x => Math.round(x.cash / total * 100) / 100;
     value = {
       country, days: Math.round(days * 10) / 10, cashDay: Math.round(total / days),
-      top: { id: top.id, name: top.name, cost: top.cost, perDay: Math.round(top.units / days), cashDay: Math.round(top.cash / days), share: Math.round(top.cash / total * 100) / 100, shop: shopTiming(travel, country, top.id, now) },
-      next: list.slice(1, 3).map(x => ({ id: x.id, name: x.name, cost: x.cost, share: Math.round(x.cash / total * 100) / 100 })),
+      top: { id: top.id, name: top.name, cost: top.cost, perDay: Math.round(top.units / days), cashDay: Math.round(top.cash / days), share: share(top), shop: null },
+      next: list.slice(1, 3).map(x => ({ id: x.id, name: x.name, cost: x.cost, share: share(x) })),
+      wait: waited(list).map(x => ({ id: x.id, name: x.name, cost: x.cost, share: share(x), rush: Math.round(x.rush), shop: null })),
     };
   }
   cashCache.set(country, { at: now, update: c.update, value });
-  // The shop's stock and timing change between readings: always fresh.
-  if (value) value.top.shop = shopTiming(travel, country, value.top.id, now);
+  if (value) freshShops(travel, value, now);
   return value;
 }
+const WAIT_RUSH = 10 * 60e3;
+const WAIT_LOAD = 28;
+// Items players wait for (the user's request, 2026-12-07): a full load or more usually bought in the first
+// WAIT_RUSH minutes after a restock, and high value: at least a tenth of the most money that waits for any
+// item there (so Cayman's Stingray Plushies don't count beside its Bearer Bonds). Most money waiting first.
+function waited(list) {
+  const w = list.filter(x => x.rush >= WAIT_LOAD);
+  const most = w.reduce((m, x) => Math.max(m, x.rush * x.cost), 0);
+  return w.filter(x => x.rush * x.cost >= most * 0.1).sort((x, y) => y.rush * y.cost - x.rush * x.cost).slice(0, 4);
+}
+// The shop's stock and timing change between readings: always fresh.
+function freshShops(travel, v, now) {
+  v.top.shop = shopTiming(travel, v.country, v.top.id, now);
+  for (const w of v.wait || []) w.shop = shopTiming(travel, v.country, w.id, now);
+}
+// What someone there is most likely waiting for (the user's request, 2026-12-07): of the items players wait
+// for, those sold out now; the soonest predicted restock first, then the most money waiting. null: none
+// sold out (then the best guess is the country's main cash item).
+function waitingFor(ci) {
+  const out = ((ci && ci.wait) || []).filter(w => w.shop && w.shop.stock === 0);
+  out.sort((x, y) => (x.shop.next || Infinity) - (y.shop.next || Infinity) || y.rush * y.cost - x.rush * x.cost);
+  return out[0] || null;
+}
+// The item a best guess goes on: what they're waiting for, else the main cash item.
+function guessItem(ci) {
+  if (!ci || !ci.top) return null;
+  const w = waitingFor(ci);
+  return w ? { ...w, waiting: true } : { ...ci.top, waiting: false };
+}
 
-module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming, cashItems };
+module.exports = { MuggerDb, abroadItems, dayKey, dayItems, COLLECT_MIN, TRADE_QTY, traderInfo, scores, linked, allTraders, rankTraders, playerSummary, shopTiming, cashItems, waitingFor, guessItem };
 
   },
   "features/planner.js": function (module, exports, require) {
@@ -9817,5 +9858,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.41", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.43", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

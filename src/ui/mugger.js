@@ -89,14 +89,16 @@ function mugScanTravel(v) {
   else if (t.week) bits.push('no trips last week');
   return bits.join(' · ');
 }
-// Best guess (the user's request, 2026-12-07): only when there's nothing else, a load of the country's
-// main cash item, as sure as their travel record makes it.
+// Best guess (the user's request, 2026-12-07): only when there's nothing else, a load of what players
+// there wait for that's sold out now, else of the country's main cash item, as sure as their travel
+// record makes it.
 function mugScanGuess(v) {
   const g = v.cash;
   if (!g || g.kind !== 'guess') return '';
   const why = g.share === null || g.share === undefined ? 'no travel record yet'
     : `${g.share >= 0.25 ? 'regular' : g.share >= 0.1 ? 'sometimes' : 'rarely'} here (${Math.round(g.share * 100)}%)`;
-  return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(`Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`)}">${money(g.amt, true)}</b> <span class="muted">· ${why}</span>`;
+  const tip = g.wait ? `Waited for: ~${g.rush} bought in the 10 min after a restock` : `Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`;
+  return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(tip)}">${money(g.amt, true)}</b>${g.wait ? ' · <span class="warn">waiting for restock</span>' : ''} <span class="muted">· ${why}</span>`;
 }
 function mugScanCard(f) {
   if (document.documentElement.classList.contains('web')) return '';
