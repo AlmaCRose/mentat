@@ -151,6 +151,7 @@ function createCore(host) {
   muggerDb.useServer = () => sync.mode() === 'server' && sync.configured();
   sync.muggerDb = muggerDb;
   mugger.extraIds = () => Object.keys(store.get('targets.list') || {}).map(Number);
+  mugger.ownFaction = () => (war.state.own && war.state.own.id) || 0;
   mugger.on('profile', (id, d) => avatars.put(id, d && d.profile_image));
   let muggerFfKey = '';
   mugger.on('state', () => {

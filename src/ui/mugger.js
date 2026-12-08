@@ -100,6 +100,8 @@ function mugScanGuess(v) {
   const tip = g.wait ? `Waited for: ~${g.rush} bought in the 10 min after a restock` : `Main buy here (${Math.round((g.mainShare || 0) * 100)}% of shop sales)`;
   return `<b>${esc(g.item)}</b> ×${g.n} ≈ <b title="${esc(tip)}">${money(g.amt, true)}</b>${g.wait ? ' · <span class="warn">waiting for restock</span>' : ''} <span class="muted">· ${why}</span>`;
 }
+// Torn's own Faction icon (its side menu's fist), so faction-mates are marked as in the game.
+const MUG_FIST = '<svg viewBox="0 0 13 17" width="12" height="16" fill="currentColor" aria-hidden="true" style="vertical-align:-2px"><path d="M2.9,3,5,4,6.17.66,4.68,0ZM7,5,8.77,1.73,6.87.92,6.05,4.16ZM9.51,6.21l1.57-3L9.37,2.35,8.27,6.21Zm1.25,1.18,1.71-1.51-.62-1.72L10.06,7ZM3.68,17h6V12a6.52,6.52,0,0,0,1.57-3.5l-1.75.07L7,7.39V8.57H5.77L8.26,9.74,7,13.27,6.41,10.4,2.47,7.92V7.26l3.3.13L7,6.21,2.24,4.11,0,7.52l3.68,4.56Z"/></svg>';
 function mugScanCard(f) {
   if (document.documentElement.classList.contains('web')) return '';
   const ps = f.profileScan || { on: true, view: null };
@@ -142,6 +144,7 @@ function mugScanCard(f) {
       : !e ? '<span class="muted">Reading…</span>'
         : [e.ff !== null && e.ff !== undefined ? ffPill(e) : '', e.bs ? (() => { const b = estBand(e.bs, myTotal); return `est. <b class="${b ? b.cls : ''}" title="${b ? `${ratioText(b.ratio)} of your ${num(myTotal)} (${b.label}), coloured as on the war board` : 'Your own stats not read yet'}">${esc(e.bsHuman || num(e.bs))}</b>${b ? ` <span class="muted">${ratioText(b.ratio)} of you</span>` : ''}`; })() : ''].filter(Boolean).join(' ') || '<span class="muted">No estimate</span>';
     body = `<div class="mug-scan-who">${link(profileUrl(v.id), esc(v.name || `#${v.id}`))} <span class="muted small">Lv ${num(v.level)} [${v.id}]</span></div>
+      ${v.sameFaction ? `<div class="mug-fac">${MUG_FIST} In your faction</div>` : ''}
       <div class="mug-scan-grid">
         <span class="k">Life</span><span>${life}${v.life ? ` <span class="mug-hp"><i style="width:${lifePct}%"></i></span>` : ''}${st.state === 'Hospital' ? ` · <span class="neg">in hospital${st.until > now ? ` ${mugScanDur(st.until - now)}` : ''}</span>` : ''}</span>
         <span class="k">Fight</span><span>${fight}</span>

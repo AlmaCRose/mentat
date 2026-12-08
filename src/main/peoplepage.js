@@ -37,11 +37,20 @@ function mentatPeople(tag) {
   let mugged = {};
   let picked = 0;
   let info = {}; // id -> { s: score (null = not in the database), l: 'H' | 'M' | 'L' | '', tip, bs, b, ff, bc/bp/bl: stats band, pr: 's' | 'm', pt, jb }
-  let opts = { sort: 'torn', show: 'all', hideMugged: false }; // the sort/filter bar (kept by the app)
+  let opts = { sort: 'torn', show: 'all', hideMugged: false, maxBs: 0 }; // the sort/filter bar (kept by the app)
   let note = null; // the country's main cash item and its shop (mugger.js cashNote)
+  let own = 0; // your faction's id
+  // Torn's own Faction icon (its side menu's fist), so faction-mates are marked as in the game.
+  const FIST = '<svg viewBox="0 0 13 17" width="9" height="12" fill="currentColor" aria-hidden="true" style="vertical-align:-2px"><path d="M2.9,3,5,4,6.17.66,4.68,0ZM7,5,8.77,1.73,6.87.92,6.05,4.16ZM9.51,6.21l1.57-3L9.37,2.35,8.27,6.21Zm1.25,1.18,1.71-1.51-.62-1.72L10.06,7ZM3.68,17h6V12a6.52,6.52,0,0,0,1.57-3.5l-1.75.07L7,7.39V8.57H5.77L8.26,9.74,7,13.27,6.41,10.4,2.47,7.92V7.26l3.3.13L7,6.21,2.24,4.11,0,7.52l3.68,4.56Z"/></svg>';
+  // Their faction from the row's own faction link (the People page shows it), else what a scan found.
+  const rowFaction = row => { const fa = row.querySelector('a[href*="factions.php"][href*="ID="]'); const m = fa && /[?&]ID=(\d+)/i.exec(fa.getAttribute('href') || ''); return m ? Number(m[1]) : 0; };
+  const sameFaction = (id, row) => !!own && (rowFaction(row) === own || !!(info[id] && info[id].sf));
   let sentIds = '';
   let seq = 0;
   const RANK = { H: 3, M: 2, L: 1 };
+  // "Stats below" (the user's request, 2026-12-08): 500k, 2.5m, 1b or a plain number; blank = off.
+  const parseBs = v => { const m = /^\s*([\d.,]+)\s*([kmbt]?)\s*$/i.exec(String(v || '')); const n = m ? parseFloat(m[1].replace(/,/g, '')) * { '': 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2].toLowerCase()] : 0; return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
+  const shortBs = n => (!n ? '' : n >= 1e12 ? `${+(n / 1e12).toFixed(2)}t` : n >= 1e9 ? `${+(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${+(n / 1e6).toFixed(2)}m` : n >= 1e3 ? `${+(n / 1e3).toFixed(2)}k` : String(n));
   const SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
   const SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
   const M = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
@@ -81,11 +90,14 @@ function mentatPeople(tag) {
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
       b.innerHTML = `<b style="color:#e9cf9f">Mentat</b><label>Sort <select data-mentat-psort style="${sel}">${SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label>Show <select data-mentat-pshow style="${sel}">${SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label title="FFScouter estimate. Players without one are hidden.">Stats below <input data-mentat-pmaxbs placeholder="any" inputmode="decimal" style="${sel}width:60px"></label>`
         + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', b);
     }
     b.querySelector('[data-mentat-psort]').value = opts.sort;
     b.querySelector('[data-mentat-pshow]').value = opts.show;
+    const mb = b.querySelector('[data-mentat-pmaxbs]');
+    if (document.activeElement !== mb && mb.value !== shortBs(opts.maxBs)) mb.value = shortBs(opts.maxBs);
     b.querySelector('[data-mentat-phide]').checked = !!opts.hideMugged;
     // While the country's main cash item is sold out, anyone here to buy it waits holding the cash
     // (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
@@ -106,7 +118,7 @@ function mentatPeople(tag) {
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = facts(id);
-      const ok = (opts.show === 'all' || (opts.show === 'cash' && f.likelyCash) || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged);
+      const ok = (opts.show === 'all' || (opts.show === 'cash' && f.likelyCash) || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged) && !(opts.maxBs && !(f.bs < opts.maxBs));
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -142,10 +154,12 @@ function mentatPeople(tag) {
       placeRowBox(row, a, box);
       const t = mugged[id] && Date.now() - mugged[id] < PROTECT ? mugged[id] : 0;
       const inf = info[id];
-      const key = `${id}|${t}|${picked === id}|${inf ? `${inf.s}|${inf.l}${inf.bs}${inf.ff}${inf.bc || ''}|${inf.pr || ''}${inf.jb ? 'j' : ''}|${inf.ca || ''}${inf.ck || ''}` : ''}`;
+      const sf = sameFaction(id, row);
+      const key = `${id}|${t}|${picked === id}|${sf}|${inf ? `${inf.s}|${inf.l}${inf.bs}${inf.ff}${inf.bc || ''}|${inf.pr || ''}${inf.jb ? 'j' : ''}|${inf.ca || ''}${inf.ck || ''}` : ''}`;
       if (box.dataset.k === key) continue;
       box.dataset.k = key;
-      box.innerHTML = `<button type="button" data-mentat-pick="${id}" title="Show in Mentat's Mugger tab" style="${PB}background:${picked === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
+      box.innerHTML = (sf ? `<span title="In your faction" style="${PB}cursor:default;background:#c4302b;color:#fff;border:1px solid #ff8a84;">${FIST} Your faction</span>` : '')
+        + `<button type="button" data-mentat-pick="${id}" title="Show in Mentat's Mugger tab" style="${PB}background:${picked === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
         + `<a href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Open the attack page" style="${PB}background:#7a2a24;color:#fff;border:1px solid #c4554e;">Attack</a>`
         + (inf && inf.bs ? `<span title="${inf.bs} est.${inf.bc ? ` · ${pct(inf.bp)} of yours` : ''}${inf.ff !== null && inf.ff !== undefined ? ` · FF ${Number(inf.ff).toFixed(2)}` : ''}" style="${PB}cursor:default;background:#2c2924;color:${(inf.bc && BC[inf.bc]) || '#cfd3d8'};${inf.bc === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${inf.bs}</span>` : '')
         + (!inf ? `<span title="Reading the market database…" style="${PB}cursor:default;background:#2c2924;color:#a99d8c;border:1px solid #6b6052;">…</span>`
@@ -161,13 +175,14 @@ function mentatPeople(tag) {
     for (const g of groups) arrange(g);
   }
   // main.js passes in who you've mugged (the last 12 hours) and who's picked.
-  window.__mentatPeopleSet = (m, p, i, o, n) => { mugged = m || {}; picked = Number(p) || 0; if (i) info = i; if (o) opts = { ...opts, ...o }; if (n !== undefined) note = n; decorate(); };
+  window.__mentatPeopleSet = (m, p, i, o, n, f) => { mugged = m || {}; picked = Number(p) || 0; if (i) info = i; if (o) opts = { ...opts, ...o }; if (n !== undefined) note = n; if (f !== undefined) own = Number(f) || 0; decorate(); };
   document.addEventListener('change', e => {
     const el = e.target;
     if (!el || !el.closest || !el.closest('[data-mentat-bar]')) return;
     if (el.hasAttribute('data-mentat-psort')) opts.sort = el.value;
     else if (el.hasAttribute('data-mentat-pshow')) opts.show = el.value;
     else if (el.hasAttribute('data-mentat-phide')) opts.hideMugged = el.checked;
+    else if (el.hasAttribute('data-mentat-pmaxbs')) { opts.maxBs = parseBs(el.value); el.value = shortBs(opts.maxBs); }
     else return;
     console.debug(tag + JSON.stringify({ opt: opts })); // the app keeps it
     decorate();
@@ -186,6 +201,6 @@ function mentatPeople(tag) {
 }
 
 const peopleScript = () => `(${mentatPeople.toString()})(${JSON.stringify(PEOPLE_TAG)})`;
-const peopleUpdate = (mugged, picked, info, opts, note) => `window.__mentatPeopleSet && window.__mentatPeopleSet(${JSON.stringify(mugged || {})}, ${Number(picked) || 0}, ${JSON.stringify(info || {})}, ${JSON.stringify(opts || null)}${note === undefined ? '' : `, ${JSON.stringify(note)}`}); 1`;
+const peopleUpdate = (mugged, picked, info, opts, note, own) => `window.__mentatPeopleSet && window.__mentatPeopleSet(${JSON.stringify(mugged || {})}, ${Number(picked) || 0}, ${JSON.stringify(info || {})}, ${JSON.stringify(opts || null)}, ${note === undefined ? 'undefined' : JSON.stringify(note)}${own === undefined ? '' : `, ${Number(own) || 0}`}); 1`;
 
 module.exports = { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate, mentatPeople };

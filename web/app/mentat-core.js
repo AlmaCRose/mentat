@@ -1,4 +1,4 @@
-// Mentat 0.1.45: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.46: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -327,6 +327,7 @@ function createCore(host) {
   muggerDb.useServer = () => sync.mode() === 'server' && sync.configured();
   sync.muggerDb = muggerDb;
   mugger.extraIds = () => Object.keys(store.get('targets.list') || {}).map(Number);
+  mugger.ownFaction = () => (war.state.own && war.state.own.id) || 0;
   mugger.on('profile', (id, d) => avatars.put(id, d && d.profile_image));
   let muggerFfKey = '';
   mugger.on('state', () => {
@@ -5589,6 +5590,7 @@ class MuggerFeature extends EventEmitter {
     this.viewing = viewing;
     this.db = new Store(path.join(dataDir, 'mugger.json'), { trip: null, players: {}, me: null, merits: null, types: null }, { debounceMs: 20000 });
     this.extraIds = () => []; // your Targets and Abroad lists (core.js)
+    this.ownFaction = () => 0; // your faction's id (core.js, from War)
     this.inFlight = false;
     this.calls = [];
     this.pool = null;
@@ -5862,6 +5864,9 @@ class MuggerFeature extends EventEmitter {
       }
       row.cash = undefined;
       if (cash) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
+      // Your faction-mate, as a scan found (the row's own faction link is checked on the page too).
+      const sp = this.db.data.players[id];
+      if (sp && sp.factionId && sp.factionId === Number(this.ownFaction())) row.sf = 1;
       out[id] = row;
     }
     return out;
@@ -5907,6 +5912,7 @@ class MuggerFeature extends EventEmitter {
       noteHurt(p, now);
       p.lastAction = pr.last_action ? { status: pr.last_action.status || '', at: (pr.last_action.timestamp || 0) * 1000 } : p.lastAction || null;
       p.donator = pr.donator_status || '';
+      p.factionId = Number(pr.faction_id) || 0;
       const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
       if (inCountry) p.lastIn = inCountry;
       else if (st.state !== 'Hospital') p.lastIn = '';
@@ -6082,6 +6088,7 @@ class MuggerFeature extends EventEmitter {
     const here = country || (trip ? trip.country : '');
     return {
       id, at: s.at, error: s.error, name: p.name || '', level: p.level || 0, life: p.life || null, donator: p.donator || '',
+      sameFaction: !!(p.factionId && p.factionId === Number(this.ownFaction())), // your faction-mate (the user's request, 2026-12-08)
       status: p.status, place, protect, lost, hurt: hurtNow(p, now), mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
       country: here, travel: this.travelOf(p, now) || (p.scanTravel && p.scanTravel.error ? { error: p.scanTravel.error } : null),
       cash: this.cashEstimate(id, p, here, now), cashNote: this.cashNote(here, now),
@@ -9965,5 +9972,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.45", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.46", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

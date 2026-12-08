@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.2.3
+// @version      1.2.4
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -46,7 +46,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.3';
+  const VERSION = '1.2.4';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -247,7 +247,7 @@
     },
   };
   const COUNTRIES = ['Mexico', 'Cayman Islands', 'Canada', 'Hawaii', 'United Kingdom', 'Argentina', 'Switzerland', 'Japan', 'China', 'UAE', 'South Africa'];
-  const cfg = Object.assign({ pos: null, panelPos: null, open: false, preview: 'Japan', flying: true, hosp: false, sort: 'score', looting: 'auto', plunder: 0, pool: 60, rate: 40, here: 1, market: 5, min: 100000, scan: true, sweep: false, pSort: 'torn', pShow: 'all', pHideMugged: false }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, panelPos: null, open: false, preview: 'Japan', flying: true, hosp: false, sort: 'score', looting: 'auto', plunder: 0, pool: 60, rate: 40, here: 1, market: 5, min: 100000, scan: true, sweep: false, pSort: 'torn', pShow: 'all', pHideMugged: false, pMaxBs: 0 }, await store.get('cfg', {}));
   if (!COUNTRIES.includes(cfg.preview)) cfg.preview = 'Japan';
   const saveCfg = () => store.set('cfg', cfg);
   // 40 calls a minute by default (the user, 2026-12-06: while mugging you're unlikely to use much else);
@@ -1002,6 +1002,7 @@
     .scan .sb.on { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
     .scan .who { margin: 6px 0 4px; font-weight: 600; }
     .scan .who a { color: #f6f1e9; text-decoration: none; }
+    .scan .fac { margin: 2px 0 8px; padding: 6px 10px; border: 2px solid #c4554e; border-radius: 6px; background: #45201d; color: #ff9d96; font-weight: 700; font-size: 1.1em; text-align: center; letter-spacing: .04em; }
     .scan .g { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
     .scan .k { color: #c4b8a8; font-size: 12px; }
     .scan .hp { display: inline-block; width: 70px; height: 5px; border-radius: 3px; background: #3a342c; vertical-align: middle; overflow: hidden; margin-left: 6px; }
@@ -1724,6 +1725,7 @@
       noteHurt(p, now);
       p.last = pr.last_action ? { status: pr.last_action.status || '', at: (pr.last_action.timestamp || 0) * 1000 } : p.last || null;
       p.donator = pr.donator_status || '';
+      p.factionId = Number(pr.faction_id) || 0;
       const inCountry = st.state === 'Abroad' ? placeOf(st).place : '';
       if (inCountry) p.lastIn = inCountry; else if (st.state !== 'Hospital') p.lastIn = '';
       p.place = placeOf(st, p.lastIn);
@@ -1939,6 +1941,7 @@
     const tr = scanTraderHtml(scanTrader);
     scanInner.innerHTML = `${head}
       <div class="who">${esc(p.name || `#${scanId}`)} <span class="small">Lv ${num(p.level)} [${scanId}]</span></div>
+      ${p.factionId && p.factionId === ownFaction() ? `<div class="fac">${fist(16)} In your faction</div>` : ''}
       <div class="g"><span class="k">Life</span><span>${life}${st.state === 'Hospital' ? ` · <span class="bad">in hospital${st.until > now ? ` ${durTxt(st.until - now)}` : ''}</span>` : ''}</span><span class="k">Fight</span><span>${scanFightHtml()}</span><span class="k">Last action</span><span>${p.last ? `<span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}${p.last.at ? ` · ${ago(p.last.at)} (${tct(p.last.at)} TCT)` : ''}` : '–'}</span><span class="k">Mug prot.</span><span>${protLine}</span><span class="k">Job</span><span>${job}</span><span class="k">Donator</span><span>${p.donator ? `<b>${esc(p.donator)}</b>` : 'No'}</span><span class="k">Travel</span><span>${scanTravelHtml()}</span><span class="k">Trader</span><span>${tr.score}</span>${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}${scanBuysHtml(scanTrader, p.scanJob) ? `<span class="k">Likely buys</span><span>${scanBuysHtml(scanTrader, p.scanJob)}</span>` : ''}${scanGuessHtml() ? `<span class="k">Best guess</span><span>${scanGuessHtml()}</span>` : ''}${scanTakeHtml(scanTrader, p.scanJob) ? `<span class="k">Mug potential</span><span>${scanTakeHtml(scanTrader, p.scanJob)}</span>` : ''}${scanShopHtml(scanTrader) ? `<span class="k">Shop</span><span>${scanShopHtml(scanTrader)}</span>` : ''}</div>
       <div class="foot"><span data-apim>${apiMeterText()}</span> · read ${scanState.busy ? 'just now' : ago(scanState.at)}${scanState.error ? ` · <span class="bad">${esc(scanState.error)}</span>` : ''}</div>`;
   }
@@ -2132,6 +2135,13 @@
     const tip = `${x.bsHuman || num(x.bs)} est.${b ? ` · ${pctOf(b.r)} of yours` : ''}${ff !== null ? ` · FF ${ff.toFixed(2)}` : ''}`;
     return `<span title="${esc(tip)}" style="${PB}cursor:default;background:#2c2924;color:${b ? EST_COLOUR[b.key] : '#cfd3d8'};${b && b.key === 'w' ? 'font-weight:700;' : ''}border:1px solid #6b6052;">${esc(x.bsHuman || num(x.bs))}</span>`;
   }
+  // Your faction (the user's request, 2026-12-08): its members get a warning on the scan card and their rows.
+  function ownFaction() { return Number(me && (me.factionId ?? (me.faction && me.faction.id))) || 0; }
+  // Torn's own Faction icon (its side menu's fist), so faction-mates are marked as in the game.
+  function fist(h) { return `<svg viewBox="0 0 13 17" width="${Math.round(h * 13 / 17)}" height="${h}" fill="currentColor" aria-hidden="true" style="vertical-align:-2px"><path d="M2.9,3,5,4,6.17.66,4.68,0ZM7,5,8.77,1.73,6.87.92,6.05,4.16ZM9.51,6.21l1.57-3L9.37,2.35,8.27,6.21Zm1.25,1.18,1.71-1.51-.62-1.72L10.06,7ZM3.68,17h6V12a6.52,6.52,0,0,0,1.57-3.5l-1.75.07L7,7.39V8.57H5.77L8.26,9.74,7,13.27,6.41,10.4,2.47,7.92V7.26l3.3.13L7,6.21,2.24,4.11,0,7.52l3.68,4.56Z"/></svg>`; }
+  // Their faction from the row's own faction link (the People page shows it), else what a scan found.
+  const rowFaction = row => { const fa = row.querySelector('a[href*="factions.php"][href*="ID="]'); const m = fa && /[?&]ID=(\d+)/i.exec(fa.getAttribute('href') || ''); return m ? Number(m[1]) : 0; };
+  const sameFaction = (id, row) => { const own = ownFaction(); return !!own && (rowFaction(row) === own || !!(players[id] && players[id].factionId === own)); };
   const LEVEL = { high: ['H', '#9fde8e', 'High'], medium: ['M', '#ffcf8f', 'Medium'], low: ['L', '#ff8a84', 'Low'] };
   function traderPill(id) {
     const t = peopleInfo.players[id];
@@ -2147,6 +2157,9 @@
   const P_SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
   const P_SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
   const LV_RANK = { high: 3, medium: 2, low: 1 };
+  // "Stats below" (the user's request, 2026-12-08): 500k, 2.5m, 1b or a plain number; blank = off.
+  const parseBs = v => { const m = /^\s*([\d.,]+)\s*([kmbt]?)\s*$/i.exec(String(v || '')); const n = m ? parseFloat(m[1].replace(/,/g, '')) * { '': 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2].toLowerCase()] : 0; return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
+  const shortBs = n => (!n ? '' : n >= 1e12 ? `${+(n / 1e12).toFixed(2)}t` : n >= 1e9 ? `${+(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${+(n / 1e6).toFixed(2)}m` : n >= 1e3 ? `${+(n / 1e3).toFixed(2)}k` : String(n));
   let peopleSeq = 0;
   function rowFacts(id) {
     const t = peopleInfo.players[id];
@@ -2163,11 +2176,14 @@
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
       bar.innerHTML = `<b style="color:#e9cf9f">Mugger</b><label>Sort <select data-mentat-psort style="${sel}">${P_SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label>Show <select data-mentat-pshow style="${sel}">${P_SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label title="FFScouter estimate. Players without one are hidden.">Stats below <input data-mentat-pmaxbs placeholder="any" inputmode="decimal" style="${sel}width:60px"></label>`
         + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', bar);
     }
     bar.querySelector('[data-mentat-psort]').value = cfg.pSort;
     bar.querySelector('[data-mentat-pshow]').value = cfg.pShow;
+    const mb = bar.querySelector('[data-mentat-pmaxbs]');
+    if (document.activeElement !== mb && mb.value !== shortBs(cfg.pMaxBs)) mb.value = shortBs(cfg.pMaxBs);
     bar.querySelector('[data-mentat-phide]').checked = !!cfg.pHideMugged;
     // The best guess's item: sold out and waited for, else the main cash item. Anyone here to buy it
     // waits holding the cash (buying abroad is paid from cash on hand; the user's request, 2026-12-07).
@@ -2190,7 +2206,7 @@
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = rowFacts(id);
-      const ok = (cfg.pShow === 'all' || (cfg.pShow === 'cash' && f.likelyCash) || (cfg.pShow === 'known' && f.known) || (cfg.pShow === 'hm' && f.lv >= 2) || (cfg.pShow === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged);
+      const ok = (cfg.pShow === 'all' || (cfg.pShow === 'cash' && f.likelyCash) || (cfg.pShow === 'known' && f.known) || (cfg.pShow === 'hm' && f.lv >= 2) || (cfg.pShow === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged) && !(cfg.pMaxBs && !(f.bs < cfg.pMaxBs));
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -2217,6 +2233,7 @@
     if (t.hasAttribute('data-mentat-psort')) cfg.pSort = t.value;
     else if (t.hasAttribute('data-mentat-pshow')) cfg.pShow = t.value;
     else if (t.hasAttribute('data-mentat-phide')) cfg.pHideMugged = t.checked;
+    else if (t.hasAttribute('data-mentat-pmaxbs')) { cfg.pMaxBs = parseBs(t.value); t.value = shortBs(cfg.pMaxBs); }
     else return;
     saveCfg();
     decoratePeople();
@@ -2240,10 +2257,12 @@
       // Likely cash: a load of what they buy here (their record), or a best guess ("?").
       const rc = rowCash(id);
       const cashPill = rc ? `<span title="${esc(cashTip(rc))}" style="${PB}cursor:default;background:#2c2924;color:${rc.kind === 'guess' ? '#ffcf8f' : '#9fde8e'};border:1px ${rc.kind === 'guess' ? 'dashed' : 'solid'} #6b6052;">${moneyS(rc.amt)}${rc.kind === 'guess' ? '?' : ''}</span>` : '';
-      const key = `${id}|${mm}|${scanId === id}|${t ? `${t.here}/${t.all}/${t.likely ? t.likely.level : ''}` : peopleInfo.done.has(id) ? 'na' : ''}|${fx ? `${fx.bs}/${fx.ff}/${meta.me && meta.me.total}` : ''}|${marks}|${cashPill}`;
+      const sf = sameFaction(id, row);
+      const key = `${id}|${mm}|${sf}|${scanId === id}|${t ? `${t.here}/${t.all}/${t.likely ? t.likely.level : ''}` : peopleInfo.done.has(id) ? 'na' : ''}|${fx ? `${fx.bs}/${fx.ff}/${meta.me && meta.me.total}` : ''}|${marks}|${cashPill}`;
       if (box.dataset.k === key) continue;
       box.dataset.k = key;
-      box.innerHTML = `<button type="button" data-mentat-pick="${id}" title="Show in the Mugger card" style="${PB}background:${scanId === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
+      box.innerHTML = (sf ? `<span title="In your faction" style="${PB}cursor:default;background:#c4302b;color:#fff;border:1px solid #ff8a84;">${fist(12)} Your faction</span>` : '')
+        + `<button type="button" data-mentat-pick="${id}" title="Show in the Mugger card" style="${PB}background:${scanId === id ? '#9a6a1f' : '#2c2924'};color:#f6f1e9;border:1px solid #c99a4a;">Scan</button>`
         + `<a href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Open the attack page" style="${PB}background:#7a2a24;color:#fff;border:1px solid #c4554e;">Attack</a>`
         + statsPill(id)
         + traderPill(id)

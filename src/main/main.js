@@ -191,7 +191,8 @@ function start() {
       if (d.opt && typeof d.opt === 'object') {
         // The sort/filter bar's choice, kept for the next People page.
         const o = d.opt;
-        store.set('mugger.peopleView', { sort: ['torn', 'score', 'buys', 'stats'].includes(o.sort) ? o.sort : 'torn', show: ['all', 'known', 'hm', 'high'].includes(o.show) ? o.show : 'all', hideMugged: !!o.hideMugged });
+        const maxBs = Number(o.maxBs);
+        store.set('mugger.peopleView', { sort: ['torn', 'cash', 'score', 'buys', 'stats'].includes(o.sort) ? o.sort : 'torn', show: ['all', 'cash', 'known', 'hm', 'high'].includes(o.show) ? o.show : 'all', hideMugged: !!o.hideMugged, maxBs: Number.isFinite(maxBs) && maxBs > 0 ? Math.min(Math.round(maxBs), 1e15) : 0 });
         return;
       }
       if (Array.isArray(d.ids)) {
@@ -219,10 +220,11 @@ function start() {
       const opts = store.get('mugger.peopleView') || null;
       const trip = m.trip();
       const note = trip ? m.cashNote(trip.country) : null; // the country's main cash item and its shop now
-      const key = JSON.stringify([ids, m.picked, info, opts, note]);
+      const own = Number(m.ownFaction()) || 0; // your faction: its members get a warning on their rows
+      const key = JSON.stringify([ids, m.picked, info, opts, note, own]);
       if (peopleSent.get(wc) === key) continue;
       peopleSent.set(wc, key);
-      wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts, note) }]).catch(() => {});
+      wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts, note, own) }]).catch(() => {});
     }
   }
   function cmdSetPanel(name) {
