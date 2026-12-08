@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>Mentat Deal finder</title>
-  <meta name="description" content="Mentat Deal finder: items under market value in bazaars and the item market, with alerts for any item, one item or a category. Torn PDA, desktop browsers and Safari.">
+  <meta name="description" content="Mentat Deal finder: items under their typical price in bazaars and the item market, with alerts for any item, one item or a category. Torn PDA, desktop browsers and Safari.">
   <link rel="icon" href="/assets/mentat-mark.png">
   <style>
     :root { --bg: #181614; --card: #221f1b; --line: #3a342c; --text: #ece4d8; --muted: #b3a795; --accent: #d9aa5a; --accent-2: #9a6a1f; --ok: #8fd17f; }
@@ -39,17 +39,18 @@
 <body>
 <main>
   <header><img src="/assets/mentat-mark.png" alt=""><h1>Mentat Deal finder</h1></header>
-  <p class="lead">A button over your Torn pages that opens the Deal finder: items whose cheapest bazaar or item market price is under Torn's market value, and alerts when any item, one item or a whole category hits your deal. The alerts are the same ones as in Mentat's Market → Deal finder tab: set them in either place. Works in Torn PDA, desktop browsers and Safari on iPad/iPhone. For members of the faction's Mentat server.</p>
+  <p class="lead">A button over your Torn pages that opens the Deal finder: items whose cheapest bazaar or item market price is under their value, and alerts when any item, one item or a whole category hits your deal. The alerts are the same ones as in Mentat's Market → Deal finder tab: set them in either place. Works in Torn PDA, desktop browsers and Safari on iPad/iPhone. For members of the faction's Mentat server.</p>
 
   <h2>What it does</h2>
   <div class="card">
     <ul>
-      <li><b>Deals:</b> every item priced under its market value, biggest discount (or gain) first, by category and value. Tap an item for its cheapest bazaars, a live item market check, and a quick alert.</li>
+      <li><b>Value:</b> an item's <b>typical price</b>, the median of each day's cheapest bazaar price over the last 90 days (the Mentat server's price history). Torn's market value is used instead for items with under 5 days of history, or whose typical price is over twice or under half Torn's (bazaars only listing at troll prices). You can switch the list and each alert to Torn's market value.</li>
+      <li><b>Deals:</b> every item priced under its value, biggest discount (or gain) first, by category and value. Tap an item for its cheapest bazaars, a live item market check, and a quick alert.</li>
       <li><b>Alerts for any item, one item or a category,</b> with any of these thresholds (every one you fill in must be met):
         <ul>
-          <li><b>% under market value</b>: e.g. any Drug 15% under value.</li>
+          <li><b>% under value</b> (typical price or Torn's market value): e.g. any Drug 15% under typical.</li>
           <li><b>Price at or below</b>: e.g. Xanax at or below $800,000.</li>
-          <li><b>Gain a unit</b>: market value minus price, at least this much.</li>
+          <li><b>Gain a unit</b>: value minus price, at least this much.</li>
           <li><b>Total gain</b>: the gain over every listing under value (needs listing quantities, loaded for you).</li>
           <li><b>Cheapest N% of recent prices</b>: the price is among the cheapest 1–50% of the item's prices over the last 3, 7, 14 or 30 days (the Mentat server's price history: bazaar lows for every item every 2 hours, item market lows when checked).</li>
         </ul></li>
@@ -110,7 +111,7 @@
     <p>To check you're a member, your key is sent once to the Mentat server, which asks Torn who you are and forgets it.</p>
     <p><b>Bazaar prices</b> come from Weav3r (weav3r.dev, no key): every item every 10 minutes while the panel is open or an alert is on, and one item's bazaars when you open it or a "total gain" alert needs them.</p>
     <p><b>Torn's API with your key, from your device:</b> the item list with market values once every 6 hours, and an item's market listings (one call each) when you tap <i>Check item market</i> or an alert of yours asks for item market checks (one item, or a category's 40 most valuable items, every few minutes; at most 20 calls a minute). In a browser the key is kept in the script's own storage on your device and only sent to api.torn.com; signing out removes it.</p>
-    <p><b>The Mentat server</b> keeps your alert rules with your other synced Mentat settings, and sends the price-history cut-offs for "cheapest N%" alerts. Nothing you look at is sent to it.</p>
+    <p><b>The Mentat server</b> keeps your alert rules with your other synced Mentat settings, and sends the typical prices and the price-history cut-offs for "cheapest N%" alerts. Nothing you look at is sent to it.</p>
     <table class="tos">
       <tr><th>Data Storage</th><td>Your alert rules: on the Mentat server with your Mentat settings. Everything else: only on your device (the script's own storage)</td></tr>
       <tr><th>Data Sharing</th><td>None</td></tr>
@@ -121,7 +122,7 @@
     <p>The script only shows and links: it never reads, changes or clicks anything on Torn's pages.</p>
   </div>
 
-  <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; Weav3r is a separate service. Market value is Torn's estimate: check recent sales before buying.</footer>
+  <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; Weav3r is a separate service. Values are estimates: check recent sales before buying.</footer>
 </main>
 <script src="guide.js"></script>
 </body>

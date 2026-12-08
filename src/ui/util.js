@@ -131,8 +131,9 @@ async function loadCatalog(force = false) {
   for (const [id, it] of Object.entries(CATALOG.items)) CATALOG.byName[it[0].toLowerCase()] = Number(id);
   return CATALOG;
 }
-// Bazaar summary from Weav3r: id -> [cheapest bazaar price, bazaar average, bazaar count]
-const BAZAAR = { fetchedAt: 0, items: {} };
+// Bazaar summary from Weav3r: id -> [cheapest bazaar price, bazaar average, bazaar count]; typ: id ->
+// [typical price, days] (median of the daily cheapest bazaar prices over 90 days, history.js)
+const BAZAAR = { fetchedAt: 0, items: {}, typ: {} };
 async function loadBazaar(force = false) {
   const b = S.features.bazaar;
   if (!b || !b.summaryAt) return BAZAAR;
@@ -140,7 +141,15 @@ async function loadBazaar(force = false) {
   const s = await cmd('bazaar.summary');
   BAZAAR.fetchedAt = s.fetchedAt;
   BAZAAR.items = s.items || {};
+  BAZAAR.typ = s.typ || {};
   return BAZAAR;
+}
+// An item's value for deals (the user, 2026-12-08): its typical price, else Torn's market value (under 5
+// days of history); basis 'mv' = Torn's. -> [value, 'typ' | 'mv']
+function dealValue(id, basis = 'typ') {
+  const t = BAZAAR.typ[id];
+  if (basis !== 'mv' && t && t[0]) return [t[0], 'typ'];
+  return [itemMV(id), 'mv'];
 }
 const priceSource = () => (S.settings && S.settings.market && S.settings.market.priceSource) || 'both';
 const SOURCE_LABEL = { market: 'Item market', bazaar: 'Bazaars', both: 'Market + bazaars' };

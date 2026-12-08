@@ -90,7 +90,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players)|settings|deals\/history|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players)|settings|deals\/(history|typical)|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -493,6 +493,7 @@ async function run(file) {
   // Weav3r gets the server's key too (registered there by the user, who OK'd it 2026-11-25): 25 reads a
   // minute instead of 10, and every page.
   const dealCuts = new Map(); // `${days}:${src}` -> { at, body } (deals/history, 30 min)
+  let dealTyp = null; // { at, items } (deals/typical, 30 min)
   const muggerDb = new MuggerDb({ dataDir: cfg.dataDir, travel, api, key: () => api.getKey(), log });
   const war = new WarFeature({ api, store: settings, dataDir: cfg.dataDir });
   const activity = new ActivityStore(cfg.dataDir, { keepDays: cfg.activityKeepDays });
@@ -1232,6 +1233,14 @@ async function run(file) {
         dealCuts.set(key, c);
       }
       return send(req, res, 200, c.body);
+    }
+
+    // Deal finder userscript: every item's typical price (median of the daily cheapest bazaar prices
+    // over 90 days, history.js; the user, 2026-12-08): { at, items: id -> [price, days] }. 30 min cache.
+    if (route === 'deals/typical' && req.method === 'GET') {
+      if (!who.pid && !who.owner) return send(req, res, 400, { error: 'Sign in with your API key.' });
+      if (!dealTyp || Date.now() - dealTyp.at > 30 * 60e3) dealTyp = { at: Date.now(), items: history.typicalAll() };
+      return send(req, res, 200, dealTyp);
     }
 
     // The war board (web/pda/mentat-war.user.js): the enemy's members, claims (dibs) and the hit

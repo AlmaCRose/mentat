@@ -74,10 +74,11 @@ function mergePrices(local, remote) {
   return local;
 }
 
-// bazaar-history.json: { baz }
+// bazaar-history.json: { baz, day } (day: per-day typical bazaar prices, 90 days)
 function mergeBazaar(local, remote) {
   local = isObj(local) ? local : {};
   local.baz = mergeSeriesMap(local.baz, isObj(remote) ? remote.baz : null, 1500);
+  local.day = mergeSeriesMap(local.day, isObj(remote) ? remote.day : null, 100);
   return local;
 }
 

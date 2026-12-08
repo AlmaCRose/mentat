@@ -1,4 +1,4 @@
-// Mentat 0.1.44: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.45: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -653,7 +653,8 @@ function createCore(host) {
     'market.deal.hitsClear': () => deals.clearHits(),
     'market.history': id => history.item(Number(id)),
     'market.trends': ids => history.trends((Array.isArray(ids) ? ids : []).map(Number).slice(0, 2000)),
-    'bazaar.summary': () => bazaar.summary,
+    // The UI's bazaar summary, with every item's typical price (history.js): typ id -> [price, days].
+    'bazaar.summary': () => (bazaar.summary ? { ...bazaar.summary, typ: history.typicalAll() } : bazaar.summary),
     'bazaar.listings': ids => bazaar.requestListings((Array.isArray(ids) ? ids : [ids]).map(Number).filter(Boolean).slice(0, 10)),
     'bazaar.refresh': () => bazaar.refresh(),
     'travel.refresh': () => travel.refresh(),
@@ -1255,6 +1256,8 @@ module.exports = { TornApi, ApiError, KEY_PATTERN };
 // - The lowest item-market listing, each time an item's listings are fetched
 // - The cheapest bazaar price (Weav3r), every 2 hours for all items, and whenever one
 //   item's bazaar listings are fetched
+// - Per item and day, the median of that day's cheapest bazaar prices, kept 90 days: the "typical
+//   price" (median of those days) that deals are measured against (the user, 2026-12-08)
 // Stored in history.json and bazaar-history.json in the app's data folder.
 
 const path = require('path');
@@ -1267,11 +1270,73 @@ const LOW_MAX_SAMPLES = 3000;
 const BAZ_KEEP = 14 * 86400 * 1000;
 const BAZ_ALL_GAP = 2 * 3600 * 1000;
 const BAZ_MAX_SAMPLES = 1500;
+const DAY = 86400 * 1000;
+const DAY_KEEP = 90 * DAY;
+const TYP_MIN_DAYS = 5;   // fewer days than this: no typical price (Torn's market value is used)
+// Not trusted beyond this factor of Torn's market value either way: items only troll-priced in bazaars
+// (seen 2026-12-08: typical $86m vs value $109k) or with a few odd cheap days.
+const TYP_MAX_FACTOR = 2;
+
+const dayOf = t => Math.floor(t / DAY) * DAY;
+function median(v) {
+  if (!v.length) return 0;
+  const s = v.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2);
+}
 
 class PriceHistory {
   constructor(dir) {
     this.store = new Store(path.join(dir, 'history.json'), { mv: {}, low: {} }, { debounceMs: 15000 });
-    this.baz = new Store(path.join(dir, 'bazaar-history.json'), { baz: {} }, { debounceMs: 10 * 60 * 1000 });
+    this.baz = new Store(path.join(dir, 'bazaar-history.json'), { baz: {}, day: {} }, { debounceMs: 10 * 60 * 1000 });
+    // Daily values start from the bazaar readings already kept (up to 14 days back).
+    if (!this.baz.data.day || !Object.keys(this.baz.data.day).length) this.buildDays();
+  }
+
+  // Per item and day: the median of that day's cheapest bazaar prices, from the raw readings.
+  buildDays() {
+    const day = (this.baz.data.day = {});
+    for (const [id, s] of Object.entries(this.baz.data.baz || {})) {
+      const by = new Map();
+      for (const [t, v] of s) { if (!v) continue; const d = dayOf(t); if (!by.has(d)) by.set(d, []); by.get(d).push(v); }
+      if (by.size) day[id] = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([d, v]) => [d, median(v)]);
+    }
+    this.baz.save();
+  }
+
+  // Recomputes the day of t and the day before for one item (readings can arrive late from sync).
+  updateDay(id, t) {
+    const s = this.baz.data.baz[id];
+    if (!s || !s.length) return;
+    const days = this.baz.data.day || (this.baz.data.day = {});
+    const d = days[id] || (days[id] = []);
+    for (const from of [dayOf(t) - DAY, dayOf(t)]) {
+      const v = median(s.filter(p => p[0] >= from && p[0] < from + DAY && p[1] > 0).map(p => p[1]));
+      if (!v) continue;
+      const i = d.findIndex(p => p[0] === from);
+      if (i >= 0) d[i] = [from, v];
+      else { d.push([from, v]); d.sort((a, b) => a[0] - b[0]); }
+    }
+    while (d.length && t - d[0][0] > DAY_KEEP) d.shift();
+  }
+
+  // Typical price: the median of the daily values over the last 90 days; null with under TYP_MIN_DAYS
+  // or more than TYP_MAX_FACTOR away from Torn's market value.
+  typical(id, now = Date.now()) {
+    const d = ((this.baz.data.day || {})[id] || []).filter(p => now - p[0] <= DAY_KEEP && p[1] > 0);
+    if (d.length < TYP_MIN_DAYS) return null;
+    const v = median(d.map(p => p[1]));
+    const s = this.store.data.mv[id];
+    const torn = s && s.length ? s[s.length - 1][1] : 0;
+    if (torn && (v > torn * TYP_MAX_FACTOR || v * TYP_MAX_FACTOR < torn)) return null;
+    return { v, days: d.length };
+  }
+
+  // Every item's typical price: id -> [price, days].
+  typicalAll(now = Date.now()) {
+    const out = {};
+    for (const id of Object.keys(this.baz.data.day || {})) { const t = this.typical(id, now); if (t) out[id] = [t.v, t.days]; }
+    return out;
   }
 
   // Cheapest bazaar price for every item (from the all-items summary).
@@ -1284,6 +1349,7 @@ class PriceHistory {
       if (last && t - last[0] < BAZ_ALL_GAP) continue;
       s.push([t, lowest]);
       while (s.length && (t - s[0][0] > BAZ_KEEP || s.length > BAZ_MAX_SAMPLES)) s.shift();
+      this.updateDay(id, t);
     }
     this.baz.save();
   }
@@ -1297,6 +1363,7 @@ class PriceHistory {
     if (last && t - last[0] < LOW_MIN_GAP) { if (last[1] !== price) s[s.length - 1] = [t, price]; }
     else s.push([t, price]);
     while (s.length && (t - s[0][0] > BAZ_KEEP || s.length > BAZ_MAX_SAMPLES)) s.shift();
+    this.updateDay(id, t);
     this.baz.save();
   }
 
@@ -1328,7 +1395,7 @@ class PriceHistory {
   }
 
   item(id) {
-    return { mv: this.store.data.mv[id] || [], low: this.store.data.low[id] || [], baz: this.baz.data.baz[id] || [] };
+    return { mv: this.store.data.mv[id] || [], low: this.store.data.low[id] || [], baz: this.baz.data.baz[id] || [], day: (this.baz.data.day || {})[id] || [], typical: this.typical(id) };
   }
 
   // Market value change over a period, as a fraction (0.05 = +5%). null if not enough history.
@@ -1362,7 +1429,7 @@ class PriceHistory {
   }
 }
 
-module.exports = { PriceHistory };
+module.exports = { PriceHistory, TYP_MIN_DAYS };
 
   },
   "restock.js": function (module, exports, require) {
@@ -1770,10 +1837,11 @@ function mergePrices(local, remote) {
   return local;
 }
 
-// bazaar-history.json: { baz }
+// bazaar-history.json: { baz, day } (day: per-day typical bazaar prices, 90 days)
 function mergeBazaar(local, remote) {
   local = isObj(local) ? local : {};
   local.baz = mergeSeriesMap(local.baz, isObj(remote) ? remote.baz : null, 1500);
+  local.day = mergeSeriesMap(local.day, isObj(remote) ? remote.day : null, 100);
   return local;
 }
 
@@ -3889,15 +3957,17 @@ module.exports = { ClaimsFeature };
 'use strict';
 // Deal alerts (Market → Deal finder → Alerts; the user's request, 2026-12-04): tell me when any
 // item, one item, or every item in a category hits a deal threshold. A rule can use any of:
-//   pct    the cheapest price is at least pct% under Torn's market value
+//   pct    the cheapest price is at least pct% under the item's value
 //   price  the cheapest price is at or below $price
-//   unit   market value − price is at least $unit (gain on one unit)
-//   total  the gain over every listing under market value is at least $total (needs quantities:
+//   unit   value − price is at least $unit (gain on one unit)
+//   total  the gain over every listing under value is at least $total (needs quantities:
 //          item market listings, or bazaar listings from Weav3r, loaded for candidates)
 //   hist   the price is in the cheapest hist% of the item's recorded prices over the last `days`
 //          days (price history: bazaar lows for every item every 2 h, item market lows when fetched;
 //          the Mentat server's copy when signed in to one)
-// Every threshold that is set must be met. Prices come from the chosen price source (item market,
+// "Value" (rule.base): 'typ' = the typical price, the median of the daily cheapest bazaar prices over 90
+// days (history.js; the user, 2026-12-08), else Torn's market value while an item has under 5 days of
+// it; 'mv' = Torn's market value. Every threshold that is set must be met. Prices come from the chosen price source (item market,
 // bazaars or both), like the watchlist. Synced as 'market.dealAlerts'; the Mentat Deal finder
 // userscript (web/pda/mentat-deals.user.js) reads and edits the same rules and uses the same tests.
 //
@@ -3947,6 +4017,7 @@ function cleanRule(r, now = Date.now()) {
     market: !!r.market,
     every: Math.floor(n(r.every || 10, 2, 120)),
     urgent: !!r.urgent,
+    base: r.base === 'mv' ? 'mv' : 'typ',
     createdAt: Number(r.createdAt) || now,
     updatedAt: now,
   };
@@ -3991,10 +4062,16 @@ function meets(r, d) {
   return true;
 }
 
+// The value a rule measures against: [value, 'typ' | 'mv'] (typ: id -> [typical price, days]).
+function valueFor(r, tornValue, typ) {
+  if (r.base !== 'mv' && typ && typ[0]) return [typ[0], 'typ'];
+  return [tornValue || 0, 'mv'];
+}
+
 // Short text of a rule's thresholds: "15% off · ≤ $800K · cheapest 10% of 14 d".
 function ruleText(r, money = v => `$${Number(v).toLocaleString('en-US')}`) {
   const t = [];
-  if (r.pct) t.push(`${r.pct}% off`);
+  if (r.pct) t.push(`${r.pct}% off${r.base === 'mv' ? ' Torn value' : ''}`);
   if (r.price) t.push(`≤ ${money(r.price)}`);
   if (r.unit) t.push(`+${money(r.unit)}/unit`);
   if (r.total) t.push(`+${money(r.total)} total`);
@@ -4156,12 +4233,13 @@ class DealAlertsFeature extends EventEmitter {
     const askBazaar = [];
     const matches = {}, waiting = {};
     const cuts = new Map(); // `${id}:${days}` -> sorted prices (or null)
+    if (!this.typ || now - this.typ.at > 10 * 60e3) this.typ = { at: now, items: this.history.typicalAll(now) };
     for (const r of this.rules()) {
       if (!r.on) continue;
       const got = [];
       let wait = 0;
       for (const id of this.scopeIds(r, c)) {
-        const mv = c.items[id][2] || 0;
+        const [mv, vb] = valueFor(r, c.items[id][2], this.typ.items[id]);
         const b = this.best(id, mv, src);
         if (!b) continue;
         let cut = 0;
@@ -4178,7 +4256,7 @@ class DealAlertsFeature extends EventEmitter {
           // The gain over every listing needs bazaar quantities: ask Weav3r for this item's listings.
           if (r.total && b.where === 'bazaar' && b.total === null) askBazaar.push(id);
         }
-        if (ok) got.push({ id, ...b, mv, cut });
+        if (ok) got.push({ id, ...b, mv, vb, cut });
       }
       got.sort((a, b) => (b.mv ? 1 - b.price / b.mv : 0) - (a.mv ? 1 - a.price / a.mv : 0));
       matches[r.id] = got.slice(0, 100);
@@ -4223,14 +4301,14 @@ class DealAlertsFeature extends EventEmitter {
     let title, body;
     if (items.length === 1) {
       title = `Deal: ${name(top.id)} ${money(top.price)}${top.mv ? ` (${off(top)})` : ''}`;
-      body = `In a ${where(top)}${top.mv ? `, value ${money(top.mv)}` : ''}. Alert "${label}": ${ruleText(r)}.`;
+      body = `In a ${where(top)}${top.mv ? `, ${top.vb === 'typ' ? 'typical' : 'value'} ${money(top.mv)}` : ''}. Alert "${label}": ${ruleText(r)}.`;
     } else {
       title = `${items.length} deals: ${label}`;
       body = `${items.slice(0, 3).map(g => `${name(g.id)} ${money(g.price)}${g.mv ? ` ${off(g)}` : ''}`).join(' · ')}${items.length > 3 ? ` · +${items.length - 3} more in Market → Deal finder` : ''}.`;
     }
     this.notify(title, body, urlOf(top), r.urgent ? true : 'market');
     const hits = this.hits();
-    for (const g of items.slice(0, 20)) hits.unshift({ at: now, rule: r.id, label, id: g.id, price: g.price, mv: g.mv, where: g.where, player: g.player || 0 });
+    for (const g of items.slice(0, 20)) hits.unshift({ at: now, rule: r.id, label, id: g.id, price: g.price, mv: g.mv, vb: g.vb, where: g.where, player: g.player || 0 });
     this.store.set('market.dealHits', hits.slice(0, MAX_HITS));
   }
 
@@ -4270,7 +4348,7 @@ class DealAlertsFeature extends EventEmitter {
   }
 }
 
-module.exports = { DealAlertsFeature, cleanRule, cutoff, histPrices, meets, ruleText, PERCENTILES, DAYS };
+module.exports = { DealAlertsFeature, cleanRule, cutoff, histPrices, meets, ruleText, valueFor, PERCENTILES, DAYS };
 
   },
   "features/ffscouter.js": function (module, exports, require) {
@@ -9887,5 +9965,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.44", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.45", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

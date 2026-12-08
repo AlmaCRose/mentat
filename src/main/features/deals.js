@@ -1,15 +1,17 @@
 'use strict';
 // Deal alerts (Market → Deal finder → Alerts; the user's request, 2026-12-04): tell me when any
 // item, one item, or every item in a category hits a deal threshold. A rule can use any of:
-//   pct    the cheapest price is at least pct% under Torn's market value
+//   pct    the cheapest price is at least pct% under the item's value
 //   price  the cheapest price is at or below $price
-//   unit   market value − price is at least $unit (gain on one unit)
-//   total  the gain over every listing under market value is at least $total (needs quantities:
+//   unit   value − price is at least $unit (gain on one unit)
+//   total  the gain over every listing under value is at least $total (needs quantities:
 //          item market listings, or bazaar listings from Weav3r, loaded for candidates)
 //   hist   the price is in the cheapest hist% of the item's recorded prices over the last `days`
 //          days (price history: bazaar lows for every item every 2 h, item market lows when fetched;
 //          the Mentat server's copy when signed in to one)
-// Every threshold that is set must be met. Prices come from the chosen price source (item market,
+// "Value" (rule.base): 'typ' = the typical price, the median of the daily cheapest bazaar prices over 90
+// days (history.js; the user, 2026-12-08), else Torn's market value while an item has under 5 days of
+// it; 'mv' = Torn's market value. Every threshold that is set must be met. Prices come from the chosen price source (item market,
 // bazaars or both), like the watchlist. Synced as 'market.dealAlerts'; the Mentat Deal finder
 // userscript (web/pda/mentat-deals.user.js) reads and edits the same rules and uses the same tests.
 //
@@ -59,6 +61,7 @@ function cleanRule(r, now = Date.now()) {
     market: !!r.market,
     every: Math.floor(n(r.every || 10, 2, 120)),
     urgent: !!r.urgent,
+    base: r.base === 'mv' ? 'mv' : 'typ',
     createdAt: Number(r.createdAt) || now,
     updatedAt: now,
   };
@@ -103,10 +106,16 @@ function meets(r, d) {
   return true;
 }
 
+// The value a rule measures against: [value, 'typ' | 'mv'] (typ: id -> [typical price, days]).
+function valueFor(r, tornValue, typ) {
+  if (r.base !== 'mv' && typ && typ[0]) return [typ[0], 'typ'];
+  return [tornValue || 0, 'mv'];
+}
+
 // Short text of a rule's thresholds: "15% off · ≤ $800K · cheapest 10% of 14 d".
 function ruleText(r, money = v => `$${Number(v).toLocaleString('en-US')}`) {
   const t = [];
-  if (r.pct) t.push(`${r.pct}% off`);
+  if (r.pct) t.push(`${r.pct}% off${r.base === 'mv' ? ' Torn value' : ''}`);
   if (r.price) t.push(`≤ ${money(r.price)}`);
   if (r.unit) t.push(`+${money(r.unit)}/unit`);
   if (r.total) t.push(`+${money(r.total)} total`);
@@ -268,12 +277,13 @@ class DealAlertsFeature extends EventEmitter {
     const askBazaar = [];
     const matches = {}, waiting = {};
     const cuts = new Map(); // `${id}:${days}` -> sorted prices (or null)
+    if (!this.typ || now - this.typ.at > 10 * 60e3) this.typ = { at: now, items: this.history.typicalAll(now) };
     for (const r of this.rules()) {
       if (!r.on) continue;
       const got = [];
       let wait = 0;
       for (const id of this.scopeIds(r, c)) {
-        const mv = c.items[id][2] || 0;
+        const [mv, vb] = valueFor(r, c.items[id][2], this.typ.items[id]);
         const b = this.best(id, mv, src);
         if (!b) continue;
         let cut = 0;
@@ -290,7 +300,7 @@ class DealAlertsFeature extends EventEmitter {
           // The gain over every listing needs bazaar quantities: ask Weav3r for this item's listings.
           if (r.total && b.where === 'bazaar' && b.total === null) askBazaar.push(id);
         }
-        if (ok) got.push({ id, ...b, mv, cut });
+        if (ok) got.push({ id, ...b, mv, vb, cut });
       }
       got.sort((a, b) => (b.mv ? 1 - b.price / b.mv : 0) - (a.mv ? 1 - a.price / a.mv : 0));
       matches[r.id] = got.slice(0, 100);
@@ -335,14 +345,14 @@ class DealAlertsFeature extends EventEmitter {
     let title, body;
     if (items.length === 1) {
       title = `Deal: ${name(top.id)} ${money(top.price)}${top.mv ? ` (${off(top)})` : ''}`;
-      body = `In a ${where(top)}${top.mv ? `, value ${money(top.mv)}` : ''}. Alert "${label}": ${ruleText(r)}.`;
+      body = `In a ${where(top)}${top.mv ? `, ${top.vb === 'typ' ? 'typical' : 'value'} ${money(top.mv)}` : ''}. Alert "${label}": ${ruleText(r)}.`;
     } else {
       title = `${items.length} deals: ${label}`;
       body = `${items.slice(0, 3).map(g => `${name(g.id)} ${money(g.price)}${g.mv ? ` ${off(g)}` : ''}`).join(' · ')}${items.length > 3 ? ` · +${items.length - 3} more in Market → Deal finder` : ''}.`;
     }
     this.notify(title, body, urlOf(top), r.urgent ? true : 'market');
     const hits = this.hits();
-    for (const g of items.slice(0, 20)) hits.unshift({ at: now, rule: r.id, label, id: g.id, price: g.price, mv: g.mv, where: g.where, player: g.player || 0 });
+    for (const g of items.slice(0, 20)) hits.unshift({ at: now, rule: r.id, label, id: g.id, price: g.price, mv: g.mv, vb: g.vb, where: g.where, player: g.player || 0 });
     this.store.set('market.dealHits', hits.slice(0, MAX_HITS));
   }
 
@@ -382,4 +392,4 @@ class DealAlertsFeature extends EventEmitter {
   }
 }
 
-module.exports = { DealAlertsFeature, cleanRule, cutoff, histPrices, meets, ruleText, PERCENTILES, DAYS };
+module.exports = { DealAlertsFeature, cleanRule, cutoff, histPrices, meets, ruleText, valueFor, PERCENTILES, DAYS };

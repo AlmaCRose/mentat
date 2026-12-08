@@ -477,7 +477,8 @@ function createCore(host) {
     'market.deal.hitsClear': () => deals.clearHits(),
     'market.history': id => history.item(Number(id)),
     'market.trends': ids => history.trends((Array.isArray(ids) ? ids : []).map(Number).slice(0, 2000)),
-    'bazaar.summary': () => bazaar.summary,
+    // The UI's bazaar summary, with every item's typical price (history.js): typ id -> [price, days].
+    'bazaar.summary': () => (bazaar.summary ? { ...bazaar.summary, typ: history.typicalAll() } : bazaar.summary),
     'bazaar.listings': ids => bazaar.requestListings((Array.isArray(ids) ? ids : [ids]).map(Number).filter(Boolean).slice(0, 10)),
     'bazaar.refresh': () => bazaar.refresh(),
     'travel.refresh': () => travel.refresh(),

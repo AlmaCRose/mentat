@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.10
+// @version      1.0.11
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -4708,7 +4708,7 @@ function mentatHub(tool) {
   if (onPeople) { decoratePeople(); myMugsTick(true); }
 })();
 
-// ======== Mentat Deal finder 1.0.3 ========
+// ======== Mentat Deal finder 1.0.4 ========
 // What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
 // market price is under Torn's market value, and your deal alerts. It only displays and links: it
 // never reads, changes or clicks anything on Torn's pages.
@@ -4732,7 +4732,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -4770,7 +4770,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, panelPos: null, open: false, tab: 'deals', type: '*', minDisc: 10, minValue: 0, sort: 'disc', src: 'both', sound: true, vibrate: true, notify: true }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, panelPos: null, open: false, tab: 'deals', type: '*', minDisc: 10, minValue: 0, sort: 'disc', basis: 'typ', src: 'both', sound: true, vibrate: true, notify: true }, await store.get('cfg', {}));
   const saveCfg = () => store.set('cfg', cfg);
 
   // ---- HTTP: Torn PDA's handler, the script manager's, or fetch ----
@@ -4886,6 +4886,28 @@ function mentatHub(tool) {
   const mvOf = id => (catalog && catalog.items[id] ? catalog.items[id][2] : 0);
   const typeOf = id => (catalog && catalog.items[id] ? catalog.items[id][1] : '');
 
+  // ---- Typical prices (the user, 2026-12-08): the median of each day's cheapest bazaar price over 90
+  // days, from the Mentat server (deals/typical), every 2 hours. id -> [price, days]. ----
+  let typ = await store.get('typ', null); // { at, items }
+  let typBusy = false;
+  async function typTick() {
+    if (typBusy || (typ && Date.now() - typ.at < 2 * 3600 * SEC)) return;
+    typBusy = true;
+    try {
+      const r = await server('GET', 'deals/typical', null, session);
+      if (r.status === 200 && r.json && r.json.items) { typ = { at: Date.now(), items: r.json.items }; store.set('typ', typ); dirty = true; }
+      else typ = { at: Date.now() - 1.5 * 3600 * SEC, items: typ ? typ.items : {} }; // older server: Torn's value meanwhile, ask again in 30 min
+    } catch (e) { typ = { at: Date.now() - 1.5 * 3600 * SEC, items: typ ? typ.items : {} }; }
+    finally { typBusy = false; }
+  }
+  // The value deals are measured against: the typical price, else Torn's market value (under 5 days of
+  // history); basis 'mv' = Torn's. -> [value, 'typ' | 'mv'] (features/deals.js valueFor).
+  function valueOf(id, basis = 'typ') {
+    const t = typ && typ.items[id];
+    if (basis !== 'mv' && t && t[0]) return [t[0], 'typ'];
+    return [mvOf(id), 'mv'];
+  }
+
   // ---- Bazaar prices: Weav3r (no key) ----
   const WEAV3R = 'https://weav3r.dev/api/marketplace';
   let bz = await store.get('bz', null); // { at, items: id -> [lowest, bazaars] }
@@ -4943,7 +4965,7 @@ function mentatHub(tool) {
   const UNIT = 'market.dealAlerts';
   const PCTS = [1, 2, 5, 10, 15, 20, 25, 30, 40, 50];
   const DAYS = [3, 7, 14, 30];
-  const BLANK = { scope: 'type', item: 0, itemText: '', type: '', minValue: 0, pct: 15, price: 0, unit: 0, total: 0, hist: 0, days: 14, market: false, every: 10, urgent: false, name: '' };
+  const BLANK = { scope: 'type', item: 0, itemText: '', type: '', minValue: 0, pct: 15, base: 'typ', price: 0, unit: 0, total: 0, hist: 0, days: 14, market: false, every: 10, urgent: false, name: '' };
   let rules = await store.get('rules', []);
   let rulesAt = 0, rulesError = '', rulesBusy = false;
   async function loadRules(force = false) {
@@ -4984,7 +5006,7 @@ function mentatHub(tool) {
       item: Math.floor(n(r.item, 0, 1e7)), type: String(r.type || '').slice(0, 40), minValue: Math.floor(n(r.minValue, 0, 1e13)),
       pct: n(r.pct, 0, 100), price: Math.floor(n(r.price, 0, 1e13)), unit: Math.floor(n(r.unit, 0, 1e13)), total: Math.floor(n(r.total, 0, 1e14)),
       hist: PCTS.includes(Number(r.hist)) ? Number(r.hist) : 0, days: DAYS.includes(Number(r.days)) ? Number(r.days) : 14,
-      market: !!r.market, every: Math.floor(n(r.every || 10, 2, 120)), urgent: !!r.urgent,
+      market: !!r.market, every: Math.floor(n(r.every || 10, 2, 120)), urgent: !!r.urgent, base: r.base === 'mv' ? 'mv' : 'typ',
       createdAt: Number(r.createdAt) || now, updatedAt: now,
     };
     if (out.scope === 'item' && !out.item) throw new Error('Pick an item.');
@@ -5029,8 +5051,7 @@ function mentatHub(tool) {
     return true;
   }
   // Cheapest price from the chosen source, where, and the gain over every listing under value there.
-  function best(id) {
-    const mv = mvOf(id);
+  function best(id, mv = valueOf(id, cfg.basis)[0]) {
     let m = null, b = null;
     if (cfg.src !== 'bazaar') {
       const l = live.get(id);
@@ -5079,14 +5100,14 @@ function mentatHub(tool) {
       const got = [];
       let wait = 0;
       for (const id of scopeIds(r)) {
-        const b = best(id);
+        const [mv, vb] = valueOf(id, r.base);
+        const b = best(id, mv);
         if (!b) continue;
-        const mv = mvOf(id);
         const row = c && c.items[id];
         const cut = row && ci >= 0 ? row[1 + ci] : 0;
         const ok = meets(r, { price: b.price, mv, total: b.total, cut });
         if (ok === null) { wait++; if (r.total && b.where === 'bazaar' && b.total === null) ask.push(id); }
-        if (ok) got.push({ id, ...b, mv, cut });
+        if (ok) got.push({ id, ...b, mv, vb, cut });
       }
       got.sort((a, b) => (b.mv ? 1 - b.price / b.mv : 0) - (a.mv ? 1 - a.price / a.mv : 0));
       matches[r.id] = got.slice(0, 100);
@@ -5116,7 +5137,7 @@ function mentatHub(tool) {
   const scopeText = r => (r.scope === 'item' ? nameOf(r.item) : r.scope === 'type' ? r.type : 'Any item') + (r.scope !== 'item' && r.minValue ? ` worth ${money(r.minValue)}+` : '');
   function ruleText(r) {
     const t = [];
-    if (r.pct) t.push(`${r.pct}% under value`);
+    if (r.pct) t.push(`${r.pct}% under ${r.base === 'mv' ? 'Torn value' : 'typical'}`);
     if (r.price) t.push(`at or below ${money(r.price)}`);
     if (r.unit) t.push(`+${money(r.unit)} a unit`);
     if (r.total) t.push(`+${money(r.total)} in total`);
@@ -5128,9 +5149,9 @@ function mentatHub(tool) {
     const label = r.name || scopeText(r);
     const top = items[0];
     const title = items.length === 1 ? `Deal: ${nameOf(top.id)} ${money(top.price, true)}${top.mv ? ` (${off(top)})` : ''}` : `${items.length} deals: ${label}`;
-    const body = items.length === 1 ? `In a ${top.where === 'bazaar' ? 'bazaar' : 'the item market'}${top.mv ? `, value ${money(top.mv, true)}` : ''}. Alert "${label}": ${ruleText(r)}.`
+    const body = items.length === 1 ? `In a ${top.where === 'bazaar' ? 'bazaar' : 'the item market'}${top.mv ? `, ${top.vb === 'typ' ? 'typical' : 'value'} ${money(top.mv, true)}` : ''}. Alert "${label}": ${ruleText(r)}.`
       : `${items.slice(0, 3).map(g => `${nameOf(g.id)} ${money(g.price)} ${off(g)}`).join(' · ')}${items.length > 3 ? ` · +${items.length - 3} more` : ''}`;
-    for (const g of items.slice(0, 20)) hits.unshift({ at: Date.now(), rule: r.id, label, id: g.id, price: g.price, mv: g.mv, where: g.where, player: g.player || 0 });
+    for (const g of items.slice(0, 20)) hits.unshift({ at: Date.now(), rule: r.id, label, id: g.id, price: g.price, mv: g.mv, vb: g.vb, where: g.where, player: g.player || 0 });
     hits = hits.slice(0, 60);
     store.set('hits', hits);
     card(title, body, linkOf(top), r.urgent);
@@ -5459,11 +5480,12 @@ function mentatHub(tool) {
       for (const id of ids) {
         const it = catalog.items[id];
         if (!it || (cfg.type !== '*' && it[1] !== cfg.type) || (cfg.minValue && it[2] < cfg.minValue)) continue;
-        const b = best(id);
-        if (!b || !it[2]) continue;
-        const disc = 1 - b.price / it[2];
+        const [mv, vb] = valueOf(id, cfg.basis);
+        const b = best(id, mv);
+        if (!b || !mv) continue;
+        const disc = 1 - b.price / mv;
         if (disc * 100 < cfg.minDisc) continue;
-        rows.push({ id, b, mv: it[2], disc, gain: b.total !== null && b.total !== undefined ? b.total : it[2] - b.price });
+        rows.push({ id, b, mv, vb, disc, gain: b.total !== null && b.total !== undefined ? b.total : mv - b.price });
       }
     }
     rows.sort(cfg.sort === 'gain' ? (a, b) => b.gain - a.gain : (a, b) => b.disc - a.disc);
@@ -5472,6 +5494,7 @@ function mentatHub(tool) {
         <label>at least <input type="number" min="0" max="100" data-cfg="minDisc" value="${cfg.minDisc}">% off</label>
         <label>worth $<input type="number" min="0" step="1000" data-cfg="minValue" value="${cfg.minValue || ''}" placeholder="any">+</label>
         <select data-cfg="sort">${opt('disc', cfg.sort, 'Biggest discount')}${opt('gain', cfg.sort, 'Biggest gain')}</select>
+        <label title="Typical: the median of each day's cheapest bazaar price over 90 days">vs <select data-cfg="basis">${opt('typ', cfg.basis, 'typical price')}${opt('mv', cfg.basis, 'Torn value')}</select></label>
       </div>
       <div class="small" style="margin-bottom:6px">${statusLine()} Prices from ${esc({ both: 'bazaars + item market', bazaar: 'bazaars', market: 'the item market' }[cfg.src])}; item market prices only for items you check.</div>
       ${rows.length ? `<ul class="list">${rows.slice(0, 80).map(r => itemRow(r)).join('')}</ul>${rows.length > 80 ? `<p class="small">Top 80 of ${num(rows.length)}.</p>` : ''}`
@@ -5483,7 +5506,7 @@ function mentatHub(tool) {
     const l = live.get(r.id), bl = bzl.get(r.id);
     return `<li><div class="top"><a class="nm" data-item="${r.id}">${esc(nameOf(r.id))}</a><span class="small">${esc(typeOf(r.id))}</span>
         <span class="sc big ok">${(r.disc * 100).toFixed(1)}% off</span></div>
-      <div class="line"><b>${money(r.b.price, true)}</b> ${wherePill(r.b.where)} <span class="small">value ${money(r.mv)}</span>
+      <div class="line"><b>${money(r.b.price, true)}</b> ${wherePill(r.b.where)} <span class="small">${r.vb === 'typ' ? 'typical' : 'value'} ${money(r.mv)}</span>
         <span class="small">${r.b.total !== null && r.b.total !== undefined ? `gain ${money(r.b.total)} total` : `+${money(r.mv - r.b.price)} a unit`}</span>
         ${r.b.bazaars ? `<span class="small">${r.b.bazaars} bazaars</span>` : ''}<span class="small">${ago(r.b.at)}</span></div>
       ${open ? `<div class="det">
@@ -5518,7 +5541,7 @@ function mentatHub(tool) {
           ${d.scope === 'type' ? `<select data-f="type">${opt('', d.type, 'Pick a category')}${Object.keys(T).sort().map(t => opt(t, d.type, t)).join('')}</select>` : ''}
           ${d.scope !== 'item' ? `<label>worth $<input type="number" min="0" step="1000" data-f="minValue" value="${d.minValue || ''}" placeholder="any">+</label>` : ''}</div>
         <div class="small">When (leave a box empty to skip it):</div>
-        <div class="opts"><label><input type="number" min="0" max="100" step="0.5" data-f="pct" value="${d.pct || ''}">% under value</label>
+        <div class="opts"><label><input type="number" min="0" max="100" step="0.5" data-f="pct" value="${d.pct || ''}">% under <select data-f="base">${opt('typ', d.base || 'typ', 'typical price')}${opt('mv', d.base, 'Torn value')}</select></label>
           <label>price ≤ $<input type="number" min="0" data-f="price" value="${d.price || ''}" style="width:110px"></label>
           <label>gain a unit $<input type="number" min="0" step="1000" data-f="unit" value="${d.unit || ''}"></label>
           <label>total gain $<input type="number" min="0" step="10000" data-f="total" value="${d.total || ''}" style="width:110px"></label>
@@ -5531,7 +5554,7 @@ function mentatHub(tool) {
         <datalist id="mentat-deal-items">${d.scope === 'item' && catalog ? Object.values(catalog.items).map(it => `<option value="${esc(it[0])}">`).join('') : ''}</datalist>
       </div>
       ${matchRows.length ? `<h3>Matching now</h3><ul class="list">${matchRows.slice(0, 30).map(({ r, m }) => `<li><div class="top"><a class="nm" href="${esc(linkOf(m))}">${esc(nameOf(m.id))}</a><span class="sc ok big">${off(m) || money(m.price, true)}</span></div>
-        <div class="line"><b>${money(m.price, true)}</b> ${wherePill(m.where)} <span class="small">value ${money(m.mv)}${m.cut ? ` · ≤ ${money(m.cut)} is the cheapest ${r.hist}%` : ''} · ${esc(r.name || scopeText(r))}</span></div></li>`).join('')}</ul>` : ''}
+        <div class="line"><b>${money(m.price, true)}</b> ${wherePill(m.where)} <span class="small">${m.vb === 'typ' ? 'typical' : 'value'} ${money(m.mv)}${m.cut ? ` · ≤ ${money(m.cut)} is the cheapest ${r.hist}%` : ''} · ${esc(r.name || scopeText(r))}</span></div></li>`).join('')}</ul>` : ''}
       ${hits.length ? `<h3>Recent alerts <a class="small" data-act="clearhits" style="float:right;cursor:pointer">clear</a></h3><ul class="list">${hits.slice(0, 25).map(h => `<li><div class="top"><a class="nm" href="${esc(linkOf(h))}">${esc(nameOf(h.id))}</a><span class="small">${ago(h.at)}</span><span class="sc">${money(h.price, true)} ${wherePill(h.where)}</span></div>
         <div class="line small">${h.mv ? `${((1 - h.price / h.mv) * 100).toFixed(1)}% off · ` : ''}${esc(h.label)}</div></li>`).join('')}</ul>` : ''}`;
   }
@@ -5585,6 +5608,7 @@ function mentatHub(tool) {
     if (f('type')) draft.type = f('type').value;
     if (f('minValue')) draft.minValue = Number(f('minValue').value) || 0;
     for (const k of ['pct', 'price', 'unit', 'total', 'hist', 'days', 'every']) if (f(k)) draft[k] = Number(f(k).value) || 0;
+    if (f('base')) draft.base = f('base').value === 'mv' ? 'mv' : 'typ';
     if (f('market')) draft.market = f('market').checked;
     draft.urgent = !!(f('urgent') && f('urgent').checked);
     if (f('name')) draft.name = f('name').value;
@@ -5601,8 +5625,8 @@ function mentatHub(tool) {
     const af = e.target.closest('[data-alertfor]');
     if (af) {
       const id = Number(af.dataset.alertfor);
-      const b = best(id), mv = mvOf(id);
-      draft = { ...BLANK, scope: 'item', item: id, itemText: nameOf(id), pct: b && mv ? Math.max(1, Math.floor((1 - b.price / mv) * 100)) : 10, market: cfg.src !== 'bazaar' };
+      const [mv] = valueOf(id), b = best(id, mv);
+      draft = { ...BLANK, scope: 'item', item: id, itemText: nameOf(id), pct: b && mv && b.price < mv ? Math.max(1, Math.floor((1 - b.price / mv) * 100)) : 10, market: cfg.src !== 'bazaar' };
       editing = ''; formError = ''; cfg.tab = 'alerts'; saveCfg();
       render(true);
       const f = panel.querySelector('.form');
@@ -5716,6 +5740,7 @@ function mentatHub(tool) {
       updateTick();
       if (!active) return;
       bazaarTick();
+      typTick();
       cutsTick();
       marketTick();
       if ((dirty && Date.now() - evalAt > 3 * SEC) || Date.now() - evalAt > 30 * SEC) await evaluate();
