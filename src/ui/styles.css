@@ -1024,7 +1024,6 @@ details.ra .note { margin: 0; }
 .mug-scan-grid .k { color: var(--muted); font-size: 12px; }
 .mug-hp { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; margin-left: 6px; }
 .mug-hp i { display: block; height: 100%; background: var(--pos); }
-.mug-wip { margin: 2px 0 8px; padding: 6px 10px; border: 1px dashed var(--pill-warn); border-radius: 6px; background: var(--pill-warn-bg); color: var(--pill-warn); font-weight: 700; text-align: center; letter-spacing: .04em; }
 .mug-paste textarea { width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; font: inherit; font-size: 12px; }
 .mug-protected ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
 table.mug-table td { vertical-align: middle; }

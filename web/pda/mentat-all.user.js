@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.12
+// @version      1.0.13
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -2572,7 +2572,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.2.4 ========
+// ======== Mentat Mugger 1.2.5 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2598,7 +2598,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.4';
+  const VERSION = '1.2.5';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -3332,7 +3332,6 @@ function mentatHub(tool) {
     .panel.dragging { opacity: .92; }
     .title { font-weight: 700; color: #e9cf9f; font-size: 15px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .iconbtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 16px/1 inherit; cursor: pointer; flex: none; }
-    .wip { margin-top: 6px; padding: 4px 8px; border: 1px dashed #e0912d; border-radius: 6px; background: #3a2a10; color: #ffcf8f; font-weight: 700; text-align: center; font-size: 12.5px; letter-spacing: .04em; }
     .trip { margin-top: 6px; font-size: 13px; color: #ded4c6; }
     .body { overflow-y: auto; padding: 10px 12px 14px; -webkit-overflow-scrolling: touch; }
     .note { padding: 8px 10px; border-radius: 8px; background: #2c2924; border: 1px solid #5a5145; margin: 0 0 10px; }
@@ -3458,7 +3457,6 @@ function mentatHub(tool) {
   panel.setAttribute('aria-label', 'Mugger');
   panel.innerHTML = `<div class="head">
       <div class="row1" title="Drag to move"><span class="grip" aria-hidden="true">⠿</span><div class="title">Mugger</div><button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">⚙</button><button class="iconbtn" data-act="close" aria-label="Close" title="Close">✕</button></div>
-      <div class="wip" role="note">Work In Progress</div>
       <div class="trip" id="trip"></div><div class="small" id="apim"></div><div class="small" id="lrep"></div>
     </div><div class="body" id="body"></div>`;
   root.appendChild(panel);

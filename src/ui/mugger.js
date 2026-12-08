@@ -387,7 +387,7 @@ function renderMugger() {
   const el = panel('mugger');
   const f = S.features.mugger;
   if (!el) return;
-  if (!f) { el.innerHTML = '<div class="mug-wip" role="note">Work In Progress</div><div class="card">Starting…</div>'; return; }
+  if (!f) { el.innerHTML = '<div class="card">Starting…</div>'; return; }
   const est = (S.features.ffscouter || {}).stats || {};
   const ffsKey = (S.features.ffscouter || {}).hasKey;
   const me = f.me && !f.me.denied && f.me.total ? f.me : null;
@@ -446,7 +446,6 @@ function renderMugger() {
     : db.sellers ? `No traders of ${esc(f.country)}'s items in the database yet.` : 'Market database empty: first read takes ~8 minutes.'}</td></tr>`;
 
   el.innerHTML = `
-    <div class="mug-wip" role="note">Work In Progress</div>
     ${mugScanCard(f)}
     <h3>Mugger <span class="muted small" style="text-transform:none;letter-spacing:0">${dbLine}${watching}</span></h3>
     <div class="card row between" style="flex-wrap:wrap">
