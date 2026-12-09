@@ -159,12 +159,47 @@ function mugScanCard(f) {
         ${mugScanGuess(v) ? `<span class="k">Best guess</span><span>${mugScanGuess(v)}</span>` : ''}
         ${mugScanTake(v, f) ? `<span class="k">Mug potential</span><span>${mugScanTake(v, f)}</span>` : ''}
         ${mugScanShop(v) ? `<span class="k">Shop</span><span>${mugScanShop(v)}</span>` : ''}
+        ${v.faction ? `<span class="k">Faction mugs</span><span>${mugScanFaction(v.faction)}</span>` : ''}
       </div>
       <div class="muted small">Read ${ago(v.at)}${v.error ? ` · <span class="neg">${esc(v.error)}</span>` : ''}</div>`;
   }
   return `<div class="card mug-scan">${head}${body}</div>`;
 }
 let MUG_PASTE_MSG = '';
+
+// Their mugs by the faction (mug sharing, server/mugs.js): how many, the last, the best, and the cash
+// on hand the mugs imply (median); each one in the tooltip.
+function mugScanFaction(fm) {
+  if (!fm.n) return '<span class="muted">None shared</span>';
+  const l = fm.list[0];
+  const tip = fm.list.map(m => `${tct(m.at * 1000).slice(0, 5)} ${new Date(m.at * 1000).toISOString().slice(5, 10)} · ${m.amt === null ? '?' : money(m.amt)}${m.c ? ` · ${m.c}` : ''} · ${m.by}`).join('\n');
+  return `<span title="${esc(tip)}">${num(fm.n)}× · last <b>${l.amt === null ? '?' : money(l.amt, true)}</b> ${ago(l.at * 1000)}${l.c ? ` (${esc(l.c)})` : ''}${fm.n > 1 ? ` · best ${money(fm.max, true)}` : ''}</span>${fm.cashMed ? ` · <span class="muted" title="Cash on hand the mugs imply (median)">cash ~${money(fm.cashMed, true)}</span>` : ''}`;
+}
+
+// Share my mugs (opt-in; Torn's API terms shown first, as for energy sharing on the war board).
+let MUG_SHARE_MSG = '';
+let MUG_SHARE_OPEN = false; // the folded card stays open across redraws
+const MUG_TOS = [
+  ['Data Storage', "Kept on your faction's Mentat server; deleted at once if you turn sharing off"],
+  ['Data Sharing', "Faction (members signed in to your faction's Mentat server)"],
+  ['Purpose of Use', 'Public community tools: faction mug data (who carries cash, where and when)'],
+  ['Key Storage & Sharing', 'Not stored or shared by the server. Your key stays in Mentat on this device and is sent only to Torn.'],
+  ['Key Access Level', 'Limited (attacks; attack logs need only Public)'],
+];
+function mugShareCard(f) {
+  const sh = f.share || {};
+  if (!sh.server) return '';
+  const m = sh.me;
+  const msg = MUG_SHARE_MSG ? `<div class="small">${esc(MUG_SHARE_MSG)}</div>` : '';
+  const err = sh.error ? `<div class="neg small">${esc(sh.error)}</div>` : '';
+  if (!m) return err ? `<div class="card">${err}</div>` : '';
+  if (m.on) return `<div class="card"><div class="row between"><span><b>Sharing my mugs</b> <span class="muted small">${num(m.n)} shared${m.sum ? ` · ${money(m.sum, true)}` : ''}${sh.busy ? ' · reading…' : ''}</span></span><button id="mug-share-off" title="Stops sharing and deletes your mugs from the server">Turn off</button></div>${err}${msg}</div>`;
+  return `<details class="card mug-share"${MUG_SHARE_OPEN ? ' open' : ''}><summary><b>Share my mugs</b> <span class="muted small">off</span></summary>
+    <div class="small" style="margin:4px 0">Sends your mugs to your faction's Mentat server: who, where, how much, the fight, and what Mugger knew about them before. Includes your last 30 days.</div>
+    <table class="data mug-tos">${MUG_TOS.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+    <label class="small"><input type="checkbox" id="mug-share-agree"> I agree to share my mugs with my faction as described above.</label>
+    <div class="row" style="gap:8px;margin-top:6px"><button class="primary" id="mug-share-on">Share my mugs</button></div>${err}${msg}</details>`;
+}
 
 // Copied from Torn's People list with its links: turn the links into "Name [id]" lines, so every
 // player's ID comes along (plain text only has the names).
@@ -464,6 +499,7 @@ function renderMugger() {
       <label title="Weapon bonus: +20–49%">Plunder <select id="mug-plunder">${opt(0, 'none', f.settings.plunder)}${Array.from({ length: 30 }, (_, i) => opt(20 + i, `${20 + i}%`, f.settings.plunder)).join('')}</select></label>
     </div>
     <div class="note" style="margin-top:0">${mugLine} · 7★ Clothing Store −75%</div>
+    ${mugShareCard(f)}
     ${live ? mugPasteCard(f) : ''}
     ${chips ? `<div class="chips" title="Where the checked traders are (→ = flying there)">${chips}</div>` : ''}
     ${live ? `<div class="toolbar">
@@ -490,6 +526,20 @@ function renderMugger() {
   pref('#mug-flying', 'mugger.flying');
   pref('#mug-hosp', 'mugger.hosp');
   pref('#mug-sort', 'mugger.sort');
+  { const d = $('details.mug-share', el); if (d) d.addEventListener('toggle', () => { MUG_SHARE_OPEN = d.open; }); }
+  { const b = $('#mug-share-on', el); if (b) b.addEventListener('click', async () => {
+    if (!$('#mug-share-agree', el).checked) { MUG_SHARE_MSG = 'Tick the box to agree first.'; renderMugger(); return; }
+    b.disabled = true;
+    const r = await cmd('mugger.share', true).catch(() => ({ error: "Couldn't turn it on." }));
+    MUG_SHARE_MSG = r && r.error ? r.error : 'On: your mugs go to the faction from now on.';
+    renderMugger();
+  }); }
+  { const b = $('#mug-share-off', el); if (b) b.addEventListener('click', async () => {
+    if (!confirm('Stop sharing your mugs? Your mugs on the server are deleted.')) return;
+    const r = await cmd('mugger.share', false).catch(() => ({ error: "Couldn't turn it off." }));
+    MUG_SHARE_MSG = r && r.error ? r.error : 'Off: your mugs were deleted from the server.';
+    renderMugger();
+  }); }
 
   // The People list box. Buttons act on mousedown (keeping the box focused), so the page can't redraw
   // between pressing and releasing and swallow the click.

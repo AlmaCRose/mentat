@@ -1,10 +1,12 @@
 'use strict';
 // War claims, also called dibs (the user's request, 2026-11-21): who is going for which enemy,
 // from the War tab's Claim button and the war board's Dibs button. Shared with everyone signed in
-// to this server. Several people may claim the same enemy; they're listed in the order they
-// claimed. Kept in memory only: a restart clears them, which is fine for something this short.
+// to this server. Kept in memory only: a restart clears them, which is fine for something this short.
 //
 // One dib per person at a time (the user's rule, 2026-11-22): claiming someone new moves your dib.
+// One dib per enemy too (the user's rule, 2026-12-09): dibbing a player someone else has dibs on is
+// refused, and so is queuing them (server.js war/queue). Chain leads and subleads can clear anyone's
+// dibs on a player (clear).
 // A dib ends when:
 //   - its owner hits that player: read from the faction's attack log (/v2/faction/attacks, needs
 //     a key with faction API access) every 15 s while there are dibs;
@@ -72,10 +74,27 @@ class Claims {
     const list = this.byTarget.get(id) || [];
     const had = list.some(c => c.by === pid);
     if (on && !had) {
+      const other = this.holder(id, pid);
+      if (other) throw Object.assign(new Error(`${other.name} has dibs on that player${other.q ? ' (in the hit queue)' : ''}.`), { status: 409 });
       for (const t of [...this.byTarget.keys()]) if (t !== id) this.drop(pid, t);
       this.byTarget.set(id, [...(this.byTarget.get(id) || []), { by: pid, name: String(name || `#${pid}`).slice(0, 40), at: now }]);
       this.rev++;
     } else if (!on && had) this.drop(pid, id);
+    return this.list(now);
+  }
+
+  // Someone other than pid with dibs on that player (null if nobody).
+  holder(target, pid, now = Date.now()) {
+    this.prune(now);
+    return (this.byTarget.get(Number(target)) || []).find(c => c.by !== pid) || null;
+  }
+
+  // A chain lead or sublead taking all dibs off a player. A queue dib cleared this way isn't put
+  // back for that entry (followQueue keeps it in fromQueue). Returns the list.
+  clear(target, now = Date.now()) {
+    const id = Number(target);
+    if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Which player?'), { status: 400 });
+    if (this.byTarget.delete(id)) this.rev++;
     return this.list(now);
   }
 
@@ -100,6 +119,7 @@ class Claims {
     }
     for (const [pid, w] of want) {
       if (this.fromQueue.has(pid)) continue;
+      if (this.holder(w.target, pid, now)) continue; // someone else's dib: tried again later
       this.fromQueue.set(pid, { target: w.target, entry: w.entry });
       this.set(pid, w.name, w.target, true, now);
       const c = (this.byTarget.get(w.target) || []).find(x => x.by === pid);

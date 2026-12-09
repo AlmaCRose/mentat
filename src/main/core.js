@@ -169,6 +169,10 @@ function createCore(host) {
   sync.muggerDb = muggerDb;
   mugger.extraIds = () => Object.keys(store.get('targets.list') || {}).map(Number);
   mugger.ownFaction = () => (war.state.own && war.state.own.id) || 0;
+  // Mug sharing (features/mugshare.js): the faction's Mentat server, when signed in to one.
+  mugger.serverOn = () => sync.mode() === 'server' && sync.signedIn();
+  mugger.server = (method, p, body = null) => sync.call(method, p, method === 'POST' ? body || {} : null);
+  sync.on('state', () => { if (!mugger.serverOn()) { mugger.shareState.me = null; mugger.fmugs = null; } });
   mugger.on('profile', (id, d) => avatars.put(id, d && d.profile_image));
   let muggerFfKey = '';
   mugger.on('state', () => {
@@ -525,6 +529,7 @@ function createCore(host) {
     'mugger.recheck': id => mugger.recheck(Number(id) || 0),
     'mugger.paste': text => mugger.paste(String(text || '').slice(0, 200000)),
     'mugger.pasteClear': () => mugger.pasteClear(),
+    'mugger.share': on => mugger.setShare(on === true),
     'planner.add': it => planner.add(it),
     'planner.update': (id, patch) => planner.update(String(id), patch),
     'planner.remove': id => planner.remove(String(id)),

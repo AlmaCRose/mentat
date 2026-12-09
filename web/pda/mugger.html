@@ -80,6 +80,7 @@
       <li><b>Best guess</b>: only when nothing of their own is on record. Many buyers never put what they buy in a bazaar (in the Cayman Islands only about a quarter of the Bearer Bonds bought reach one), so the guess is a full load of the country's main buy: the item its shop sells the most money's worth of. If an item players wait for is sold out (a full load or more usually goes in the 10 minutes after a restock), the guess is the one restocking next: they're waiting for restock. Their travel record says how much to trust it: a regular here, sometimes here, or rarely here.</li>
       <li><b>Mug potential</b>: what a mug would take if they're carrying that money (Torn wiki, Mug: 5–10%, more with Masterful Looting and Plunder, 75% less at a 7★ Clothing Store).</li>
       <li><b>Shop</b>: that item in the shop: stock, last restock and the next one Mentat expects.</li>
+      <li><b>Faction mugs</b>: their mugs by faction members who share theirs (below): how many, the last and the best, and the cash on hand those mugs imply.</li>
     </ul>
     <p class="muted">Your own key: their profile and fight count each time you open it (in the app, again every 2 minutes while it stays open), their fight count from yesterday once a day, their job and travel record every 6 hours. Only the page's address is read, never the page.</p>
   </div>
@@ -131,12 +132,25 @@
     <p>Sign up at <a href="https://ffscouter.com">ffscouter.com</a> with your Torn API key (free). Then in Mugger: <span class="path">⚙ → FFScouter</span>, paste the key (in Torn PDA you can leave it empty to use PDA's key), agree to FFScouter's <a href="https://ffscouter.com/privacy">data policy</a> and tap <b>Turn on FFScouter</b>. It's used once per player per trip; requests go only to ffscouter.com.</p>
   </div>
 
+  <h2 id="share">Share my mugs (optional)</h2>
+  <div class="card">
+    <p>Off unless you turn it on: <span class="path">⚙ → Share my mugs</span> (in the Mentat app: the Mugger tab). It's on or off on all your devices at once. While it's on, your device reads your own mugs from Torn with your key and sends them to your faction's Mentat server: who you mugged, where, how much, the fight (hits, damage, their weapons), and what Mugger's last scan of them before the mug showed. Your last 30 days go too. The faction sees them in the scan card's <b>Faction mugs</b> line and in totals. Turning it off deletes your mugs from the server.</p>
+    <table class="tos">
+      <tr><th>Data Storage</th><td>Kept on your faction's Mentat server; deleted at once if you turn sharing off</td></tr>
+      <tr><th>Data Sharing</th><td>Faction (members signed in to your faction's Mentat server)</td></tr>
+      <tr><th>Purpose of Use</th><td>Public community tools: faction mug data (who carries cash, where and when)</td></tr>
+      <tr><th>Key Storage &amp; Sharing</th><td>Not stored or shared by the server. Torn PDA: PDA's key. Browser: the key you signed in with, kept only on your device and sent only to Torn.</td></tr>
+      <tr><th>Key Access Level</th><td>Limited (attacks; attack logs need only Public)</td></tr>
+    </table>
+    <p class="muted">Your own key: your outgoing attacks every 2 minutes during a trip or on the People page, else every 10, and one call per mug for its attack log.</p>
+  </div>
+
   <h2>Your key and your data</h2>
   <div class="card">
-    <p>To check you're a member, your key is sent once to the Mentat server, which asks Torn who you are and forgets it. Everything else Mugger looks up on Torn uses <b>your own key, from your device</b>, and only while you're flying out or abroad (plus your own status once a minute, to know when you fly). Nothing you look up is sent to the Mentat server. In a browser the key is kept in the script's own storage on your device and only sent to api.torn.com; signing out removes it. Players in your country are checked again every minute (you can make it 2 or 3), players flying there every 3 minutes and the rest every 20. You choose how many calls a minute Mugger may use (20 to start with; Torn allows 100 a minute across all your tools).</p>
+    <p>To check you're a member, your key is sent once to the Mentat server, which asks Torn who you are and forgets it. Everything else Mugger looks up on Torn uses <b>your own key, from your device</b>, and only while you're flying out or abroad (plus your own status once a minute, to know when you fly). Nothing you look up is sent to the Mentat server, except your own mugs if you <a href="#share">share them</a>. In a browser the key is kept in the script's own storage on your device and only sent to api.torn.com; signing out removes it. Players in your country are checked again every minute (you can make it 2 or 3), players flying there every 3 minutes and the rest every 20. You choose how many calls a minute Mugger may use (20 to start with; Torn allows 100 a minute across all your tools).</p>
     <table class="tos">
-      <tr><th>Data Storage</th><td>Only on your device (the script's own storage)</td></tr>
-      <tr><th>Data Sharing</th><td>None</td></tr>
+      <tr><th>Data Storage</th><td>Only on your device (the script's own storage); Share my mugs has its own terms</td></tr>
+      <tr><th>Data Sharing</th><td>None, unless you turn on Share my mugs</td></tr>
       <tr><th>Purpose of Use</th><td>Public community tools: finding mug targets abroad</td></tr>
       <tr><th>Key Storage &amp; Sharing</th><td>Not stored or shared by the server. Torn PDA: PDA's key. Browser: the key you sign in with, kept only on your device and sent only to Torn.</td></tr>
       <tr><th>Key Access Level</th><td>Limited recommended (your battle stats); Minimal for your status, travel and merits; other players' profile, job and personal stats are public</td></tr>

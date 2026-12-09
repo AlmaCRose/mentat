@@ -35,6 +35,7 @@ const { Store } = require('../store');
 const { COUNTRIES } = require('./travel');
 const { parseTrip, flightRange, COUNTRY_BY_NAME } = require('./war');
 const { traderInfo, scores, rankTraders, TRADE_QTY, playerSummary, cashItems, guessItem } = require('./muggerdb');
+const { parseMugLog, notePlace, placeAt, noteSnap, snapBefore, mugRecord } = require('./mugshare');
 
 const FLYING_EVERY = 3 * 60e3;
 const FAR_EVERY = 20 * 60e3;
@@ -266,6 +267,14 @@ class MuggerFeature extends EventEmitter {
     this.ffStat = () => null; // id -> FFScouter's estimate (core.js)
     this.warTotal = () => 0; // your total battle stats from the War tab (core.js), if read
     this.mugsBusy = false;
+    // Mug sharing (mugshare.js): the faction's Mentat server (core.js), what it says about you, and the
+    // scanned player's mugs by the faction.
+    this.server = async () => ({ status: 0, json: null });
+    this.serverOn = () => false;
+    this.shareState = { me: null, meAt: 0, next: 0, error: '', sent: 0 };
+    this.shareBusy = false;
+    this.placeAt = 0;
+    this.fmugs = null; // { id, at, data }
     db.on('state', () => this.emitSoon());
     db.on('live', () => this.emitSoon());
     db.on('scanned', () => { this.pool = null; this.emitSoon(); });
@@ -490,6 +499,116 @@ class MuggerFeature extends EventEmitter {
     }
   }
 
+  // ---- Mug sharing (the user's request, 2026-12-09; mugshare.js, server/mugs.js) ----
+  // Opt-in: the server keeps who shares, so turning it on or off on one device does it everywhere.
+  // While on, this device reads your outgoing attacks from where the server's copy ends (your own key:
+  // Limited), and for each mug its attack log (Public: the amount and the fight), then sends them with
+  // where you were and what your last scan of them before the mug showed. Every 2 minutes during a trip
+  // or on the People page, else every 10; a backlog (the first 30 days) in steps of 10 mugs.
+  shareOn() { const m = this.shareState.me; return !!(m && m.on); }
+  async shareMe() {
+    const r = await this.server('GET', 'mugger/mugs/me');
+    if (r.status === 200 && r.json) { this.shareState.me = r.json; this.shareState.meAt = Date.now(); this.shareState.error = ''; }
+    else if (r.status === 404) { this.shareState.me = null; this.shareState.meAt = Date.now(); this.shareState.error = 'Your Mentat server needs an update for mug sharing.'; }
+    return this.shareState.me;
+  }
+  async setShare(on) {
+    if (!this.serverOn()) return { error: "Sign in to your faction's Mentat server first (Settings → Data source)." };
+    const r = await this.server('POST', 'mugger/mugs/share', { on: !!on });
+    if (r.status !== 200 || !r.json) return { error: (r.json && r.json.error) || "Couldn't reach the Mentat server." };
+    Object.assign(this.shareState, { me: r.json, meAt: Date.now(), next: 0, error: '' });
+    this.emitSoon();
+    return r.json;
+  }
+  placeTick(now) {
+    if (now - this.placeAt < 30e3) return;
+    this.placeAt = now;
+    const u = this.user.state && this.user.state.data;
+    const st = (u && u.status) || {};
+    const trip = this.trip();
+    const place = trip ? (trip.flying ? '' : trip.country) : ['Okay', 'Hospital', 'Jail'].includes(st.state) ? 'Torn' : '';
+    if (!u) return;
+    const before = (this.db.data.tripLog || []).length;
+    this.db.data.tripLog = notePlace(this.db.data.tripLog, place, now);
+    if (this.db.data.tripLog.length !== before) this.db.save();
+  }
+  async shareTick(now) {
+    const ss = this.shareState;
+    if (this.shareBusy || !this.serverOn() || !this.api.hasKey()) return;
+    if (now < ss.next) return; // also after the server couldn't be reached
+    this.shareBusy = true;
+    try {
+      if (!ss.me || now - ss.meAt > 10 * 60e3) await this.shareMe();
+      if (!this.shareOn()) { ss.next = now + 10 * 60e3; return; }
+      const was = Number(ss.me.seen) || 0;
+      this.calls.push(now);
+      const d = await this.api.request(`/v2/user/attacks?filters=outgoing&from=${was + 1}&limit=100&sort=ASC`, { soft: [16], priority: 7 });
+      const list = ((d && d.attacks) || []).filter(a => a && a.started).sort((a, b) => a.started - b.started);
+      const out = [];
+      let seen = was, stopped = false, logs = 0;
+      for (const a of list) {
+        if (a.result === 'Mugged' && a.defender && a.defender.id) {
+          if (logs >= 10 || this.apiMinute().n >= this.rate()) { stopped = true; break; }
+          let parsed = null;
+          try {
+            logs++;
+            this.calls.push(Date.now());
+            parsed = parseMugLog(await this.api.request(`/v2/torn/attacklog?log=${encodeURIComponent(a.code)}&sort=DESC`, { soft: [6, 7, 16], priority: 7 }), a.defender.id);
+          } catch (e) { if (e.kind !== 'soft') { stopped = true; break; } } // Torn didn't show it: sent without the amount
+          const ms = a.started * 1000;
+          out.push(mugRecord(a, parsed, { country: placeAt(this.db.data.tripLog, ms), looting: this.looting(), plunder: this.plunder(), pre: snapBefore(this.db.data.players[a.defender.id], ms) }));
+        }
+        seen = Math.max(seen, a.started);
+      }
+      if (out.length || seen > was) {
+        const r = await this.server('POST', 'mugger/mugs', { mugs: out, seen });
+        if (r.status === 200 && r.json) { ss.me = r.json; ss.meAt = Date.now(); ss.sent += r.json.added || 0; ss.error = ''; }
+        else if (r.status === 403) { ss.me = { ...ss.me, on: false }; ss.next = now + 10 * 60e3; return; }
+        else { ss.error = (r.json && r.json.error) || "Couldn't reach the Mentat server."; ss.next = now + 5 * 60e3; return; }
+      }
+      const busy = this.trip() || isPeoplePage(this.activeUrl());
+      ss.next = Date.now() + (stopped || list.length >= 100 ? 20e3 : busy ? 2 * 60e3 : 10 * 60e3);
+    } catch (e) {
+      ss.error = e.kind === 'soft' ? 'Sharing your mugs needs a Limited key.' : e.message || 'Torn error';
+      ss.next = now + (e.kind === 'soft' ? 6 * 3600e3 : 5 * 60e3);
+    } finally {
+      this.shareBusy = false;
+      this.emitSoon();
+    }
+  }
+  // What a scan showed, kept a day: the one before a mug goes with it.
+  noteScanSnap(id, p, now) {
+    const trip = this.trip();
+    const country = trip ? trip.country : '';
+    const cash = country ? this.cashEstimate(id, p, country, now) : null;
+    const f = this.ffStat(id) || null;
+    const tr = this.travelOf(p, now);
+    const j = p.scanJob && !p.scanJob.error ? p.scanJob : null;
+    noteSnap(p, {
+      at: now, life: p.life ? [p.life.current, p.life.maximum] : null, state: (p.status && p.status.state) || '',
+      job: j ? (j.company ? { co: j.company, r: j.rating || 0, cl: !!j.clothing } : { city: j.job || 'none' }) : null,
+      don: p.donator || '', trips: tr ? tr.trips : null, here: tr && country ? Number(tr.per[country]) || 0 : null,
+      ff: f && f.ff !== undefined ? f.ff : null, bs: f && f.bs ? f.bs : null, last: p.lastAction ? p.lastAction.status : '',
+      cash: cash ? { k: cash.kind, item: cash.item, amt: cash.amt, conf: cash.conf } : null,
+    }, now);
+  }
+  // The scanned player's mugs by the faction (no Torn calls), every 5 minutes while they're scanned.
+  async factionMugsTick(now) {
+    const id = this.profileScanOn() ? this.scanTarget() : 0;
+    if (!id || !this.serverOn() || this.fmugsBusy) return;
+    const f = this.fmugs;
+    if (f && f.id === id && now - f.at < 5 * 60e3) return;
+    this.fmugsBusy = true;
+    try {
+      const r = await this.server('GET', `mugger/mugs?target=${id}`);
+      this.fmugs = { id, at: now, data: r.status === 200 && r.json ? r.json : null };
+    } finally { this.fmugsBusy = false; this.emitSoon(); }
+  }
+  shareView() {
+    const ss = this.shareState;
+    return { server: this.serverOn(), me: ss.me, error: ss.error, sent: ss.sent, busy: this.shareBusy };
+  }
+
   // People page rows (the user's request, 2026-12-06): each player's trader score for your trip's
   // country and how likely they are to buy costly items there, from the market database (no Torn calls).
   peopleInfo(ids, now = Date.now()) {
@@ -543,6 +662,9 @@ class MuggerFeature extends EventEmitter {
 
   profileScanTick(now) {
     this.myMugsTick(now).catch(() => {});
+    this.placeTick(now);
+    this.shareTick(now).catch(() => {});
+    this.factionMugsTick(now).catch(() => {});
     if (!this.profileScanOn() || !this.api.hasKey() || this.scanBusy) return;
     const id = this.scanTarget();
     if (!id) return;
@@ -622,6 +744,7 @@ class MuggerFeature extends EventEmitter {
       if (forceJob || (!this.travelOf(p, now) && !(tv && now - tv.at < SCAN_JOB_AGAIN)) || (tv && now - tv.at > SCAN_JOB_AGAIN && !this.travelOf(p, now))) await this.readTravel(p, id, now);
       this.scanState = { id, at: now, error: '' };
       this.noteScanMark(id, p, now);
+      this.noteScanSnap(id, p, now);
     } catch (e) {
       this.scanState = { id, at: now, error: e.kind === 'soft' ? "Torn couldn't show that player." : e.message || 'Torn error' };
     } finally {
@@ -755,6 +878,7 @@ class MuggerFeature extends EventEmitter {
       status: p.status, place, protect, lost, hurt: hurtNow(p, now), mine: this.mugByMe(id, now), job: p.scanJob || null, lastAction: p.lastAction || null, trader,
       country: here, travel: this.travelOf(p, now) || (p.scanTravel && p.scanTravel.error ? { error: p.scanTravel.error } : null),
       cash: this.cashEstimate(id, p, here, now), cashNote: this.cashNote(here, now),
+      faction: this.fmugs && this.fmugs.id === id ? this.fmugs.data : null, // their mugs by the faction (mug sharing)
     };
   }
 
@@ -1202,6 +1326,7 @@ class MuggerFeature extends EventEmitter {
       profileScan: { on: this.profileScanOn(), view: this.scanView(now) },
       myMugs: (() => { const m = this.db.data.myMugs; const ids = {}; for (const [k, t] of Object.entries((m && m.ids) || {})) if (now - t < PROTECT) ids[k] = t; return { ids, at: m ? m.at : 0, denied: !!(m && m.denied) }; })(),
       api: this.apiMinute(now),
+      share: this.shareView(),
     };
   }
 

@@ -58,6 +58,7 @@ const { FactionCalendar } = require('./calendar');
 const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
 const { WarEnergy } = require('./warenergy');
+const { MugLog } = require('./mugs');
 const { MedDeals } = require('./meddeals');
 const { WarReportFeature } = require(path.join(LIB, 'features', 'warreport'));
 const warpage = require('./warpage');
@@ -90,7 +91,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players)|settings|deals\/(history|typical)|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -528,6 +529,8 @@ async function run(file) {
   queue.onStatus = list => claims.observe(list); // queued targets' statuses clear dibs too
   // Members' shared energy (opt-in on the war board; see energy.js).
   const energy = new EnergyShare({ dataDir: cfg.dataDir });
+  // Members' mugs (opt-in in Mugger; see mugs.js).
+  const mugs = new MugLog({ dataDir: cfg.dataDir, log });
   // Each side's hits since the ranked war began, for the board's energy estimate (warenergy.js).
   const warEnergy = new WarEnergy({ dataDir: cfg.dataDir, api, log });
   // Med deals flagged on enemies (meddeals.js): anyone sets their own, chain leads and admins clear any.
@@ -784,7 +787,7 @@ async function run(file) {
     members.noteMembers(list);
     const nameOf = pid => now.get(Number(pid)) || '';
     let n = 0;
-    for (const s of [queue, claims, energy, cal, wt, lead, medDeals]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
+    for (const s of [queue, claims, energy, cal, wt, lead, medDeals, mugs]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
     if (n) log(`Names: ${n} stored name${n === 1 ? '' : 's'} updated to current Torn names.`);
   };
   members.onMembers = syncNames;
@@ -897,6 +900,7 @@ async function run(file) {
     try { activity.flush(); archive.flush(); } catch (e) { /* next time */ }
     queue.flush();
     energy.flush();
+    mugs.flush();
     warEnergy.flush();
     medDeals.flush();
     try { warreport.flush(); ffsShared.flush(); avatars.db.flush(); } catch (e) { /* next time */ }
@@ -1102,6 +1106,11 @@ async function run(file) {
         if (req.method === 'POST') {
           const body = await readBody(req);
           const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
+          if (body.clear) {
+            // Taking everyone's dibs off a player (the user's rule, 2026-12-09): chain subleads and up.
+            if (!isLead(who)) return send(req, res, 403, { error: 'Only chain leads and subleads can remove other people\'s dibs.' });
+            return send(req, res, 200, claims.clear(body.target));
+          }
           return send(req, res, 200, claims.set(who.pid, name, body.target, !!body.claim));
         }
       } catch (e) {
@@ -1250,6 +1259,41 @@ async function run(file) {
     // database (no Torn API here: the script looks players up with each member's OWN key, the user's
     // rule 2026-11-24). ?country=Japan&min=100000&n=60; a pasted People list adds &ids=1,2 (their rows as
     // `extra` when not among the best) and &names=a,b (trader names -> ids, as `named`).
+    // The faction's mug log (mugs.js): members who opt in share their mugs; any member can read it.
+    if (route.startsWith('mugger/mugs')) {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });
+      const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
+      try {
+        if (route === 'mugger/mugs/me' && req.method === 'GET') return send(req, res, 200, mugs.me(who.pid));
+        if (route === 'mugger/mugs/share' && req.method === 'POST') {
+          const body = await readBody(req);
+          return send(req, res, 200, mugs.setShare(who.pid, name, body.on === true));
+        }
+        if (route === 'mugger/mugs' && req.method === 'POST') {
+          const body = await readBody(req);
+          // What the market database knows about the target as the mug comes in (their trader scores).
+          const enrich = r => {
+            const s = playerSummary(muggerDb, r.t, r.c && r.c !== 'Torn' ? r.c : '', 100000);
+            if (!s.known) return { known: false };
+            const l = s.likely;
+            return { known: true, here: s.here, all: s.all, level: l ? l.level : '', item: l && l.buys && l.buys[0] ? l.buys[0].name : '' };
+          };
+          return send(req, res, 200, mugs.add(who.pid, name, body, enrich));
+        }
+        if (route === 'mugger/mugs' && req.method === 'GET') {
+          const id = Number(url.searchParams.get('target'));
+          if (!Number.isInteger(id) || id <= 0 || id > 1e10) return send(req, res, 400, { error: 'Which player?' });
+          return send(req, res, 200, mugs.target(id));
+        }
+        if (route === 'mugger/mugs/summary' && req.method === 'GET') {
+          const days = [0, 1, 7, 30, 90, 365].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 0;
+          return send(req, res, 200, mugs.summary(days));
+        }
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+      return send(req, res, 404, { error: 'Not found' });
+    }
     // One player for the Mugger script's profile scan: their trader scores and how likely they are to
     // buy costly items in a country (muggerdb.js playerSummary; country '' = in Torn).
     if (route === 'mugger/player' && req.method === 'GET') {
@@ -1482,6 +1526,14 @@ async function run(file) {
       try {
         const body = await readBody(req);
         const act = String(body.act || '');
+        // A target someone else has dibs on can't be queued (the user's rule, 2026-12-09): "someone
+        // else" = anyone but the person the queue spot is for.
+        const dibbed = (target, pid) => {
+          const c = Number(target) > 0 ? claims.holder(target, pid) : null;
+          if (c) throw Object.assign(new Error(`${c.name} has dibs on that player${c.q ? ' (in the hit queue)' : ''}.`), { status: 409 });
+        };
+        if (act === 'join') dibbed(body.target, body.for ? Number(body.for) : who.pid);
+        if (act === 'target') { const e = queue.entries.find(x => x.id === Number(body.entry)); if (e) dibbed(body.target, e.by); }
         if (act === 'join' && body.for && Number(body.for) !== who.pid) {
           // A chain lead putting a faction member in the queue (the user's request, 2026-11-22).
           if (!isLead(who)) return send(req, res, 403, { error: 'Only chain leads can add other people to the queue.' });

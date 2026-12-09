@@ -1015,6 +1015,8 @@ details.ra .note { margin: 0; }
 /* ---- Mugger ---- */
 .mug-scores { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-end; }
 .mug-scan { margin-bottom: 10px; }
+.mug-tos { margin: 6px 0; font-size: .92em; }
+.mug-tos th { text-align: left; white-space: nowrap; vertical-align: top; padding-right: 10px; }
 .mug-scan .warn, .mug-warn { color: var(--pill-warn); }
 .mug-scan-toggle { min-width: 44px; }
 .mug-scan-toggle.on { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }

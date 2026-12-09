@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.7
+// @version      1.1.8
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.7';
+  const VERSION = '1.1.8';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -684,6 +684,7 @@
     .enemy .nm a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
     .enemy .st { font-size: 13px; font-variant-numeric: tabular-nums; }
     .enemy .dibs { grid-column: 1 / 3; font-size: 12.5px; color: #ffcf8f; }
+    .enemy .dibs .dclear { min-height: 0; padding: 1px 8px; font-size: 12px; margin-left: 6px; vertical-align: baseline; }
     .enemy li.on-Online, .enemy li.on-Idle, .enemy li.meddeal { border-radius: 6px; padding-left: 8px; padding-right: 6px; }
     .enemy li.on-Online { box-shadow: inset 0 0 0 2px #5fc94f; }
     .enemy li.on-Idle { box-shadow: inset 0 0 0 2px #e8b04a; }
@@ -1945,6 +1946,13 @@
     return `<button class="btn mbtn ${d ? 'on' : ''}" data-act="meddeal" data-target="${id}" data-on="${d ? 0 : 1}" aria-pressed="${!!d}" title="${esc(tip)}" aria-label="${esc(tip)}"${d && !mine && !canClearDeals() ? ' disabled' : ''}>M</button>`;
   }
 
+  // Chain leads and subleads can take someone else's dibs off a player (the user's rule, 2026-12-09).
+  function clearDibsButton(id, list) {
+    if (!board.me.lead || !list.some(c => c.by !== board.me.id)) return '';
+    const names = list.map(c => (c.by === board.me.id ? 'you' : c.name)).join(', ');
+    return `<button class="btn dclear" data-act="dibsclear" data-target="${id}" title="Remove the dibs (${esc(names)})" aria-label="Remove the dibs on this player (${esc(names)})">Clear</button>`;
+  }
+
   // Hit at will: the queue page shows who has dibs on whom.
   function dibsHtml() {
     const q = board.queue;
@@ -1960,7 +1968,7 @@
         const st = m ? statusOf(m, now) : null;
         return `<li class="${m ? rowClass(m, true) : `claimed${medDeal(id) ? ' meddeal' : ''}`}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${id}">${m ? esc(m.name) : `[${id}]`}</a>${m ? ` <span class="small">Lv ${m.level}</span>` : ''}${ffText(id)}${usePills(id)}</div>
           ${st ? `<div class="st"><span class="${st.tone}">${st.html}</span></div>` : ''}
-          <div class="dibs">Dibs: ${list.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}</div></div>
+          <div class="dibs">Dibs: ${list.map((c, i) => `${list.length > 1 ? `${i + 1}. ` : ''}${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}${clearDibsButton(id, list)}</div></div>
           <div class="side">${mine ? `<button class="btn on" data-act="dibs" data-target="${id}" data-on="0" aria-pressed="true">Dibs ✓</button>` : `<button class="btn" data-act="dibs" data-target="${id}" data-on="1">Dibs</button>`}
             <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div>${medLine(id)}</li>`;
       }).join('');
@@ -2187,7 +2195,7 @@
       const cl = claims[m.id] || [];
       const mine = cl.some(c => c.by === myId);
       const st = statusOf(m, now);
-      const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}</div>` : '';
+      const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${cl.length > 1 ? `${i + 1}. ` : ''}${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}${clearDibsButton(m.id, cl)}</div>` : '';
       return `<li class="${rowClass(m, cl.length)}${useOf(m.id) && !hidden('details') ? ' tappable" data-act="usex" data-target="' + m.id : ''}"><div><div class="nm">${pinButton(m.id)}<a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}${usePills(m.id)}</div>
         <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span>${useEnergy(m.id)}</div></div>
         <div class="side">${medButton(m.id, m.name)}<button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
@@ -2546,6 +2554,7 @@
     }
     if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
+    if (what === 'dibsclear') return act('war/claims', { target: Number(a.dataset.target), clear: true });
     if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
     if (what === 'mode') return act('war/queue', { act: 'mode', mode: a.dataset.mode });
     if (what === 'join') {

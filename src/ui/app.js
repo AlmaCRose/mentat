@@ -614,6 +614,8 @@ function renderFinder() {
   const fr = ffs.finder || {};
   const have = new Set((S.features.targets ? S.features.targets.targets : []).map(t => t.id));
   const fresh = (fr.results || []).filter(r => !have.has(r.id));
+  // + Queue: join the war board's hit queue with that target (signed in to a Mentat server).
+  const canQueue = !!(S.features.sync && S.features.sync.me);
   el.innerHTML = `
     <form id="ffs-form" class="toolbar">
       <label>List <select name="preset"><option value="">Custom filters</option><option value="respect" ${p.preset === 'respect' ? 'selected' : ''}>Best respect</option><option value="level" ${p.preset === 'level' ? 'selected' : ''}>Level hunting</option></select></label>
@@ -631,7 +633,7 @@ function renderFinder() {
         ${fr.results.map(r => `<tr class="${have.has(r.id) ? 'dim' : ''}"><td>${avatar(r.id)}${link(profileUrl(r.id), esc(r.name || `#${r.id}`))} <span class="muted small">[${r.id}]</span></td>
           <td class="num">${r.level || '–'}</td><td class="num">${r.ff !== null ? r.ff.toFixed(2) : '–'}</td><td class="num">${esc(r.bsHuman || '–')}</td>
           <td class="num muted small">${r.lastAction ? fmtAgo(r.lastAction) : '–'}</td>
-          <td>${have.has(r.id) ? '<span class="muted small">in list</span>' : `<button data-ffsadd="${r.id}">Add</button>`}</td></tr>`).join('')}
+          <td class="nowrap">${have.has(r.id) ? '<span class="muted small">in list</span>' : `<button data-ffsadd="${r.id}">Add</button>`}${canQueue ? ` <button data-ffsqueue="${r.id}" data-name="${esc(r.name || `#${r.id}`)}" title="Join the hit queue with this target">+ Queue</button>` : ''}</td></tr>`).join('')}
       </table>` : ''}
     <div class="note">Target data from <a data-open="https://ffscouter.com/target-finder">FFScouter</a> (${esc((ffs.account && ffs.account.premium) ? 'premium' : 'free')} account). Estimates and lists use your FFScouter key and don't use Torn API requests.</div>`;
   $('#ffs-form').addEventListener('submit', e => {
@@ -647,6 +649,17 @@ document.addEventListener('click', e => {
   const all = e.target.closest('[data-ffsaddall]');
   const ids = one ? one.dataset.ffsadd : all ? all.dataset.ffsaddall : '';
   if (ids) { cmd('targets.add', ids).then(r => { $('#target-msg').textContent = `Added ${r.added} target${r.added === 1 ? '' : 's'} from FFScouter.`; }); }
+  const q = e.target.closest('[data-ffsqueue]');
+  if (q) {
+    q.disabled = true;
+    cmd('warboard.server', 'POST', 'war/queue', { act: 'join', target: Number(q.dataset.ffsqueue) }).then(r => {
+      if (r && r.status === 200) {
+        toast(`Joined the hit queue with ${q.dataset.name}.`);
+        const c = window.__mentatWarEmbed && window.__mentatWarEmbed.control;
+        if (c) c.refresh();
+      } else { q.disabled = false; toast((r && r.json && r.json.error) || "Couldn't join the hit queue."); }
+    }, () => { q.disabled = false; toast("Couldn't reach the Mentat server."); });
+  }
 });
 
 // ---- Settings ----

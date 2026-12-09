@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.14
+// @version      1.0.15
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.7 ========
+// ======== Mentat war board 1.1.8 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.7';
+  const VERSION = '1.1.8';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -692,6 +692,7 @@ function mentatHub(tool) {
     .enemy .nm a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
     .enemy .st { font-size: 13px; font-variant-numeric: tabular-nums; }
     .enemy .dibs { grid-column: 1 / 3; font-size: 12.5px; color: #ffcf8f; }
+    .enemy .dibs .dclear { min-height: 0; padding: 1px 8px; font-size: 12px; margin-left: 6px; vertical-align: baseline; }
     .enemy li.on-Online, .enemy li.on-Idle, .enemy li.meddeal { border-radius: 6px; padding-left: 8px; padding-right: 6px; }
     .enemy li.on-Online { box-shadow: inset 0 0 0 2px #5fc94f; }
     .enemy li.on-Idle { box-shadow: inset 0 0 0 2px #e8b04a; }
@@ -1953,6 +1954,13 @@ function mentatHub(tool) {
     return `<button class="btn mbtn ${d ? 'on' : ''}" data-act="meddeal" data-target="${id}" data-on="${d ? 0 : 1}" aria-pressed="${!!d}" title="${esc(tip)}" aria-label="${esc(tip)}"${d && !mine && !canClearDeals() ? ' disabled' : ''}>M</button>`;
   }
 
+  // Chain leads and subleads can take someone else's dibs off a player (the user's rule, 2026-12-09).
+  function clearDibsButton(id, list) {
+    if (!board.me.lead || !list.some(c => c.by !== board.me.id)) return '';
+    const names = list.map(c => (c.by === board.me.id ? 'you' : c.name)).join(', ');
+    return `<button class="btn dclear" data-act="dibsclear" data-target="${id}" title="Remove the dibs (${esc(names)})" aria-label="Remove the dibs on this player (${esc(names)})">Clear</button>`;
+  }
+
   // Hit at will: the queue page shows who has dibs on whom.
   function dibsHtml() {
     const q = board.queue;
@@ -1968,7 +1976,7 @@ function mentatHub(tool) {
         const st = m ? statusOf(m, now) : null;
         return `<li class="${m ? rowClass(m, true) : `claimed${medDeal(id) ? ' meddeal' : ''}`}"><div><div class="nm"><a href="https://www.torn.com/profiles.php?XID=${id}">${m ? esc(m.name) : `[${id}]`}</a>${m ? ` <span class="small">Lv ${m.level}</span>` : ''}${ffText(id)}${usePills(id)}</div>
           ${st ? `<div class="st"><span class="${st.tone}">${st.html}</span></div>` : ''}
-          <div class="dibs">Dibs: ${list.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}</div></div>
+          <div class="dibs">Dibs: ${list.map((c, i) => `${list.length > 1 ? `${i + 1}. ` : ''}${c.by === myId ? 'you' : esc(c.name)} <span class="muted">${ago(c.at)}</span>`).join(' · ')}${clearDibsButton(id, list)}</div></div>
           <div class="side">${mine ? `<button class="btn on" data-act="dibs" data-target="${id}" data-on="0" aria-pressed="true">Dibs ✓</button>` : `<button class="btn" data-act="dibs" data-target="${id}" data-on="1">Dibs</button>`}
             <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div>${medLine(id)}</li>`;
       }).join('');
@@ -2195,7 +2203,7 @@ function mentatHub(tool) {
       const cl = claims[m.id] || [];
       const mine = cl.some(c => c.by === myId);
       const st = statusOf(m, now);
-      const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${i + 1}. ${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}</div>` : '';
+      const dibs = cl.length ? `<div class="dibs">Dibs: ${cl.map((c, i) => `${cl.length > 1 ? `${i + 1}. ` : ''}${c.by === myId ? 'you' : esc(c.name)}${c.queued ? ' (queued)' : ''}`).join(' · ')}${clearDibsButton(m.id, cl)}</div>` : '';
       return `<li class="${rowClass(m, cl.length)}${useOf(m.id) && !hidden('details') ? ' tappable" data-act="usex" data-target="' + m.id : ''}"><div><div class="nm">${pinButton(m.id)}<a href="https://www.torn.com/profiles.php?XID=${m.id}">${esc(m.name)}</a> <span class="small">Lv ${m.level}</span>${ffText(m.id)}${usePills(m.id)}</div>
         <div class="st"><span class="${st.tone}">${st.html}</span> · <span class="dot ${esc(m.last)}"></span><span class="small">${esc(m.last)}${m.last !== 'Online' && m.lastAt ? ` ${ago(m.lastAt)}` : ''}</span>${useEnergy(m.id)}</div></div>
         <div class="side">${medButton(m.id, m.name)}<button class="btn ${mine ? 'on' : ''}" data-act="dibs" data-target="${m.id}" data-on="${mine ? 0 : 1}" aria-pressed="${mine}">${mine ? 'Dibs ✓' : 'Dibs'}</button>
@@ -2554,6 +2562,7 @@ function mentatHub(tool) {
     }
     if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
+    if (what === 'dibsclear') return act('war/claims', { target: Number(a.dataset.target), clear: true });
     if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
     if (what === 'mode') return act('war/queue', { act: 'mode', mode: a.dataset.mode });
     if (what === 'join') {
@@ -2693,7 +2702,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.2.5 ========
+// ======== Mentat Mugger 1.3.0 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2705,7 +2714,7 @@ function mentatHub(tool) {
 // - Where they are, their job, travel and trading stats, your battle stats and merits: Torn's API with
 //   YOUR key (Torn PDA's, or the one you sign in with in a browser, kept only on this device), and only
 //   while you're flying out or abroad (the user's rules, 2026-11-24). Nothing you look up is sent to
-//   the Mentat server.
+//   the Mentat server, except your own mugs if you turn on Share my mugs (Settings; 2026-12-09).
 // - Bazaar sales near you: Weav3r (weav3r.dev, no key), the items those players sell, every 5 minutes.
 // - Fair fight and estimated stats: FFScouter with your own FFScouter key (optional), once per player
 //   per trip.
@@ -2719,7 +2728,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.2.5';
+  const VERSION = '1.3.0';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -2941,6 +2950,10 @@ function mentatHub(tool) {
       const tr = d.travel && d.travel.destination ? { destination: d.travel.destination, departed: (d.travel.departed || 0) * 1000 } : null;
       mine = { status: { state: (d.status || {}).state || '', description: (d.status || {}).description || '' }, travel: tr, at: Date.now() };
       await store.set('mine', mine);
+      // Where you are, kept as a short log for mug sharing (which country a mug was in).
+      const t = myTrip();
+      meta.tripLog = notePlace(meta.tripLog, t ? (t.flying ? '' : t.country) : ['Okay', 'Hospital', 'Jail'].includes(mine.status.state) ? 'Torn' : '', Date.now());
+      await saveMeta();
     } catch (e) { /* next minute */ } finally { mineBusy = false; render(); }
   }
   function myTrip() {
@@ -3688,8 +3701,8 @@ function mentatHub(tool) {
 
   // ---- Drawing ----
   const TOS_ROWS = [
-    ['Data Storage', 'Only on this device (the script\'s own storage); nothing you look up is sent to the Mentat server'],
-    ['Data Sharing', 'None'],
+    ['Data Storage', 'Only on this device (the script\'s own storage); nothing you look up is sent to the Mentat server (Share my mugs: see its own terms)'],
+    ['Data Sharing', 'None, unless you turn on Share my mugs'],
     ['Purpose of Use', 'Public community tools: finding mug targets abroad'],
     ['Key Storage & Sharing', 'Not stored or shared by the server (it checks once that you\'re in the faction). Torn PDA: PDA\'s key. Browser: the key you sign in with, kept only on this device and sent only to Torn.'],
     ['Key Access Level', 'Limited recommended (your battle stats); Minimal for your status, travel and merits; other players\' profile, job and personal stats are public'],
@@ -3879,6 +3892,7 @@ function mentatHub(tool) {
            <label class="chk"><input type="checkbox" id="ffsack"> <span>I have read FFScouter's current <a href="https://ffscouter.com/privacy">data policy</a> and agree to it.</span></label>
            <div class="join"><button class="btn primary" data-act="ffson">Turn on FFScouter</button></div>`}
       ${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}
+      <h3>Share my mugs</h3>${shareHtml()}
       <h3>Your key</h3>${tosHtml()}
       <div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>
       <div class="join"><button class="btn primary" data-act="back">Back</button></div>
@@ -3937,6 +3951,18 @@ function mentatHub(tool) {
     if (act === 'resetpos') { cfg.pos = null; cfg.panelPos = null; cfg.scanPos = null; saveCfg(); placeFab(); placePanel(); placeScan(); return render(true); }
     if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(latest())}`, '_blank'); return; }
     if (act === 'ffsoff') { await ffsOff(''); return render(true); }
+    if (act === 'shareon') {
+      if (!$('shareack').checked) { shareMsg = 'Tick the box to agree first.'; return render(true); }
+      b.disabled = true;
+      await setShare(true);
+      return render(true);
+    }
+    if (act === 'shareoff') {
+      if (!shareOffArmed) { shareOffArmed = true; shareMsg = 'Tap Turn off again to stop sharing and delete your mugs from the server.'; return render(true); }
+      shareOffArmed = false;
+      await setShare(false);
+      return render(true);
+    }
     if (act === 'ffson') {
       if (!$('ffsack').checked) { ffs.error = "Tick the box to agree to FFScouter's data policy first."; return render(true); }
       const typed = String(($('ffskey') || {}).value || '').replace(/[^A-Za-z0-9]/g, '');
@@ -4208,6 +4234,7 @@ function mentatHub(tool) {
   let scanId = (() => { const m = /^\/profiles\.php$/i.test(location.pathname) && /[?&]XID=(\d+)/i.exec(location.search); return m ? Number(m[1]) : 0; })();
   let scanState = null; // { id, at, error, busy }
   let scanTrader = undefined; // the server's market database on them (muggerdb.js playerSummary); undefined = not asked yet
+  let scanFaction = null; // { id, data }: their mugs by the faction (server/mugs.js)
   let scanClosed = false;
   const scanBox = document.createElement('div');
   scanBox.className = 'scan';
@@ -4299,8 +4326,15 @@ function mentatHub(tool) {
       scanTrader = r.status === 200 && r.json ? r.json.trader || null : null;
       scanCash = r.status === 200 && r.json && r.json.cash ? r.json.cash : null;
     } catch (e) { scanTrader = null; }
-    // Now their trader record and the country's cash item are in: keep the cash estimate on their row.
-    if (players[scanId] && scanState && !scanState.error) { await noteScanMark(scanId, players[scanId], Date.now()); decoratePeople(); }
+    // Their mugs by the faction (mug sharing; no Torn calls).
+    try {
+      const id = scanId;
+      const r = await server('GET', `mugger/mugs?target=${id}`, null, session);
+      scanFaction = r.status === 200 && r.json ? { id, data: r.json } : null;
+    } catch (e) { scanFaction = null; }
+    // Now their trader record and the country's cash item are in: keep the cash estimate on their row,
+    // and what this scan showed (sent with a mug of them, if you share your mugs).
+    if (players[scanId] && scanState && !scanState.error) { await noteScanMark(scanId, players[scanId], Date.now()); noteScanSnap(scanId, players[scanId]); await savePlayers(); decoratePeople(); }
     renderScan();
   }
   // Fight: FFScouter's fair fight and estimated battle stats, against yours (your stats are read on trips).
@@ -4451,7 +4485,7 @@ function mentatHub(tool) {
     scanInner.innerHTML = `${head}
       <div class="who">${esc(p.name || `#${scanId}`)} <span class="small">Lv ${num(p.level)} [${scanId}]</span></div>
       ${p.factionId && p.factionId === ownFaction() ? `<div class="fac">${fist(16)} In your faction</div>` : ''}
-      <div class="g"><span class="k">Life</span><span>${life}${st.state === 'Hospital' ? ` · <span class="bad">in hospital${st.until > now ? ` ${durTxt(st.until - now)}` : ''}</span>` : ''}</span><span class="k">Fight</span><span>${scanFightHtml()}</span><span class="k">Last action</span><span>${p.last ? `<span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}${p.last.at ? ` · ${ago(p.last.at)} (${tct(p.last.at)} TCT)` : ''}` : '–'}</span><span class="k">Mug prot.</span><span>${protLine}</span><span class="k">Job</span><span>${job}</span><span class="k">Donator</span><span>${p.donator ? `<b>${esc(p.donator)}</b>` : 'No'}</span><span class="k">Travel</span><span>${scanTravelHtml()}</span><span class="k">Trader</span><span>${tr.score}</span>${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}${scanBuysHtml(scanTrader, p.scanJob) ? `<span class="k">Likely buys</span><span>${scanBuysHtml(scanTrader, p.scanJob)}</span>` : ''}${scanGuessHtml() ? `<span class="k">Best guess</span><span>${scanGuessHtml()}</span>` : ''}${scanTakeHtml(scanTrader, p.scanJob) ? `<span class="k">Mug potential</span><span>${scanTakeHtml(scanTrader, p.scanJob)}</span>` : ''}${scanShopHtml(scanTrader) ? `<span class="k">Shop</span><span>${scanShopHtml(scanTrader)}</span>` : ''}</div>
+      <div class="g"><span class="k">Life</span><span>${life}${st.state === 'Hospital' ? ` · <span class="bad">in hospital${st.until > now ? ` ${durTxt(st.until - now)}` : ''}</span>` : ''}</span><span class="k">Fight</span><span>${scanFightHtml()}</span><span class="k">Last action</span><span>${p.last ? `<span class="dot ${esc(p.last.status)}"></span>${esc(p.last.status)}${p.last.at ? ` · ${ago(p.last.at)} (${tct(p.last.at)} TCT)` : ''}` : '–'}</span><span class="k">Mug prot.</span><span>${protLine}</span><span class="k">Job</span><span>${job}</span><span class="k">Donator</span><span>${p.donator ? `<b>${esc(p.donator)}</b>` : 'No'}</span><span class="k">Travel</span><span>${scanTravelHtml()}</span><span class="k">Trader</span><span>${tr.score}</span>${tr.likely ? `<span class="k">Buys here</span><span>${tr.likely}</span>` : ''}${scanBuysHtml(scanTrader, p.scanJob) ? `<span class="k">Likely buys</span><span>${scanBuysHtml(scanTrader, p.scanJob)}</span>` : ''}${scanGuessHtml() ? `<span class="k">Best guess</span><span>${scanGuessHtml()}</span>` : ''}${scanTakeHtml(scanTrader, p.scanJob) ? `<span class="k">Mug potential</span><span>${scanTakeHtml(scanTrader, p.scanJob)}</span>` : ''}${scanShopHtml(scanTrader) ? `<span class="k">Shop</span><span>${scanShopHtml(scanTrader)}</span>` : ''}${scanFaction && scanFaction.id === scanId ? `<span class="k">Faction mugs</span><span>${factionMugsHtml(scanFaction.data)}</span>` : ''}</div>
       <div class="foot"><span data-apim>${apiMeterText()}</span> · read ${scanState.busy ? 'just now' : ago(scanState.at)}${scanState.error ? ` · <span class="bad">${esc(scanState.error)}</span>` : ''}</div>`;
   }
   // The scan card moves by its header (the user's request, 2026-12-06) and resizes like the panel.
@@ -4514,6 +4548,146 @@ function mentatHub(tool) {
       render(true);
       renderScan();
     }
+  }
+
+  // ---- Share my mugs (the user's request, 2026-12-09; the same as Mentat's features/mugshare.js) ----
+  // Opt-in, with Torn's API terms shown first. The server keeps who shares, so it's on or off on all your
+  // devices at once. While on, the leader tab reads your outgoing attacks (your key: Limited) from where
+  // the server's copy ends, and for each mug its attack log (Public: "Someone mugged X for $6,002"),
+  // then sends them with where you were and what your last scan of them before the mug showed. Every 2
+  // minutes during a trip or on the People page, else every 10; a backlog (the first 30 days) 10 mugs
+  // at a time. Turning it off deletes your mugs from the server.
+  const MUG_LINE = /\bmugged\b.*?\bfor \$([\d,]+)/i;
+  const PLACE_GAP = 3 * MIN, PLACE_KEEP = 40 * DAY;
+  function parseMugLog(resp, targetId) {
+    const al = resp && resp.attacklog;
+    if (!al) return null;
+    const log = Array.isArray(al.log) ? al.log : [];
+    let amt = null;
+    for (const x of log) { if (!x || x.action !== 'mug') continue; const m = MUG_LINE.exec(String(x.text || '')); if (m) amt = Number(m[1].replace(/,/g, '')); }
+    const sum = Array.isArray(al.summary) ? al.summary : [];
+    const them = sum.find(q => q && Number(q.id) === Number(targetId)) || {};
+    const us = sum.find(q => q && q !== them) || {};
+    const tw = [];
+    for (const x of log) { const a = x && x.attacker; const nm = a && Number(a.id) === Number(targetId) && a.item && a.item.name; if (nm && !tw.includes(nm)) tw.push(String(nm)); }
+    return { amt, fight: { turns: log.length, hits: Number(us.hits) || 0, miss: Number(us.misses) || 0, dmg: Number(us.damage) || 0, thits: Number(them.hits) || 0, tmiss: Number(them.misses) || 0, tdmg: Number(them.damage) || 0, tw: tw.slice(0, 4) } };
+  }
+  function notePlace(log, place, now) {
+    const out = (log || []).filter(e => now - e.to < PLACE_KEEP);
+    const last = out[out.length - 1];
+    if (!place) { if (last) last.open = false; return out; }
+    if (last && last.open && last.c === place && now - last.to < 15 * MIN) last.to = now;
+    else { if (last) last.open = false; out.push({ c: place, from: now, to: now, open: true }); }
+    return out.slice(-200);
+  }
+  function placeAt(log, ms) {
+    for (let i = (log || []).length - 1; i >= 0; i--) { const e = log[i]; if (ms >= e.from - PLACE_GAP && ms <= e.to + PLACE_GAP) return e.c; }
+    return '';
+  }
+  function noteSnap(p, snap, now) { p.snaps = (p.snaps || []).filter(q => now - q.at < DAY).concat(snap).slice(-4); }
+  function snapBefore(p, ms) { const l = (p && p.snaps) || []; for (let i = l.length - 1; i >= 0; i--) if (l[i].at <= ms + 60 * SEC) return l[i]; return null; }
+  function mugRecord(a, parsed, { country = '', loot = 0, plunder = 0, pre = null } = {}) {
+    const d = a.defender || {}, f = d.faction || null, mod = a.modifiers || {};
+    const fhe = Array.isArray(a.finishing_hit_effects) ? a.finishing_hit_effects : [];
+    const pl = fhe.find(e => e && e.name === 'plunder'); // the Plunder actually used, else your setting
+    return {
+      id: a.id, code: a.code, at: a.started, end: a.ended,
+      t: d.id, tn: d.name || '', tl: d.level || 0, tf: f ? f.id : 0, tfn: f ? f.name : '',
+      amt: parsed ? parsed.amt : null, resp: Number(a.respect_gain) || 0,
+      st: !!a.is_stealthed, ff: mod.fair_fight ?? null, ovs: mod.overseas ?? null, ch: Number(a.chain) || 0,
+      fx: fhe.map(e => (e && e.name ? `${e.name}:${Number(e.value) || 0}` : String(e || ''))).filter(Boolean),
+      c: country || '', fight: parsed ? parsed.fight : null,
+      mult: { loot: loot || 0, plu: pl ? Number(pl.value) || 0 : plunder || 0 }, pre,
+    };
+  }
+  // What a scan showed, kept a day: the one before a mug goes with it.
+  function noteScanSnap(id, p) {
+    const now = Date.now(), t = myTrip(), country = t ? t.country : '';
+    const cash = country ? cashEstimate(id, country) : null;
+    const fx = ffsStats[id], tr = travelOf(p), j = p.scanJob && !p.scanJob.error ? p.scanJob : null;
+    noteSnap(p, {
+      at: now, life: p.life || null, state: (p.status && p.status.state) || '',
+      job: j ? (j.company ? { co: j.company, r: j.rating || 0, cl: !!j.clothing } : { city: j.job || 'none' }) : null,
+      don: p.donator || '', trips: tr ? tr.trips : null, here: tr && country ? Number(tr.per[country]) || 0 : null,
+      ff: fx && fx.ff !== undefined ? fx.ff : null, bs: fx && fx.bs ? fx.bs : null, last: p.last ? p.last.status : '',
+      cash: cash ? { k: cash.kind, item: cash.item, amt: cash.amt, conf: cash.conf } : null,
+    }, now);
+  }
+  let shareMe = null, shareMeAt = 0, shareErr = '', shareMsg = '', shareBusy = false, shareOffArmed = false;
+  async function loadShareMe() {
+    shareMeAt = Date.now(); // also when the server can't be reached: asked again in 10 minutes
+    const r = await server('GET', 'mugger/mugs/me', null, session);
+    if (r.status === 200 && r.json) { shareMe = r.json; shareErr = ''; } else if (r.status === 404) { shareMe = null; shareErr = 'Your Mentat server needs an update for mug sharing.'; }
+  }
+  async function setShare(on) {
+    try {
+      const r = await server('POST', 'mugger/mugs/share', { on }, session);
+      if (r.status === 200 && r.json) { shareMe = r.json; shareMeAt = Date.now(); shareErr = ''; shareMsg = on ? 'On: your mugs go to the faction from now on.' : 'Off: your mugs were deleted from the server.'; meta.shareNext = 0; await saveMeta(); }
+      else shareMsg = (r.json && r.json.error) || `The Mentat server said ${r.status}.`;
+    } catch (e) { shareMsg = "Couldn't reach the Mentat server."; }
+  }
+  async function shareTick() {
+    if (shareBusy || !session || !myKey()) return;
+    const now = Date.now();
+    shareBusy = true;
+    try {
+      if (!shareMe || now - shareMeAt > 10 * MIN) await loadShareMe();
+      if (!shareMe || !shareMe.on || now < (meta.shareNext || 0) || !canCall() || !(await leader())) return;
+      const was = Number(shareMe.seen) || 0;
+      const d = await torn(`/v2/user/attacks?filters=outgoing&from=${was + 1}&limit=100&sort=ASC`);
+      const list = ((d && d.attacks) || []).filter(a => a && a.started).sort((a, b) => a.started - b.started);
+      const out = [];
+      let seen = was, stopped = false, logs = 0;
+      for (const a of list) {
+        if (a.result === 'Mugged' && a.defender && a.defender.id) {
+          if (logs >= 10 || !canCall()) { stopped = true; break; }
+          let parsed = null;
+          try { logs++; parsed = parseMugLog(await torn(`/v2/torn/attacklog?log=${encodeURIComponent(a.code)}&sort=DESC`), a.defender.id); }
+          catch (e) { if (e.kind !== 'soft') { stopped = true; break; } } // Torn didn't show it: sent without the amount
+          const ms = a.started * SEC;
+          out.push(mugRecord(a, parsed, { country: placeAt(meta.tripLog, ms), loot: looting(), plunder: Number(cfg.plunder) || 0, pre: snapBefore(players[a.defender.id], ms) }));
+        }
+        seen = Math.max(seen, a.started);
+      }
+      if (out.length || seen > was) {
+        const r = await server('POST', 'mugger/mugs', { mugs: out, seen }, session);
+        if (r.status === 200 && r.json) { shareMe = r.json; shareMeAt = Date.now(); shareErr = ''; }
+        else if (r.status === 403) { shareMe = { ...shareMe, on: false }; return; }
+        else { shareErr = (r.json && r.json.error) || "Couldn't reach the Mentat server."; meta.shareNext = now + 5 * MIN; return; }
+      }
+      meta.shareNext = Date.now() + (stopped || list.length >= 100 ? 20 * SEC : onPeople || myTrip() ? 2 * MIN : 10 * MIN);
+    } catch (e) {
+      shareErr = e.kind === 'soft' ? 'Sharing your mugs needs a Limited key.' : e.message || 'Torn error';
+      meta.shareNext = now + (e.kind === 'soft' ? 6 * 60 * MIN : 5 * MIN);
+    } finally {
+      shareBusy = false;
+      saveMeta();
+    }
+  }
+  const MUG_TOS = [
+    ['Data Storage', "Kept on your faction's Mentat server; deleted at once if you turn sharing off"],
+    ['Data Sharing', "Faction (members signed in to your faction's Mentat server)"],
+    ['Purpose of Use', 'Public community tools: faction mug data (who carries cash, where and when)'],
+    ['Key Storage & Sharing', "Not stored or shared by the server. Torn PDA: PDA's key. Browser: the key you signed in with, kept only on this device and sent only to Torn."],
+    ['Key Access Level', 'Limited (attacks; attack logs need only Public)'],
+  ];
+  function shareHtml() {
+    const msg = shareMsg ? `<p class="small">${esc(shareMsg)}</p>` : '';
+    const err = shareErr ? `<p class="err">${esc(shareErr)}</p>` : '';
+    if (!shareMe) return `${err || '<p class="small muted">Checking…</p>'}${msg}`;
+    if (shareMe.on) return `<p>On: ${num(shareMe.n)} shared${shareMe.sum ? ` · ${money(shareMe.sum)}` : ''}. <button class="btn" data-act="shareoff">Turn off</button></p><p class="small" style="margin:0">Turning off deletes your mugs from the server.</p>${err}${msg}`;
+    return `<p class="small" style="margin:0 0 6px">Sends your mugs to your faction's Mentat server: who, where, how much, the fight, and what Mugger knew about them before. Includes your last 30 days.</p>
+      <table class="tos" aria-label="Torn API terms for sharing your mugs">${MUG_TOS.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+      <label class="chk"><input type="checkbox" id="shareack"> <span>I agree to share my mugs with my faction as described above.</span></label>
+      <div class="join"><button class="btn primary" data-act="shareon">Share my mugs</button></div>${err}${msg}`;
+  }
+  // Their mugs by the faction on the scan card: how many, the last, the best, and the cash on hand the
+  // mugs imply (median).
+  function factionMugsHtml(fm) {
+    if (!fm || !fm.n) return '<span class="muted">None shared</span>';
+    const l = fm.list[0];
+    const tip = fm.list.map(m => `${tct(m.at * SEC)} ${new Date(m.at * SEC).toISOString().slice(5, 10)} · ${m.amt === null ? '?' : money(m.amt)}${m.c ? ` · ${m.c}` : ''} · ${m.by}`).join('\n');
+    return `<span title="${esc(tip)}">${num(fm.n)}× · last <b>${l.amt === null ? '?' : money(l.amt)}</b> ${ago(l.at * SEC)}${l.c ? ` (${esc(l.c)})` : ''}${fm.n > 1 ? ` · best ${money(fm.max)}` : ''}</span>${fm.cashMed ? ` · <span class="muted" title="Cash on hand the mugs imply (median)">cash ~${money(fm.cashMed)}</span>` : ''}`;
   }
 
   // ---- API calls this minute (the user's request, 2026-12-06) ----
@@ -4833,6 +5007,7 @@ function mentatHub(tool) {
       watchTick();
       ffsTick();
       myMugsTick();
+      shareTick();
       updateApiMeter();
     }, 1500);
     setInterval(() => renderFab(), 5000);
