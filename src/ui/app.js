@@ -772,7 +772,7 @@ function popupStyleSettings() {
 
 function renderSettingsShell() {
   const el = panel('settings');
-  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price and deal alerts', calendar: 'Calendar reminders' };
+  const urgentLabels = { trip: 'Planned trips', plan: 'Other planned items', travel: 'Landed', energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages', chain: 'Chain timer', targets: 'Target out of hospital', market: 'Watchlist price and deal alerts', calendar: 'Calendar reminders', warturn: 'War board: your turn to hit' };
   const notifyLabels = { energy: 'Energy full', nerve: 'Nerve full', drug: 'Drug cooldown', booster: 'Booster cooldown', medical: 'Medical cooldown', travel: 'Landed', hospital: 'Out of hospital/jail', events: 'New events', messages: 'New messages' };
   el.innerHTML = `
     <div class="set-layout">
@@ -838,6 +838,15 @@ function renderSettingsShell() {
     <div class="setting"><label>Sound</label><select data-set="chain.sound"><option value="soft">Soft bell tones</option><option value="classic">Classic beeps</option></select></div>
     <div class="setting"><label>Volume</label><input type="range" min="0" max="1" step="0.05" data-set="chain.volume" data-num style="width:130px"></div>
     <div class="setting"><label>Only alert from this many hits</label><input type="number" min="0" max="100000" style="width:80px" data-set="chain.minChain" data-num></div>
+
+    <h3 id="set-warboard">War board</h3>
+    <div class="note">When you're first in the hit queue and your hit time comes, War page open or not.</div>
+    <div class="setting"><label>Sound when it's my turn</label><input type="checkbox" data-set="war.turnSound"></div>
+    <div class="setting"><label>Sound</label><select data-set="war.turnTone">${URGENT_SOUNDS.filter(([k]) => k !== 'none').map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+    <div class="setting"><label>Volume</label><input type="range" min="0" max="1" step="0.05" data-set="war.turnVolume" data-num style="width:130px"></div>
+    <div class="setting"><label>Desktop popup</label><input type="checkbox" data-set="war.turnDesktop"></div>
+    <div class="setting"><label>Heads-up before my turn</label><select data-set="war.turnSoon" data-num><option value="0">Off</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></div>
+    <div class="setting"><label>Try it</label><button data-cmd="warboard.testTurn">Test alert</button></div>
     </section>
 
     <section class="set-group" id="set-customization" aria-labelledby="set-customization-h"><h2 id="set-customization-h">Customization</h2>

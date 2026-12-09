@@ -241,6 +241,23 @@ function createCore(host) {
     const urgent = kind === true || (typeof kind === 'string' && !!(store.get('ui.urgent') || {})[kind]);
     return host.notify(title, body, url, urgent ? urgentOpts() : {});
   };
+  // War board: your turn to hit in the hit queue (the user's request, 2026-12-09). The board works
+  // out the moment (web/pda/mentat-war.user.js turnCheck); these settings say how to tell you. An
+  // urgent popup (ui.urgent.warturn, your turn only) brings its own sound.
+  const warTurnAlert = (kind, title, body, url) => {
+    title = String(title || '').slice(0, 120);
+    body = String(body || '').slice(0, 300);
+    url = /^https:\/\/www\.torn\.com\//.test(String(url || '')) ? String(url) : '';
+    const w = store.get('war') || {};
+    if (kind === 'go' && (store.get('ui.urgent') || {}).warturn) return host.notify(title, body, url, urgentOpts());
+    if (w.turnSound) {
+      const s = SOUNDS[w.turnTone] || SOUNDS.rise;
+      const vol = w.turnVolume === undefined ? 0.8 : w.turnVolume;
+      if (s.count) send('beep', { ...s, volume: kind === 'go' ? vol : vol * 0.7 });
+    }
+    if (w.turnDesktop) host.notify(title, body, url, {});
+    return true;
+  };
 
   // ---- API + features ----
   const api = new TornApi(store);
@@ -478,7 +495,7 @@ function createCore(host) {
       ui: store.get('ui'), api: { maxPerMinute: store.get('api.maxPerMinute') }, user: store.get('user'), chain: store.get('chain'),
       targets: { autoRefresh: store.get('targets.autoRefresh'), interval: store.get('targets.interval'), notify: store.get('targets.notify') },
       // The War tab's dropdowns (without these they showed their first option after every redraw)
-      war: { interval: store.get('war.interval'), live: store.get('war.live') },
+      war: { interval: store.get('war.interval'), live: store.get('war.live'), turnSound: store.get('war.turnSound'), turnTone: store.get('war.turnTone'), turnVolume: store.get('war.turnVolume'), turnDesktop: store.get('war.turnDesktop'), turnSoon: store.get('war.turnSoon') },
       travel: travelSettings, market: marketSettings,
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
@@ -557,6 +574,9 @@ function createCore(host) {
       }
     },
     'warboard.ffs': (p, params) => ffscouter.boardCall(String(p || ''), params),
+    // The board's your-turn alert ('go') or heads-up ('soon'), from the one window that runs it.
+    'warboard.turn': (kind, title, body, url) => warTurnAlert(kind === 'soon' ? 'soon' : 'go', title, body, url),
+    'warboard.testTurn': () => warTurnAlert('go', 'Your turn to hit (test)', 'Target Example [1]. Chain 1,234, timer 2:00.', ''),
     'ffscouter.intel': (fid, ids, force) => ffscouter.loadIntel(Number(fid) || 0, Array.isArray(ids) ? ids.slice(0, 120) : [], !!force),
     'war.refresh': () => war.refresh(),
     'war.watch': id => war.watch(id),
@@ -739,7 +759,9 @@ const DEFAULTS = {
   // and when Torn's own events start. cache / reminded: this device's copy of Torn's calendar and wars.
   calendar: { remind: 15, tornAlerts: false, cache: null, reminded: {} },
   // live: seconds between enemy refreshes while you watch the War tab during a war (0 = off)
-  war: { watchId: 0, interval: 30, pinned: [], live: 3 },
+  // turn*: the war board's your-turn alerts (the hit queue; warboard.turn in core.js): sound, its tone
+  // and volume, a desktop popup, and a heads-up that many seconds before (0 = off).
+  war: { watchId: 0, interval: 30, pinned: [], live: 3, turnSound: true, turnTone: 'rise', turnVolume: 0.8, turnDesktop: true, turnSoon: 0 },
   // Scouting (activity + war records of the factions around your rank). On this PC it's off
   // unless turned on; a sync server always scouts.
   scout: { enabled: false, perMinute: 6, spread: 1 },
@@ -778,6 +800,9 @@ const SETTABLE = {
   },
   'war.interval': num(15, 300),
   'war.live': v => [0, 3, 5, 10].includes(v),
+  'war.turnSound': bool, 'war.turnDesktop': bool, 'war.turnVolume': num(0, 1),
+  'war.turnTone': v => typeof v === 'string' && /^[a-z]{1,20}$/.test(v),
+  'war.turnSoon': v => [0, 15, 30, 60, 120].includes(v),
   'ui.openTornOnStart': bool, 'ui.closeToTray': bool, 'ui.clock24': bool, 'ui.avatars': bool, 'ui.clockThird': bool, 'ui.browserClocks': bool,
   'ui.clockZone': v => typeof v === 'string' && TIME_ZONES.has(v),
   'ui.popupStyle': oneOf('windows', 'app'), 'ui.popupSeconds': num(0, 600),
@@ -885,7 +910,7 @@ for (const k of Object.keys(DEFAULTS.user.notify)) SETTABLE[`user.notify.${k}`] 
 // Urgent popups (notify.js / popups.js): a large card in the middle of the screen that stays until you
 // dismiss or snooze it and repeats its sound. Chosen per kind of notification (all off by default);
 // planned items and custom alerts can also choose for themselves. Synced.
-DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false };
+DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false, warturn: false };
 DEFAULTS.ui.urgentSound = 'doorbell';
 DEFAULTS.ui.urgentRepeat = 30; // seconds between repeats of the sound (0 = once); stops after 10 minutes
 for (const k of Object.keys(DEFAULTS.ui.urgent)) SETTABLE[`ui.urgent.${k}`] = bool;
@@ -1786,6 +1811,7 @@ const SYNC_UNITS = [
   'gamble.log', 'gamble.session',
   'planner.items', 'planner.days',
   'war.watchId', 'war.interval', 'war.live', 'war.pinned', 'research.watchId',
+  'war.turnSound', 'war.turnTone', 'war.turnVolume', 'war.turnDesktop', 'war.turnSoon',
   'ffscouter.intervalHours', 'scout.spread',
   // FFScouter Premium's end (from any device's key check) and the end date already reminded about,
   // so the 24-hour reminder shows once across all your devices (core.js premiumReminder).

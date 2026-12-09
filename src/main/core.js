@@ -65,6 +65,23 @@ function createCore(host) {
     const urgent = kind === true || (typeof kind === 'string' && !!(store.get('ui.urgent') || {})[kind]);
     return host.notify(title, body, url, urgent ? urgentOpts() : {});
   };
+  // War board: your turn to hit in the hit queue (the user's request, 2026-12-09). The board works
+  // out the moment (web/pda/mentat-war.user.js turnCheck); these settings say how to tell you. An
+  // urgent popup (ui.urgent.warturn, your turn only) brings its own sound.
+  const warTurnAlert = (kind, title, body, url) => {
+    title = String(title || '').slice(0, 120);
+    body = String(body || '').slice(0, 300);
+    url = /^https:\/\/www\.torn\.com\//.test(String(url || '')) ? String(url) : '';
+    const w = store.get('war') || {};
+    if (kind === 'go' && (store.get('ui.urgent') || {}).warturn) return host.notify(title, body, url, urgentOpts());
+    if (w.turnSound) {
+      const s = SOUNDS[w.turnTone] || SOUNDS.rise;
+      const vol = w.turnVolume === undefined ? 0.8 : w.turnVolume;
+      if (s.count) send('beep', { ...s, volume: kind === 'go' ? vol : vol * 0.7 });
+    }
+    if (w.turnDesktop) host.notify(title, body, url, {});
+    return true;
+  };
 
   // ---- API + features ----
   const api = new TornApi(store);
@@ -302,7 +319,7 @@ function createCore(host) {
       ui: store.get('ui'), api: { maxPerMinute: store.get('api.maxPerMinute') }, user: store.get('user'), chain: store.get('chain'),
       targets: { autoRefresh: store.get('targets.autoRefresh'), interval: store.get('targets.interval'), notify: store.get('targets.notify') },
       // The War tab's dropdowns (without these they showed their first option after every redraw)
-      war: { interval: store.get('war.interval'), live: store.get('war.live') },
+      war: { interval: store.get('war.interval'), live: store.get('war.live'), turnSound: store.get('war.turnSound'), turnTone: store.get('war.turnTone'), turnVolume: store.get('war.turnVolume'), turnDesktop: store.get('war.turnDesktop'), turnSoon: store.get('war.turnSoon') },
       travel: travelSettings, market: marketSettings,
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
@@ -381,6 +398,9 @@ function createCore(host) {
       }
     },
     'warboard.ffs': (p, params) => ffscouter.boardCall(String(p || ''), params),
+    // The board's your-turn alert ('go') or heads-up ('soon'), from the one window that runs it.
+    'warboard.turn': (kind, title, body, url) => warTurnAlert(kind === 'soon' ? 'soon' : 'go', title, body, url),
+    'warboard.testTurn': () => warTurnAlert('go', 'Your turn to hit (test)', 'Target Example [1]. Chain 1,234, timer 2:00.', ''),
     'ffscouter.intel': (fid, ids, force) => ffscouter.loadIntel(Number(fid) || 0, Array.isArray(ids) ? ids.slice(0, 120) : [], !!force),
     'war.refresh': () => war.refresh(),
     'war.watch': id => war.watch(id),

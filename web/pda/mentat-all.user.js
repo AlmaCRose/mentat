@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.13
+// @version      1.0.14
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -11,11 +11,11 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_setClipboard
+// @grant        GM_notification
 // @grant        GM.xmlHttpRequest
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.setClipboard
-// @grant        GM_notification
 // @grant        GM.notification
 // @connect      mentat.example.com
 // @connect      ffscouter.com
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.6 ========
+// ======== Mentat war board 1.1.7 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,14 +217,14 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.6';
+  const VERSION = '1.1.7';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
   const PDA_KEY = '###PDA-APIKEY###';
   const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
   const SEC = 1000;
-  /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM_setClipboard, GM, GM_info */
+  /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM_setClipboard, GM_notification, GM, GM_info */
   // Script managers: Torn PDA (PDA_*), Tampermonkey and others (GM_*), and ones with only the
   // newer GM.* functions, like Userscripts on iPad/iPhone Safari (the user's request, 2026-11-22).
   const GM4 = typeof GM !== 'undefined' && GM ? GM : null;
@@ -263,7 +263,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
   if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
   if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
   const saveCfg = () => store.set('cfg', cfg);
@@ -890,11 +890,10 @@ function mentatHub(tool) {
   let lastOk = 0;
   let netError = '';
   const drift = new Map(); // queue entry id -> its first estimated time (to show how far it moved)
-  const buzzed = new Set();
 
   async function load() {
     if (!session) return;
-    const open = !panel.hidden || onAttackPage(); // the bonus warning needs the enemy's members
+    const open = !away() && (!panel.hidden || onAttackPage()); // the bonus warning needs the enemy's members; in the background only the queue
     const have = board && board.enemy && board.enemy.members ? board.enemy.serverFetchedAt : 0;
     let r;
     const ours = !panel.hidden && cfg.tab === 'faction' ? `&ours=${board && board.ours && board.ours.members ? board.ours.serverFetchedAt : 0}` : '';
@@ -1001,6 +1000,105 @@ function mentatHub(tool) {
       root.appendChild(m);
       if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* not allowed */ } }
     }
+  }
+
+  // ---- Your-turn alerts (the user's request, 2026-12-09) ----
+  // When you're first in the queue and your hit time comes ("go"), and optionally a heads-up a set
+  // time before it ("soon"): sound, vibration and a system notification, whether the board is open or
+  // not. Each queue entry alerts once, across page loads and Torn tabs. Inside Mentat the app's own
+  // alerts do it (Settings → Notifications → War board), from one window only.
+  const turnSeen = new Set(); // `${entry id}:go|soon` handled on this page
+  let turnBusy = false;
+  const myEntryAt = () => (board && board.queue && board.me ? board.queue.entries.findIndex(e => e.by === board.me.id) : -1);
+  function turnWanted() {
+    if (EMBED) return !!(EMBED.turnAlert && (!EMBED.alertHere || EMBED.alertHere()) && (!EMBED.turnOn || EMBED.turnOn()));
+    return !!(cfg.turnSound || cfg.turnNotify || cfg.vibrate);
+  }
+  const turnSoon = () => Number(EMBED ? (EMBED.turnSoon ? EMBED.turnSoon() : 0) : cfg.turnSoon) || 0;
+  async function turnCheck() {
+    if (turnBusy || !session || !board || !board.queue || !turnWanted()) return;
+    if (Date.now() - lastOk > 120 * SEC || willMode()) return; // too old to time a hit by; "Hit at will" has no turns
+    const est = chainInfo();
+    if (!est || !est.running) return;
+    const i = myEntryAt();
+    if (i < 0) return;
+    const e = board.queue.entries[i];
+    const s = (est.times[i] - Date.now()) / SEC;
+    const soon = turnSoon();
+    const kind = i === 0 && s <= 1 ? 'go' : soon > 0 && s > 1 && s <= soon ? 'soon' : '';
+    if (!kind) return;
+    const key = `${e.id}:${kind}`;
+    if (turnSeen.has(key) || turnSeen.has(`${e.id}:go`)) return;
+    turnSeen.add(key);
+    turnBusy = true;
+    try {
+      // Another page or tab may have alerted it already.
+      const done = await store.get('turnFired', {});
+      const now = Date.now();
+      for (const k of Object.keys(done)) if (now - done[k] > 6 * 3600 * SEC) delete done[k];
+      if (done[key] || done[`${e.id}:go`]) return;
+      done[key] = now;
+      await store.set('turnFired', done);
+      turnAlert(kind, turnText(kind, e, est, s));
+    } finally { turnBusy = false; }
+  }
+
+  function turnText(kind, e, est, s) {
+    const q = board.queue;
+    const t = e.targetInfo;
+    const who = e.target ? (t && t.name ? `${t.name} [${e.target}]` : `[${e.target}]`) : '';
+    return {
+      title: kind === 'go' ? 'Your turn to hit' : `Your hit in ${mmss(s)}`,
+      body: `${who ? `Target ${who}. ` : ''}Chain ${num(q.chain.current)}, timer ${mmss(est.left)}${kind === 'go' ? '' : `, hit at ${mmss(q.hitAt)}`}.`,
+      url: e.target ? `https://www.torn.com/page.php?sid=attack&user2ID=${e.target}` : '',
+      tag: `mentat-turn-${e.id}-${kind}`,
+    };
+  }
+
+  function turnAlert(kind, m) {
+    if (EMBED) { if (EMBED.turnAlert) EMBED.turnAlert(kind, m.title, m.body, m.url); return; }
+    if (cfg.turnSound) turnBeep(kind);
+    if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate(kind === 'go' ? [300, 120, 300, 120, 300] : [150, 80, 150]); } catch (e) { /* not allowed */ } }
+    if (cfg.turnNotify && !isPda) {
+      const click = () => { try { window.focus(); } catch (e) { /* ok */ } if (m.url) window.open(m.url, '_blank'); };
+      try {
+        if (typeof GM_notification === 'function') GM_notification({ title: m.title, text: m.body, tag: m.tag, timeout: kind === 'go' ? 90 * SEC : 30 * SEC, onclick: click });
+        else if (GM4 && typeof GM4.notification === 'function') GM4.notification({ title: m.title, text: m.body, onclick: click });
+      } catch (e) { /* the button and the sound are enough */ }
+    }
+  }
+
+  // Synthesized, no audio files: four rising notes for "go", two softer ones for the heads-up.
+  let audio = null;
+  function audioCtx() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    } catch (e) { audio = null; }
+    return audio;
+  }
+  function turnBeep(kind) {
+    const a = audioCtx();
+    if (!a) return;
+    try {
+      const t0 = a.currentTime + 0.03;
+      const go = kind === 'go';
+      (go ? [784, 988, 1175, 1568, 1175, 1568] : [659, 880]).forEach((f, i) => {
+        const o = a.createOscillator(), g = a.createGain();
+        const at = t0 + i * (go ? 0.13 : 0.2);
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(go ? 0.3 : 0.2, at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.55);
+        o.connect(g).connect(a.destination);
+        o.start(at); o.stop(at + 0.6);
+      });
+    } catch (e) { /* no sound before a tap on some phones */ }
+  }
+  // Browsers only play sound after a tap or key press on the page: get it ready at the first one.
+  if (!EMBED) {
+    const unlock = () => { if (cfg.turnSound && session) audioCtx(); };
+    for (const t of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(t, unlock, { capture: true, once: true, passive: true });
   }
 
   async function act(path, body) {
@@ -1682,10 +1780,7 @@ function mentatHub(tool) {
     if (i < 0) return { cls: 'note', html: `${q.entries.length ? `${q.entries.length} in the queue.` : 'Nobody is queued.'} Everyone hits at <b>${mmss(q.hitAt)}</b> left.` };
     if (!est.running) return { cls: 'note turn', html: i === 0 ? 'You\'re <b>first</b>: your hit starts the timing.' : `You're <b>#${i + 1}</b>: ${mmss(est.after[i])} after the first hit.` };
     const s = (est.times[i] - now) / SEC;
-    if (i === 0 && s <= 1) {
-      if (cfg.vibrate && !buzzed.has(q.entries[i].id) && navigator.vibrate) { buzzed.add(q.entries[i].id); try { navigator.vibrate([200, 100, 200]); } catch (e) { /* not allowed */ } }
-      return { cls: 'note go', html: `Your turn: <b>hit now</b> (timer ${mmss(est.left)}).` };
-    }
+    if (i === 0 && s <= 1) return { cls: 'note go', html: `Your turn: <b>hit now</b> (timer ${mmss(est.left)}).` };
     return { cls: `note turn`, html: `You're <b>#${i + 1}</b>: hit in <b>${mmss(s)}</b>, at ${tct(est.times[i])} TCT.` };
   }
 
@@ -2295,11 +2390,22 @@ function mentatHub(tool) {
     return `<div class="info"><button class="btn infohead" data-act="info" aria-expanded="${infoOpen}">${infoOpen ? '▾' : '▸'} What the board's marks mean</button>${body}</div>`;
   }
 
+  function turnSettingsHtml() {
+    if (EMBED) return `<p><b>When it's my turn to hit</b>: sound, popup and heads-up are in Mentat's <button class="btn" data-act="turnsettings">Settings → Notifications</button></p>`;
+    const soon = Number(cfg.turnSoon) || 0;
+    return `<p style="margin-bottom:4px"><b>When it's my turn to hit</b> (board open or not)</p>
+      <label><input type="checkbox" data-set="turnSound" ${cfg.turnSound ? 'checked' : ''}> Sound</label>
+      <label><input type="checkbox" data-set="vibrate" ${cfg.vibrate ? 'checked' : ''}> Vibrate (phones)</label>
+      ${isPda ? '' : `<label><input type="checkbox" data-set="turnNotify" ${cfg.turnNotify ? 'checked' : ''}> System notification</label>`}
+      <label>Heads-up before my turn <select id="turnsoon">${[[0, 'Off'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']].map(([v, l]) => `<option value="${v}"${v === soon ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="join" style="margin:4px 0 8px"><button class="btn" data-act="turntest">Try it</button></div>`;
+  }
+
   function settingsHtml() {
     return `<div class="settings">
       <p class="muted" style="margin-top:0">${me && me.name ? `Signed in as ${esc(me.name)}` : ''}${me && me.faction && me.faction.name ? ` · ${esc(me.faction.name)}` : ''}${EMBED ? `${me && me.name ? ' · ' : ''}Uses Mentat's sign-in to your faction's server and the API key saved in Mentat.` : ''}</p>
-      ${EMBED ? '' : `<label><input type="checkbox" data-set="vibrate" ${cfg.vibrate ? 'checked' : ''}> Vibrate when it's my turn (phones)</label>
-      <label><input type="checkbox" data-set="attackLight" ${cfg.attackLight ? 'checked' : ''}> On attack pages, show a red light when it isn't my turn (green when it is)</label>`}
+      ${turnSettingsHtml()}
+      ${EMBED ? '' : `<label><input type="checkbox" data-set="attackLight" ${cfg.attackLight ? 'checked' : ''}> On attack pages, show a red light when it isn't my turn (green when it is)</label>`}
       ${energySettingsHtml()}
       ${!EMBED && !pdaKey && liveKey ? "<p class=\"small\">This device keeps the API key you signed in with, for Live, energy sharing and your stats. It's only sent to api.torn.com. Signing out removes it.</p>" : ''}
       ${leadsHtml()}
@@ -2380,6 +2486,13 @@ function mentatHub(tool) {
       return render(true);
     }
     if (what === 'updatehow') { a.disabled = false; updateHelp = !updateHelp; return render(true); }
+    if (what === 'turntest') {
+      a.disabled = false;
+      if (cfg.turnSound) audioCtx(); // this tap is what lets the page play it
+      turnAlert('go', { title: 'Your turn to hit (test)', body: 'This is how the war board tells you it\'s your turn.', url: '', tag: `mentat-turn-test-${Date.now()}` });
+      return;
+    }
+    if (what === 'turnsettings') { a.disabled = false; if (EMBED && EMBED.openAlertSettings) EMBED.openAlertSettings(); return; }
     if (what === 'checkupdate') {
       await load();
       toast(updateReady() ? `Update available: ${latestVersion()}.` : `You have the newest version (${VERSION}).`);
@@ -2510,6 +2623,7 @@ function mentatHub(tool) {
     if (e.target.id === 'osort2') { cfg.osort2 = e.target.value; cfg.odir2 = 1; saveCfg(); render(true); }
     if (e.target.id === 'esort') { cfg.sort = e.target.value; cfg.dir = 1; saveCfg(); render(true); }
     if (e.target.id === 'esort2') { cfg.sort2 = e.target.value; cfg.dir2 = 1; saveCfg(); render(true); }
+    if (e.target.id === 'turnsoon') { cfg.turnSoon = Number(e.target.value) || 0; saveCfg(); }
     const hd = e.target.closest('[data-hide]');
     if (hd) { cfg.hide = { ...(cfg.hide || {}), [hd.dataset.hide]: !hd.checked }; saveCfg(); render(true); }
     const s = e.target.closest('[data-set]');
@@ -2536,10 +2650,17 @@ function mentatHub(tool) {
   let lastLoad = 0;
   function start() {
     if (timer) return;
-    // Every 3 s with the board open, every 15 s closed (for the button), paused in the background.
+    // Every 3 s with the board open, every 15 s closed (for the button). In the background only for
+    // your-turn alerts: the queue alone, every 15 s while you're in it, else each minute (to see a
+    // lead add you or a chain start).
     timer = setInterval(() => {
       if (!session) return;
-      if (away()) { if (EMBED) energyTick(); return; } // in Mentat energy sharing goes on with the tab closed
+      if (away()) {
+        if (EMBED) energyTick(); // in Mentat energy sharing goes on with the tab closed
+        const wantsSound = EMBED || cfg.turnSound || cfg.turnNotify; // vibrating needs the page on show
+        if (wantsSound && turnWanted() && Date.now() - lastLoad >= (myEntryAt() >= 0 ? 15 : 60) * SEC - 200) { lastLoad = Date.now(); load(); }
+        return;
+      }
       const every = panel.hidden && !(cfg.attackLight && onAttackPage()) ? 15 * SEC : 3 * SEC;
       if (Date.now() - lastLoad >= every - 200) { lastLoad = Date.now(); load(); }
       ffsTick();
@@ -2549,7 +2670,7 @@ function mentatHub(tool) {
       energyTick();
       energyPopup();
     }, 1000);
-    ticker = setInterval(() => { renderFab(); embedBadge(); renderLight(); tickTimes(); }, 1000);
+    ticker = setInterval(() => { renderFab(); embedBadge(); renderLight(); tickTimes(); turnCheck(); }, 1000);
     document.addEventListener('visibilitychange', () => { if (!away() && session) { lastLoad = Date.now(); load(); } });
   }
 

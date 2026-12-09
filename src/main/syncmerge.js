@@ -22,6 +22,7 @@ const SYNC_UNITS = [
   'gamble.log', 'gamble.session',
   'planner.items', 'planner.days',
   'war.watchId', 'war.interval', 'war.live', 'war.pinned', 'research.watchId',
+  'war.turnSound', 'war.turnTone', 'war.turnVolume', 'war.turnDesktop', 'war.turnSoon',
   'ffscouter.intervalHours', 'scout.spread',
   // FFScouter Premium's end (from any device's key check) and the end date already reminded about,
   // so the 24-hour reminder shows once across all your devices (core.js premiumReminder).

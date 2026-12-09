@@ -29,7 +29,9 @@ const DEFAULTS = {
   // and when Torn's own events start. cache / reminded: this device's copy of Torn's calendar and wars.
   calendar: { remind: 15, tornAlerts: false, cache: null, reminded: {} },
   // live: seconds between enemy refreshes while you watch the War tab during a war (0 = off)
-  war: { watchId: 0, interval: 30, pinned: [], live: 3 },
+  // turn*: the war board's your-turn alerts (the hit queue; warboard.turn in core.js): sound, its tone
+  // and volume, a desktop popup, and a heads-up that many seconds before (0 = off).
+  war: { watchId: 0, interval: 30, pinned: [], live: 3, turnSound: true, turnTone: 'rise', turnVolume: 0.8, turnDesktop: true, turnSoon: 0 },
   // Scouting (activity + war records of the factions around your rank). On this PC it's off
   // unless turned on; a sync server always scouts.
   scout: { enabled: false, perMinute: 6, spread: 1 },
@@ -68,6 +70,9 @@ const SETTABLE = {
   },
   'war.interval': num(15, 300),
   'war.live': v => [0, 3, 5, 10].includes(v),
+  'war.turnSound': bool, 'war.turnDesktop': bool, 'war.turnVolume': num(0, 1),
+  'war.turnTone': v => typeof v === 'string' && /^[a-z]{1,20}$/.test(v),
+  'war.turnSoon': v => [0, 15, 30, 60, 120].includes(v),
   'ui.openTornOnStart': bool, 'ui.closeToTray': bool, 'ui.clock24': bool, 'ui.avatars': bool, 'ui.clockThird': bool, 'ui.browserClocks': bool,
   'ui.clockZone': v => typeof v === 'string' && TIME_ZONES.has(v),
   'ui.popupStyle': oneOf('windows', 'app'), 'ui.popupSeconds': num(0, 600),
@@ -175,7 +180,7 @@ for (const k of Object.keys(DEFAULTS.user.notify)) SETTABLE[`user.notify.${k}`] 
 // Urgent popups (notify.js / popups.js): a large card in the middle of the screen that stays until you
 // dismiss or snooze it and repeats its sound. Chosen per kind of notification (all off by default);
 // planned items and custom alerts can also choose for themselves. Synced.
-DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false };
+DEFAULTS.ui.urgent = { trip: false, plan: false, energy: false, nerve: false, drug: false, booster: false, medical: false, travel: false, hospital: false, events: false, messages: false, chain: false, targets: false, market: false, calendar: false, warturn: false };
 DEFAULTS.ui.urgentSound = 'doorbell';
 DEFAULTS.ui.urgentRepeat = 30; // seconds between repeats of the sound (0 = once); stops after 10 minutes
 for (const k of Object.keys(DEFAULTS.ui.urgent)) SETTABLE[`ui.urgent.${k}`] = bool;

@@ -57,6 +57,17 @@ function wbLoad() {
       setTimeout(() => { const g = document.getElementById('set-integrations'); if (g) g.scrollIntoView({ block: 'start' }); }, 50);
     },
     badge: b => { wbBadge = b; },
+    // Your-turn alerts: the board times them, the app's alerts tell you (Settings → Notifications →
+    // War board). Only the tools window alerts, so a popped-out War page doesn't double them.
+    turnOn: wbTurnOn,
+    alertHere: () => !NAV_POP,
+    turnSoon: () => Number(((S.settings || {}).war || {}).turnSoon) || 0,
+    turnAlert: (kind, title, body, url) => cmd('warboard.turn', kind, title, body, url),
+    openAlertSettings: () => {
+      showPanel('settings');
+      cmd('settings.set', 'ui.panel', 'settings');
+      setTimeout(() => { const g = document.getElementById('set-warboard'); if (g) g.scrollIntoView({ block: 'start' }); }, 50);
+    },
   };
   const el = document.createElement('script');
   el.src = WB_SRC;
@@ -74,12 +85,27 @@ function renderWarboard() {
 }
 document.addEventListener('visibilitychange', () => { if (wbLoaded) renderWarboard(); });
 
-// At start in the tools window: load it in the background when energy sharing is on.
+// Any your-turn alert on (synced settings).
+function wbTurnOn() {
+  const st = S.settings || {};
+  const w = st.war || {};
+  return !!(w.turnSound || w.turnDesktop || (st.ui && st.ui.urgent && st.ui.urgent.warturn));
+}
+
+// In the tools window: load it in the background when energy sharing is on, or when your-turn
+// alerts are on and you're signed in to a Mentat server (checked again each half minute, so a later
+// sign-in or setting counts too).
 (function wbAutoStart() {
   if (NAV_POP) return;
   let cfg = null;
   try { cfg = JSON.parse(localStorage.getItem('mentat.war.cfg') || 'null'); } catch (e) { cfg = null; }
-  if (cfg && cfg.shareE) setTimeout(wbLoad, 3000);
+  const check = () => {
+    if (wbLoaded) return;
+    const signedIn = !!(S.features && S.features.sync && S.features.sync.me);
+    if ((cfg && cfg.shareE) || (signedIn && wbTurnOn())) wbLoad();
+    if (!wbLoaded) setTimeout(check, 30000);
+  };
+  setTimeout(check, 3000);
 })();
 
 // The pop-out bubble's badge (app.js popBadge).
