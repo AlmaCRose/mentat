@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.19
+// @version      1.0.20
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.13 ========
+// ======== Mentat war board 1.1.14 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.13';
+  const VERSION = '1.1.14';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -995,7 +995,7 @@ function mentatHub(tool) {
     } else if (board && board.attacks) b.attacks = board.attacks;
     if (b.help) for (const h of b.help) h.at = L(h.at);
     else if (board && board.help) b.help = board.help;
-    if (b.fights) for (const f of b.fights) f.at = L(f.at);
+    if (b.fights) for (const f of b.fights) { f.at = L(f.at); if (f.hosp) f.hosp = L(f.hosp); }
     else if (board && board.fights) b.fights = board.fights;
     if (b.claims) localClaims(b.claims, skew);
     else if (board && board.claims) b.claims = board.claims;
@@ -2094,7 +2094,16 @@ function mentatHub(tool) {
     // Members on an attack page now (their boards say so; Torn doesn't list fights in progress). Someone
     // asking for help shows as that instead.
     const asking = new Set(help.map(h => h.by));
-    const fights = (board.fights || []).filter(f => !asking.has(f.by));
+    // Only while their target is out of hospital (the user's request, 2026-12-10): on the attack page of
+    // someone in hospital is waiting, not attacking. The board's own enemy list if it has them (Live
+    // keeps it fresher), else the server's reading; not known yet = shown.
+    const now = Date.now();
+    const hospUntil = f => {
+      const m = board.enemy && board.enemy.members && board.enemy.members.find(x => x.id === f.target);
+      if (m) return m.state === 'Hospital' ? m.until || 0 : 0;
+      return f.hosp || 0;
+    };
+    const fights = (board.fights || []).filter(f => !asking.has(f.by) && !(hospUntil(f) > now));
     if (!A && !help.length && !fights.length) return '';
     const show = ['out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'all';
     const open = cfg.atkOpen !== false;

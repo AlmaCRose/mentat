@@ -549,7 +549,40 @@ async function run(file) {
   queue.ownId = () => members.factionId();
   queue.useFeed(feed);
   feed.add(liveAttacks.rider(() => claims.byTarget.size > 0));
-  queue.fast = now => liveAttacks.wanted(now) || liveAttacks.fightsList(now).length > 0; // Live attacks every 3 s: the chain read it rides on goes to 3 s
+  queue.fast = now => liveAttacks.wanted(now) || liveAttacks.fightsList(now).length > 0;
+  // Is a fight's target in hospital? (the user's request, 2026-12-10: someone on the attack page of a
+  // player in hospital is waiting, not attacking.) From what the server already reads (the enemy's
+  // members, the hit queue's targets), else one read of their profile, kept a minute.
+  const fightTargets = new Map(); // id -> { state, until (ms), at }
+  let ftBusy = false, ftLast = 0;
+  const targetHosp = (id, now = Date.now()) => {
+    const en = war.state.enemy;
+    const em = en && en.fetchedAt && now - en.fetchedAt < 90e3 ? (en.members || []).find(m => m.id === id) : null;
+    const q = queue.targets.get(id);
+    const c = fightTargets.get(id);
+    const st = em || (q && now - q.fetchedAt < 30e3 ? q : null) || (c && now - c.at < 60e3 ? c : null);
+    if (!st) return null;
+    return st.state === 'Hospital' && st.until > now ? st.until : 0;
+  };
+  // Their name (the user's request, 2026-12-10: names, not ID numbers), from the same reads: no extra calls.
+  const targetName = id => {
+    const en = war.state.enemy;
+    const em = en && (en.members || []).find(m => m.id === id);
+    const q = queue.targets.get(id);
+    const c = fightTargets.get(id);
+    return (em && em.name) || (q && q.name) || (c && c.name) || '';
+  };
+  const fightTargetsTick = now => {
+    if (ftBusy || now - ftLast < 2000 || !api.hasKey()) return;
+    const want = liveAttacks.fightsList(now).map(f => f.target).find(id => targetHosp(id, now) === null);
+    if (!want) return;
+    ftBusy = true;
+    ftLast = now;
+    api.request(`/v2/user/${want}/basic?striptags=true&timestamp=${Math.floor(now / 1000)}`, { soft: [6, 7], priority: 5 })
+      .then(d => { const p = (d && d.profile) || {}; const st = p.status || {}; fightTargets.set(want, { name: p.name || '', state: st.state || '', until: (st.until || 0) * 1000, at: Date.now() }); })
+      .catch(e => { if (e.kind === 'soft') fightTargets.set(want, { name: '', state: '', until: 0, at: Date.now() }); })
+      .finally(() => { ftBusy = false; if (fightTargets.size > 500) fightTargets.clear(); });
+  }; // Live attacks every 3 s: the chain read it rides on goes to 3 s
   claims.feedOwns = true;
   war.feedOwns = true;
   feed.add({ sel: 'wars', due: now => war.warsDue(now), take: (d, now) => war.takeWars(d, now), fail: (e, now) => war.failWars(e, now) });
@@ -938,6 +971,7 @@ async function run(file) {
     try { queue.tick(now); } catch (e) { log('Hit queue error:', e.stack || e.message); }
     try { queueDibs(now); } catch (e) { log('Queue dibs error:', e.stack || e.message); }
     try { feed.tick(now); } catch (e) { log('Faction feed error:', e.stack || e.message); }
+    try { fightTargetsTick(now); } catch (e) { log('Fight targets error:', e.message); }
     try { claims.tick(now); } catch (e) { log('Dibs error:', e.stack || e.message); }
     try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Dibs/Queue Tracker error:', e.message); }
     try {
@@ -1448,8 +1482,10 @@ async function run(file) {
         claims: lite ? null : claims.list(),
         // The faction's attacks (?atk=<rev the board has>, sent while its Queue tab is open).
         attacks: !lite && url.searchParams.has('atk') ? (liveAttacks.want(), liveAttacks.view(url.searchParams.get('atk'))) : null,
-        help: lite ? null : liveAttacks.helpList(), // who's asking for help on an attack page
-        fights: lite ? null : liveAttacks.fightsList(), // who's on an attack page now (?fight= from their boards)
+        help: lite ? null : liveAttacks.helpList().map(h => ({ ...h, tname: h.tname || targetName(h.target) })), // who's asking for help on an attack page
+        // Who's on an attack page now (?fight= from their boards), with their target's hospital release
+        // (hosp: ms, 0 = out, null = not known yet): the board shows only those whose target is out.
+        fights: lite ? null : liveAttacks.fightsList().map(f => ({ ...f, tname: f.tname || targetName(f.target), hosp: targetHosp(f.target) })),
         medDeals: lite ? null : medDeals.list().deals,
         queue: queue.view(),
         notices: queue.noticesFor(who.pid), // for this person only: e.g. taken off the queue

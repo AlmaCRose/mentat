@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.13
+// @version      1.1.14
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.13';
+  const VERSION = '1.1.14';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -987,7 +987,7 @@
     } else if (board && board.attacks) b.attacks = board.attacks;
     if (b.help) for (const h of b.help) h.at = L(h.at);
     else if (board && board.help) b.help = board.help;
-    if (b.fights) for (const f of b.fights) f.at = L(f.at);
+    if (b.fights) for (const f of b.fights) { f.at = L(f.at); if (f.hosp) f.hosp = L(f.hosp); }
     else if (board && board.fights) b.fights = board.fights;
     if (b.claims) localClaims(b.claims, skew);
     else if (board && board.claims) b.claims = board.claims;
@@ -2086,7 +2086,16 @@
     // Members on an attack page now (their boards say so; Torn doesn't list fights in progress). Someone
     // asking for help shows as that instead.
     const asking = new Set(help.map(h => h.by));
-    const fights = (board.fights || []).filter(f => !asking.has(f.by));
+    // Only while their target is out of hospital (the user's request, 2026-12-10): on the attack page of
+    // someone in hospital is waiting, not attacking. The board's own enemy list if it has them (Live
+    // keeps it fresher), else the server's reading; not known yet = shown.
+    const now = Date.now();
+    const hospUntil = f => {
+      const m = board.enemy && board.enemy.members && board.enemy.members.find(x => x.id === f.target);
+      if (m) return m.state === 'Hospital' ? m.until || 0 : 0;
+      return f.hosp || 0;
+    };
+    const fights = (board.fights || []).filter(f => !asking.has(f.by) && !(hospUntil(f) > now));
     if (!A && !help.length && !fights.length) return '';
     const show = ['out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'all';
     const open = cfg.atkOpen !== false;
