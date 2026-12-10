@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.14
+// @version      1.1.15
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.14';
+  const VERSION = '1.1.15';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -255,10 +255,12 @@
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, atkShow: 'all', atkOpen: true, helpBtn: true, shareFight: true, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, atkShow: 'live', atkOpen: true, helpBtn: true, shareFight: true, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
   if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
   if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
   const saveCfg = () => store.set('cfg', cfg);
+  // Live attacks opens on its new Live tab once (the user's request, 2026-12-10), whatever was picked before.
+  if (!cfg.atkLiveTab) { cfg.atkShow = 'live'; cfg.atkLiveTab = true; saveCfg(); }
 
   // ---- HTTP to the Mentat server: Torn PDA's handler, Tampermonkey's, or fetch ----
   function gmRequest(method, url, headers, data) {
@@ -2097,7 +2099,9 @@
     };
     const fights = (board.fights || []).filter(f => !asking.has(f.by) && !(hospUntil(f) > now));
     if (!A && !help.length && !fights.length) return '';
-    const show = ['out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'all';
+    // Tabs (the user's request, 2026-12-10): Live = fights going on now (asking for help, attacking);
+    // All / Ours / Against us = the finished attacks from the attack log.
+    const show = ['live', 'all', 'out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'live';
     const open = cfg.atkOpen !== false;
     const title = `<h3 class="atkh"><button data-act="atktoggle" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'}"><span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span> Live attacks</button>${fights.length ? ` <span class="pill fightc">${fights.length} attacking</span>` : ''}${help.length ? ` <span class="pill helpc">${help.length} asking for help</span>` : ''}</h3>`;
     if (!open) return `<div class="atkbox">${title}</div>`;
@@ -2107,9 +2111,10 @@
       : `<a class="btn primary ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${h.target}" title="Join the fight on ${esc(h.tname || h.target)}">Assist</a>`}</li>`).join('');
     const fightRows = fights.map(f => `<li class="fight"><span class="t">${agoS(f.at)}</span><span><b>${f.by === board.me.id ? 'You' : esc(f.name)}</b> attacking <a href="https://www.torn.com/profiles.php?XID=${f.target}">${esc(f.tname || `[${f.target}]`)}</a></span>${f.by === board.me.id ? '' : `<a class="btn ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${f.target}" title="Join the fight on ${esc(f.tname || f.target)}">Assist</a>`}</li>`).join('');
     const topRows = helpRows + fightRows;
-    if (!A) return `<div class="atkbox">${title}<ul class="atk">${topRows}</ul></div>`;
-    const head = `${title}<div class="filters" role="group" aria-label="Which attacks">${[['all', 'All'], ['out', 'Ours'], ['in', 'Against us']].map(([v, l]) => `<button data-act="atkshow" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>`;
-    if (A.status === 'denied') return `<div class="atkbox">${head}${topRows ? `<ul class="atk">${topRows}</ul>` : ''}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
+    const head = `${title}<div class="filters" role="group" aria-label="Which attacks">${[['live', 'Live'], ['all', 'All'], ['out', 'Ours'], ['in', 'Against us']].map(([v, l]) => `<button data-act="atkshow" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>`;
+    if (show === 'live') return `<div class="atkbox">${head}${topRows ? `<ul class="atk">${topRows}</ul>` : '<p class="muted">Nobody is attacking right now.</p>'}</div>`;
+    if (!A) return `<div class="atkbox">${head}<p class="muted">Reading…</p></div>`;
+    if (A.status === 'denied') return `<div class="atkbox">${head}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
     const who = p => (p ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}">${esc(p.name)}</a>` : '<span class="muted">Someone</span>');
     // The 10 newest only (the user's request, 2026-12-10: finished attacks stayed on for hours).
     const rows = (A.list || []).filter(x => show === 'all' || x.dir === show).slice(0, 10).map(x => {
@@ -2118,7 +2123,7 @@
       const other = x.dir === 'out' ? x.d : x.dir === 'in' ? x.a : null;
       return `<li class="${x.dir}" title="${esc(`${tct(x.t)} TCT${x.ff ? ` · fair fight ${x.ff.toFixed(2)}` : ''}`)}"><span class="t">${agoS(x.t)}</span><span>${who(x.a)} → ${who(x.d)}${other && other.fn ? ` <span class="small">${esc(other.fn)}</span>` : ''}</span><span class="${tone}">${esc(x.r)}</span>${x.dir === 'out' && x.rg ? `<span class="small">+${x.rg.toFixed(2)}</span>` : ''}${x.ch ? `<span class="small">#${num(x.ch)}</span>` : ''}${x.rw ? '<span class="pill rw" title="Ranked war">RW</span>' : ''}${atkButton(x)}</li>`;
     }).join('');
-    return `<div class="atkbox">${head}${topRows ? `<ul class="atk">${topRows}</ul>` : ''}${rows ? `<ul class="atk">${rows}</ul>` : `<p class="muted">${A.status ? 'None in the last 6 hours.' : 'Reading…'}</p>`}
+    return `<div class="atkbox">${head}${rows ? `<ul class="atk">${rows}</ul>` : `<p class="muted">${A.status ? 'None in the last 6 hours.' : 'Reading…'}</p>`}
       <p class="small muted" style="margin:4px 0 0">Shown once they end${A.at ? ` · read ${agoS(A.at)} ago` : ''}</p></div>`;
   }
 
