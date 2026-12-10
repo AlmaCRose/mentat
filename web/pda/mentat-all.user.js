@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.16
+// @version      1.0.17
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.9 ========
+// ======== Mentat war board 1.1.11 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.9';
+  const VERSION = '1.1.11';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -263,7 +263,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, atkShow: 'all', atkOpen: true, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, atkShow: 'all', atkOpen: true, helpBtn: true, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
   if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
   if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
   const saveCfg = () => store.set('cfg', cfg);
@@ -688,6 +688,11 @@ function mentatHub(tool) {
     ul.atk li.out { box-shadow: inset 3px 0 0 #5fc94f; } ul.atk li.in { box-shadow: inset 3px 0 0 #c4554e; }
     ul.atk .t { min-width: 30px; color: #c4b8a8; font-variant-numeric: tabular-nums; }
     ul.atk a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
+    ul.atk li.helpme { box-shadow: inset 3px 0 0 #ff9f1a; background: rgba(224,145,45,.16); border-radius: 4px; }
+    ul.atk .ab { margin-left: auto; min-height: 0; padding: 2px 10px; font-size: 12px; }
+    .pill.helpc { background: #e0912d; color: #1a1714; font-size: 11px; text-transform: none; letter-spacing: 0; }
+    ul.atk a.ab { margin-left: auto; min-height: 0; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+    ul.atk a.ab.primary { color: #fff; }
     .pill.rw { background: #7a2f2a; color: #fff; }
     .atkbox { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid #3a342c; }
     h3.atkh { margin-top: 0; }
@@ -742,6 +747,13 @@ function mentatHub(tool) {
       display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; border: 2px solid #e5534b; background: #3a1512; color: #fff;
       box-shadow: 0 8px 28px rgba(0,0,0,.6); font: 14px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
     .light[hidden] { display: none; }
+    .helpbtn { position: fixed; z-index: 3; left: 50%; top: 8px; transform: translateX(-50%); pointer-events: auto; cursor: pointer; padding: 8px 18px; border-radius: 20px;
+      border: 2px solid #e0912d; background: #3a2a10; color: #ffe3b5; font: 600 14px/1.2 -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.55); -webkit-tap-highlight-color: transparent; }
+    .helpbtn[hidden] { display: none; }
+    .helpbtn.on { border-color: #ff3b30; background: #45201d; color: #ffd9d6; animation: helpp 1.4s ease-in-out infinite; }
+    .helpbtn:disabled { opacity: .6; }
+    @keyframes helpp { 50% { box-shadow: 0 0 16px 4px rgba(255,59,48,.55); } }
+    @media (prefers-reduced-motion: reduce) { .helpbtn.on { animation: none; } }
     .light .lamp { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 14px 4px rgba(255,59,48,.75); animation: lamp 1s ease-in-out infinite; }
     .light b { display: block; font-size: 17px; letter-spacing: .01em; }
     .light .sub { color: #ffd9d6; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -840,7 +852,7 @@ function mentatHub(tool) {
     :host(.embed) .bad, :host(.embed) .err { color: var(--pill-bad); } :host(.embed) .info { color: var(--pill-info); }
     :host(.embed) .q li, :host(.embed) .enemy li, :host(.embed) .settings label, :host(.embed) .tos th, :host(.embed) .tos td { border-bottom-color: var(--row-line); }
     :host(.embed) .q li.mine { background: var(--row-me); }
-    :host(.embed) .atkbox { border-bottom-color: var(--line); } :host(.embed) ul.atk li { border-bottom-color: var(--row-line); } :host(.embed) ul.atk a { color: var(--text); } :host(.embed) ul.atk .t { color: var(--muted); }
+    :host(.embed) .atkbox { border-bottom-color: var(--line); } :host(.embed) ul.atk li { border-bottom-color: var(--row-line); } :host(.embed) ul.atk a { color: var(--text); } :host(.embed) ul.atk a.ab.primary { color: var(--on-accent); } :host(.embed) ul.atk .t { color: var(--muted); }
     :host(.embed) .enemy li.claimed { border-left-color: var(--accent); }
     :host(.embed) .dot { background: var(--muted); }
     :host(.embed) .ffs, :host(.embed) .tag.pos { background: var(--bg-4); color: var(--text); }
@@ -975,6 +987,8 @@ function mentatHub(tool) {
       if (b.attacks.list) for (const x of b.attacks.list) x.t = (x.e || x.s) * SEC + skew;
       else if (board && board.attacks && board.attacks.list) b.attacks.list = board.attacks.list;
     } else if (board && board.attacks) b.attacks = board.attacks;
+    if (b.help) for (const h of b.help) h.at = L(h.at);
+    else if (board && board.help) b.help = board.help;
     if (b.claims) localClaims(b.claims, skew);
     else if (board && board.claims) b.claims = board.claims;
     if (!b.medDeals && board && board.medDeals) b.medDeals = board.medDeals;
@@ -1490,8 +1504,57 @@ function mentatHub(tool) {
     bonusBox.dataset.n = String(n);
   }
 
+  // ---- Ask for help (the user's request, 2026-12-10) ----
+  // On an attack page: asks the faction to join your fight (the target is the user2ID in the address;
+  // nothing on the page is read). It shows at the top of everyone's Live attacks with an Assist button
+  // until your attack on them ends (the attack log says so), you cancel, or 5 minutes pass.
+  const helpBtn = document.createElement('button');
+  helpBtn.type = 'button';
+  helpBtn.className = 'helpbtn';
+  helpBtn.hidden = true;
+  root.appendChild(helpBtn);
+  let helpBusy = false;
+  const attackTarget = () => (onAttackPage() ? Number(new URL(location.href).searchParams.get('user2ID')) || 0 : 0);
+  const myHelp = () => (board && board.me ? (board.help || []).find(h => h.by === board.me.id) : null) || null;
+  function renderHelp() {
+    const target = attackTarget();
+    if (EMBED || !session || !board || !target || cfg.helpBtn === false) { helpBtn.hidden = true; return; }
+    const h = myHelp();
+    const on = !!(h && h.target === target);
+    const secs = on ? Math.max(0, Math.round((Date.now() - h.at) / SEC)) : 0;
+    helpBtn.hidden = false;
+    helpBtn.classList.toggle('on', on);
+    helpBtn.setAttribute('aria-pressed', String(on));
+    helpBtn.textContent = on ? `Help asked ${secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m`} ago · Cancel` : 'Ask for help';
+    const lr = light.hidden ? null : light.getBoundingClientRect();
+    const br = bonusBox.hidden ? null : bonusBox.getBoundingClientRect();
+    helpBtn.style.top = `${Math.round(Math.max(lr ? lr.bottom + 6 : 8, br ? br.bottom + 6 : 8))}px`;
+  }
+  async function askHelp(on, target) {
+    if (helpBusy) return;
+    helpBusy = true;
+    helpBtn.disabled = true;
+    try {
+      const r = await server('POST', 'war/help', { target, on }, session);
+      if (r.status === 200 && r.json) {
+        board.help = (r.json.help || []).map(h => ({ ...h, at: h.at + (board.skew || 0) }));
+        toast(on ? 'Asked the faction for help.' : 'Help request cancelled.');
+      } else toast((r.json && r.json.error) || (r.status === 404 ? 'Your Mentat server needs an update for this.' : "Couldn't ask for help."));
+    } catch (e) { toast("Can't reach the Mentat server."); }
+    helpBusy = false;
+    helpBtn.disabled = false;
+    renderHelp();
+    render();
+  }
+  helpBtn.addEventListener('click', () => {
+    const target = attackTarget();
+    const h = myHelp();
+    if (target) askHelp(!(h && h.target === target), target);
+  });
+
   function renderLight() {
     renderBonus();
+    try { renderHelp(); } catch (e) { /* next second */ }
     const show = (cls, title, sub) => {
       light.hidden = false;
       light.className = `light ${cls}${cfg.lightSmall ? ' small' : ''}`;
@@ -2009,23 +2072,37 @@ function mentatHub(tool) {
   // has ended, so that's when it shows. At the top of the tab; collapsed, it isn't read (cfg.atkOpen).
   const ATK_WIN = new Set(['Attacked', 'Mugged', 'Hospitalized', 'Arrested', 'Looted', 'Special', 'Bounty']);
   const agoS = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / SEC)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
+  // Ours: Assist (hit the same enemy). Against us: Attack whoever hit us (not shown when they were
+  // stealthed: Torn doesn't say who). The user's request, 2026-12-10.
+  function atkButton(x) {
+    const id = x.dir === 'out' ? x.d && x.d.id : x.dir === 'in' ? x.a && x.a.id : 0;
+    if (!id) return '';
+    const name = x.dir === 'out' ? x.d.name : x.a.name;
+    return `<a class="btn ${x.dir === 'in' ? 'primary' : ''} ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="${x.dir === 'out' ? 'Attack' : 'Attack back'}: ${esc(name)}">${x.dir === 'out' ? 'Assist' : 'Attack'}</a>`;
+  }
   function liveAttacksHtml() {
     const A = board.attacks;
-    if (!A) return '';
+    const help = board.help || [];
+    if (!A && !help.length) return '';
     const show = ['out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'all';
     const open = cfg.atkOpen !== false;
-    const title = `<h3 class="atkh"><button data-act="atktoggle" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'}"><span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span> Live attacks</button></h3>`;
+    const title = `<h3 class="atkh"><button data-act="atktoggle" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'}"><span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span> Live attacks</button>${help.length ? ` <span class="pill helpc">${help.length} asking for help</span>` : ''}</h3>`;
     if (!open) return `<div class="atkbox">${title}</div>`;
+    // Members asking for help, first (their fight is still going: Assist joins it).
+    const helpRows = help.map(h => `<li class="helpme"><span class="t">${agoS(h.at)}</span><span><b>${h.by === board.me.id ? 'You' : esc(h.name)}</b> ${h.by === board.me.id ? 'asked' : 'needs'} help on <a href="https://www.torn.com/profiles.php?XID=${h.target}">${esc(h.tname || `[${h.target}]`)}</a></span>${h.by === board.me.id
+      ? '<button class="btn ab" data-act="helpcancel">Cancel</button>'
+      : `<a class="btn primary ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${h.target}" title="Join the fight on ${esc(h.tname || h.target)}">Assist</a>`}</li>`).join('');
+    if (!A) return `<div class="atkbox">${title}<ul class="atk">${helpRows}</ul></div>`;
     const head = `${title}<div class="filters" role="group" aria-label="Which attacks">${[['all', 'All'], ['out', 'Ours'], ['in', 'Against us']].map(([v, l]) => `<button data-act="atkshow" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>`;
-    if (A.status === 'denied') return `<div class="atkbox">${head}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
+    if (A.status === 'denied') return `<div class="atkbox">${head}${helpRows ? `<ul class="atk">${helpRows}</ul>` : ''}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
     const who = p => (p ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}">${esc(p.name)}</a>` : '<span class="muted">Someone</span>');
     const rows = (A.list || []).filter(x => show === 'all' || x.dir === show).slice(0, 25).map(x => {
       const won = ATK_WIN.has(x.r);
       const tone = x.dir === 'in' ? (won ? 'bad' : 'ok') : won ? 'ok' : 'warn';
       const other = x.dir === 'out' ? x.d : x.dir === 'in' ? x.a : null;
-      return `<li class="${x.dir}" title="${esc(`${tct(x.t)} TCT${x.ff ? ` · fair fight ${x.ff.toFixed(2)}` : ''}`)}"><span class="t">${agoS(x.t)}</span><span>${who(x.a)} → ${who(x.d)}${other && other.fn ? ` <span class="small">${esc(other.fn)}</span>` : ''}</span><span class="${tone}">${esc(x.r)}</span>${x.dir === 'out' && x.rg ? `<span class="small">+${x.rg.toFixed(2)}</span>` : ''}${x.ch ? `<span class="small">#${num(x.ch)}</span>` : ''}${x.rw ? '<span class="pill rw" title="Ranked war">RW</span>' : ''}</li>`;
+      return `<li class="${x.dir}" title="${esc(`${tct(x.t)} TCT${x.ff ? ` · fair fight ${x.ff.toFixed(2)}` : ''}`)}"><span class="t">${agoS(x.t)}</span><span>${who(x.a)} → ${who(x.d)}${other && other.fn ? ` <span class="small">${esc(other.fn)}</span>` : ''}</span><span class="${tone}">${esc(x.r)}</span>${x.dir === 'out' && x.rg ? `<span class="small">+${x.rg.toFixed(2)}</span>` : ''}${x.ch ? `<span class="small">#${num(x.ch)}</span>` : ''}${x.rw ? '<span class="pill rw" title="Ranked war">RW</span>' : ''}${atkButton(x)}</li>`;
     }).join('');
-    return `<div class="atkbox">${head}${rows ? `<ul class="atk">${rows}</ul>` : `<p class="muted">${A.status ? 'None in the last 6 hours.' : 'Reading…'}</p>`}
+    return `<div class="atkbox">${head}${helpRows ? `<ul class="atk">${helpRows}</ul>` : ''}${rows ? `<ul class="atk">${rows}</ul>` : `<p class="muted">${A.status ? 'None in the last 6 hours.' : 'Reading…'}</p>`}
       <p class="small muted" style="margin:4px 0 0">Shown once they end${A.at ? ` · read ${agoS(A.at)} ago` : ''}</p></div>`;
   }
 
@@ -2457,6 +2534,7 @@ function mentatHub(tool) {
       <p class="muted" style="margin-top:0">${me && me.name ? `Signed in as ${esc(me.name)}` : ''}${me && me.faction && me.faction.name ? ` · ${esc(me.faction.name)}` : ''}${EMBED ? `${me && me.name ? ' · ' : ''}Uses Mentat's sign-in to your faction's server and the API key saved in Mentat.` : ''}</p>
       ${turnSettingsHtml()}
       ${EMBED ? '' : `<label><input type="checkbox" data-set="attackLight" ${cfg.attackLight ? 'checked' : ''}> On attack pages, show a red light when it isn't my turn (green when it is)</label>`}
+      ${EMBED ? '' : `<label><input type="checkbox" data-set="helpBtn" ${cfg.helpBtn !== false ? 'checked' : ''}> On attack pages, show Ask for help</label>`}
       ${energySettingsHtml()}
       ${!EMBED && !pdaKey && liveKey ? "<p class=\"small\">This device keeps the API key you signed in with, for Live, energy sharing and your stats. It's only sent to api.torn.com. Signing out removes it.</p>" : ''}
       ${leadsHtml()}
@@ -2605,6 +2683,7 @@ function mentatHub(tool) {
     }
     if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
+    if (what === 'helpcancel') { const h = myHelp(); if (h) askHelp(false, h.target); return; }
     if (what === 'atkshow') { cfg.atkShow = a.dataset.v; saveCfg(); return render(true); }
     if (what === 'atktoggle') { cfg.atkOpen = cfg.atkOpen === false; saveCfg(); render(true); if (cfg.atkOpen) { lastLoad = Date.now(); load(); } return; }
     if (what === 'dibsclear') return act('war/claims', { target: Number(a.dataset.target), clear: true });

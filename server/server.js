@@ -93,7 +93,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts)$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -549,6 +549,7 @@ async function run(file) {
   queue.ownId = () => members.factionId();
   queue.useFeed(feed);
   feed.add(liveAttacks.rider(() => claims.byTarget.size > 0));
+  queue.fast = now => liveAttacks.wanted(now); // Live attacks every 3 s: the chain read it rides on goes to 3 s
   claims.feedOwns = true;
   war.feedOwns = true;
   feed.add({ sel: 'wars', due: now => war.warsDue(now), take: (d, now) => war.takeWars(d, now), fail: (e, now) => war.failWars(e, now) });
@@ -1439,6 +1440,7 @@ async function run(file) {
         claims: lite ? null : claims.list(),
         // The faction's attacks (?atk=<rev the board has>, sent while its Queue tab is open).
         attacks: !lite && url.searchParams.has('atk') ? (liveAttacks.want(), liveAttacks.view(url.searchParams.get('atk'))) : null,
+        help: lite ? null : liveAttacks.helpList(), // who's asking for help on an attack page
         medDeals: lite ? null : medDeals.list().deals,
         queue: queue.view(),
         notices: queue.noticesFor(who.pid), // for this person only: e.g. taken off the queue
@@ -1535,6 +1537,24 @@ async function run(file) {
       }
     }
     // Energy sharing (opt-in): a member's own reading, or { off: true } to stop and delete it.
+    // Ask for help (the war board on an attack page): { target, on }. Shown at the top of Live attacks.
+    if (route === 'war/help' && req.method === 'POST') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key first.' });
+      const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
+      try {
+        const body = await readBody(req);
+        if (body.on === false) liveAttacks.cancel(who.pid);
+        else {
+          const t = Number(body.target);
+          const m = war.state.enemy && (war.state.enemy.members || []).find(x => x.id === t);
+          const q = queue.targets.get(t);
+          liveAttacks.ask(who.pid, name, t, (m && m.name) || (q && q.name) || '');
+        }
+        return send(req, res, 200, { help: liveAttacks.helpList() });
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+    }
     if (route === 'war/energy' && req.method === 'POST') {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to share energy.' });
       const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;

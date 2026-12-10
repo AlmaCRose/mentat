@@ -82,6 +82,7 @@ class HitQueue {
     this.feed = null;
     this.ownId = () => 0;
     this.atk = null; // { at, seen: Set of attack ids } from the attack log
+    this.fast = () => false; // read every 3 s (server.js: someone has Live attacks open, which rides along)
     this.busy = false;
     this.rev = 0;
     this.noFaction = false;
@@ -345,7 +346,7 @@ class HitQueue {
     // Every 5 s; every 3 s when someone's turn is close or overdue.
     const est = estimate(this.chain, this.db.data.hitAt, this.refill(), 1, now);
     const close = est.running && est.left < this.db.data.hitAt + 20;
-    if (now - this.last.chain >= (close ? 3 : 5) * SEC) return this.readChain;
+    if (now - this.last.chain >= (close || this.fast(now) ? 3 : 5) * SEC) return this.readChain;
     // A starting baseline for who has hit, so the first hit we see can be put to a name.
     if (!this.feed && !this.report && this.chain && this.chain.current > 0 && now - this.last.report >= 30 * SEC) return this.readReport;
     const due = !this.willMode() && this.entries.find(e => e.target && (!this.targets.has(e.target) || now - this.targets.get(e.target).fetchedAt > 30 * SEC));

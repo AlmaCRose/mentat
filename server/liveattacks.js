@@ -2,11 +2,14 @@
 // Live attacks (the user's request, 2026-12-10): the faction's attacks, ours and against us, for the
 // war board's Queue tab. Torn's API has no list of attacks still going on: /v2/faction/attacks (a key
 // with faction API access) lists them once they've ended. Read through the faction feed
-// (factionfeed.js): every 10 s while someone has the Queue tab open or anyone has dibs (15 s), and
-// along with every chain read while a chain runs. Dibs (claims.js) and the hit queue use the same read.
+// (factionfeed.js): every 3 s while someone has the Queue tab open (the hit queue's chain read goes to
+// every 3 s then and carries it), every 15 s while anyone has dibs, and with every chain read while a
+// chain runs. Dibs (claims.js) and the hit queue use the same read.
 
-const EVERY = 10e3;
+const EVERY = 3e3; // the user's choice, 2026-12-10 (was 10 s)
 const DIBS_EVERY = 15e3; // while anyone has dibs (their hit ends them)
+const HELP_EVERY = 5e3; // while anyone is asking for help (their attack ending ends the request)
+const HELP_MS = 5 * 60e3; // a request for help lasts this long at most
 const WANT_MS = 45e3; // a board asks every 3 s; this long without one and the reading stops
 const KEEP = 100;
 const KEEP_MS = 6 * 3600e3;
@@ -22,17 +25,22 @@ class LiveAttacks {
     this.rev = 1; // boards start with 0, so their first ask gets the list
     this.at = 0;
     this.wantedAt = 0;
-    this.status = ''; // '' not read yet, 'ok', 'denied'
+    this.status = '';
+    // Asking for help (the user's request, 2026-12-10): a member on an attack page asks the faction to
+    // join their fight. One each; ends when the attack log shows their attack on that player ended,
+    // when they cancel, or after 5 minutes.
+    this.help = new Map(); // by -> { by, name, target, tname, at } // '' not read yet, 'ok', 'denied'
     this.deniedAt = 0;
   }
 
   want(now = Date.now()) { this.wantedAt = now; }
+  wanted(now = Date.now()) { return now - this.wantedAt <= WANT_MS; }
 
   // The faction feed's rider for the attack log.
   rider(dibs = () => false) {
     return {
       sel: 'attacks',
-      due: now => (now - this.wantedAt <= WANT_MS && now - this.at >= EVERY) || (dibs() && now - this.at >= DIBS_EVERY),
+      due: now => (now - this.wantedAt <= WANT_MS && now - this.at >= EVERY) || (dibs() && now - this.at >= DIBS_EVERY) || (this.helpList(now).length > 0 && now - this.at >= HELP_EVERY),
       take: (d, now) => { this.status = 'ok'; this.take((d && d.attacks) || [], now); },
       fail: (e, now) => {
         this.at = now;
@@ -68,7 +76,23 @@ class LiveAttacks {
       this.list = [...have.values()].filter(a => a.s >= cut).sort((p, q) => q.s - p.s || q.id - p.id).slice(0, KEEP);
       this.rev++;
     }
+    // A request for help ends once that member's attack on that player has ended.
+    for (const x of attacks) {
+      const h = x && x.attacker && this.help.get(x.attacker.id);
+      if (h && x.defender && x.defender.id === h.target && (x.ended || 0) * 1000 >= h.at - 60e3) this.help.delete(h.by);
+    }
     try { this.onAttacks(attacks.filter(x => x && x.attacker && x.attacker.faction && x.attacker.faction.id === own), now); } catch (e) { this.log('Live attacks → dibs:', e.message); }
+  }
+
+  ask(by, name, target, tname = '', now = Date.now()) {
+    target = Number(target);
+    if (!Number.isInteger(target) || target <= 0 || target > 1e10) throw Object.assign(new Error('Which player?'), { status: 400 });
+    this.help.set(by, { by, name: String(name || '').slice(0, 40), target, tname: String(tname || '').slice(0, 40), at: now });
+  }
+  cancel(by) { return this.help.delete(by); }
+  helpList(now = Date.now()) {
+    for (const [k, h] of this.help) if (now - h.at > HELP_MS) this.help.delete(k);
+    return [...this.help.values()].sort((a, b) => b.at - a.at);
   }
 
   // For the board: the list only when it changed since the board's copy (rev).
