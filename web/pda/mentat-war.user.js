@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.11
+// @version      1.1.12
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.11';
+  const VERSION = '1.1.12';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -2088,7 +2088,8 @@
     const head = `${title}<div class="filters" role="group" aria-label="Which attacks">${[['all', 'All'], ['out', 'Ours'], ['in', 'Against us']].map(([v, l]) => `<button data-act="atkshow" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>`;
     if (A.status === 'denied') return `<div class="atkbox">${head}${helpRows ? `<ul class="atk">${helpRows}</ul>` : ''}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
     const who = p => (p ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}">${esc(p.name)}</a>` : '<span class="muted">Someone</span>');
-    const rows = (A.list || []).filter(x => show === 'all' || x.dir === show).slice(0, 25).map(x => {
+    // The 10 newest only (the user's request, 2026-12-10: finished attacks stayed on for hours).
+    const rows = (A.list || []).filter(x => show === 'all' || x.dir === show).slice(0, 10).map(x => {
       const won = ATK_WIN.has(x.r);
       const tone = x.dir === 'in' ? (won ? 'bad' : 'ok') : won ? 'ok' : 'warn';
       const other = x.dir === 'out' ? x.d : x.dir === 'in' ? x.a : null;
