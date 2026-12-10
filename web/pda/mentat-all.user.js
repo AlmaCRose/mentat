@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.21
+// @version      1.0.22
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.15 ========
+// ======== Mentat war board 1.1.16 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.15';
+  const VERSION = '1.1.16';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -2082,13 +2082,12 @@ function mentatHub(tool) {
   // has ended, so that's when it shows. At the top of the tab; collapsed, it isn't read (cfg.atkOpen).
   const ATK_WIN = new Set(['Attacked', 'Mugged', 'Hospitalized', 'Arrested', 'Looted', 'Special', 'Bounty']);
   const agoS = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / SEC)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
-  // Ours: Assist (hit the same enemy). Against us: Attack whoever hit us (not shown when they were
-  // stealthed: Torn doesn't say who). The user's request, 2026-12-10.
+  // Finished attacks against us: Attack whoever hit us (not shown when they were stealthed: Torn doesn't
+  // say who). Ours have no button: the fight is over (the user, 2026-12-10); Assist is on the Live tab.
   function atkButton(x) {
-    const id = x.dir === 'out' ? x.d && x.d.id : x.dir === 'in' ? x.a && x.a.id : 0;
+    const id = x.dir === 'in' ? x.a && x.a.id : 0;
     if (!id) return '';
-    const name = x.dir === 'out' ? x.d.name : x.a.name;
-    return `<a class="btn ${x.dir === 'in' ? 'primary' : ''} ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="${x.dir === 'out' ? 'Attack' : 'Attack back'}: ${esc(name)}">${x.dir === 'out' ? 'Assist' : 'Attack'}</a>`;
+    return `<a class="btn primary ab" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" title="Attack back: ${esc(x.a.name)}">Attack</a>`;
   }
   function liveAttacksHtml() {
     const A = board.attacks;
