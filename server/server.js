@@ -549,7 +549,7 @@ async function run(file) {
   queue.ownId = () => members.factionId();
   queue.useFeed(feed);
   feed.add(liveAttacks.rider(() => claims.byTarget.size > 0));
-  queue.fast = now => liveAttacks.wanted(now); // Live attacks every 3 s: the chain read it rides on goes to 3 s
+  queue.fast = now => liveAttacks.wanted(now) || liveAttacks.fightsList(now).length > 0; // Live attacks every 3 s: the chain read it rides on goes to 3 s
   claims.feedOwns = true;
   war.feedOwns = true;
   feed.add({ sel: 'wars', due: now => war.warsDue(now), take: (d, now) => war.takeWars(d, now), fail: (e, now) => war.failWars(e, now) });
@@ -1383,6 +1383,14 @@ async function run(file) {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use the war board.' });
       const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
       const lite = url.searchParams.get('lite') === '1';
+      // Their board is on an attack page: ?fight=<target>.<page load id> (the address only).
+      const fm = /^(\d{1,10})\.([\w-]{1,24})$/.exec(url.searchParams.get('fight') || '');
+      if (fm) {
+        const t = Number(fm[1]);
+        const em = war.state.enemy && (war.state.enemy.members || []).find(x => x.id === t);
+        const qt = queue.targets.get(t);
+        liveAttacks.fighting(who.pid, (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`, t, fm[2], (em && em.name) || (qt && qt.name) || '');
+      }
       if (!lite) queue.seen(who.pid, name);
       // The enemy only while there is one (the user's rule, 2026-11-22): an active war, a ranked
       // war still to come, or a faction watched from Mentat's War tab. Once the war ends the
@@ -1441,6 +1449,7 @@ async function run(file) {
         // The faction's attacks (?atk=<rev the board has>, sent while its Queue tab is open).
         attacks: !lite && url.searchParams.has('atk') ? (liveAttacks.want(), liveAttacks.view(url.searchParams.get('atk'))) : null,
         help: lite ? null : liveAttacks.helpList(), // who's asking for help on an attack page
+        fights: lite ? null : liveAttacks.fightsList(), // who's on an attack page now (?fight= from their boards)
         medDeals: lite ? null : medDeals.list().deals,
         queue: queue.view(),
         notices: queue.noticesFor(who.pid), // for this person only: e.g. taken off the queue
