@@ -75,7 +75,6 @@ const PRE_FRESH = 3 * 3600e3;      // in the window, each enemy is read every 3 
 const STATS_GAP = 6e3;             // at most one personal stats call per 6 s on average (10 a minute)
 const STATS_FRESH = 10 * 60e3;     // in the war, an online or idle enemy is read again after this long
 const KEEP_EVENTS = 16;            // the last uses kept per member
-const CATS = ['attacking', 'drugs', 'items', 'other'];
 // Personal stat name (daily snapshot) -> our key. a = attacks made (won + lost + stalemated).
 const STAT_KEYS = { attackswon: 'a', attackslost: 'a', attacksdraw: 'a', xantaken: 'x', victaken: 'v', energydrinkused: 'e', boostersused: 'b', refills: 'r' };
 // The drugs: our key -> [letter on the board, name, cat=drugs field, cooldown min, max (minutes)].
@@ -177,7 +176,7 @@ class WarEnergy {
     if (this.statBusy || now < this.statLast) return;
     const next = this.nextStat(now, list, r.start);
     if (!next) return;
-    this.statLast = now + (next.hist || next.don ? 1 : CATS.length) * STATS_GAP; // the next read waits for this one's calls
+    this.statLast = now + STATS_GAP; // one call each (all categories at once since 2026-12-10)
     this.statBusy = true;
     const job = next.don ? this.readDonator(next.id) : next.hist ? this.readWindow(next.id, r.start) : this.readCounts(next.id).then(c => {
       if (!c || c.a === undefined) { this.statFails.set(next.id, now); return; }
@@ -186,11 +185,11 @@ class WarEnergy {
     job.catch(() => this.statFails.set(next.id, now)).finally(() => { this.statBusy = false; });
   }
 
-  // A player's counters now, by category. No timestamp: on personal stats it asks for history.
+  // A player's counters now: every category in one call (cat=all; the same figures as the attacking,
+  // drugs, items and other categories read one by one, checked 2026-12-10). No timestamp: on personal
+  // stats it asks for history.
   async readCounts(id) {
-    const got = await Promise.all(CATS.map(cat =>
-      this.api.request(`/v2/user/${id}/personalstats?cat=${cat}`, { soft: [6, 7], priority: 6 }).catch(e => (cat === 'attacking' ? Promise.reject(e) : null))));
-    return Object.assign({}, ...got.map(parseCounts));
+    return parseCounts(await this.api.request(`/v2/user/${id}/personalstats?cat=all`, { soft: [6, 7], priority: 6 }));
   }
 
   // A player's counters 72 hours before the start, from Torn's daily snapshot. If their first live
@@ -282,10 +281,10 @@ class WarEnergy {
     const s = this.db.data.sides[fid] || (this.db.data.sides[fid] = { done: {}, live: null, base: {}, at: 0 });
     const ts = `timestamp=${Math.floor(now / 1000)}`;
     const from = Math.floor(warStart / 1000) - 3 * 86400; // a chain still running at the start began before it
-    const [c, l] = await Promise.all([
-      this.api.request(`/v2/faction/${fid}/chain?${ts}`, { soft: [6, 7], priority: 4 }).catch(() => null),
-      this.api.request(`/v2/faction/${fid}/chains?from=${from}&limit=100&sort=DESC&${ts}`, { soft: [6, 7], priority: 4 }).catch(() => null),
-    ]);
+    // Their chain now and their chains since, in one call.
+    const both = await this.api.request(`/v2/faction?id=${fid}&selections=chain,chains&from=${from}&limit=100&sort=DESC&${ts}`, { soft: [6, 7], priority: 4 }).catch(() => null);
+    const c = both && both.chain ? both : null;
+    const l = both && Array.isArray(both.chains) ? both : null;
     const warSec = warStart / 1000;
     if (l && Array.isArray(l.chains)) {
       for (const x of l.chains) if (x && x.id && (x.end || 0) >= warSec) s.done[x.id] = Number(x.chain) || 0;

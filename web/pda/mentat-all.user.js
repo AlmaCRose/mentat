@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.15
+// @version      1.0.16
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -192,7 +192,7 @@ function mentatHub(tool) {
 }
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.8 ========
+// ======== Mentat war board 1.1.9 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +217,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.8';
+  const VERSION = '1.1.9';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -263,7 +263,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, tab: 'queue', pins: [], filter: 'all', vibrate: true, turnSound: true, turnNotify: true, turnSoon: 0, open: false, live: 0, attackLight: true, lightSmall: false, sort: 'status', dir: 1, sort2: '', dir2: 1, filter: 'all', ofilter: 'all', osort: 'status', odir: 1, osort2: '', odir2: 1, online: true, idle: true, offline: true, oonline: true, oidle: true, ooffline: true, shareE: false, energyAsked: false, atkShow: 'all', atkOpen: true, tf: { preset: '', minl: '', maxl: '', minff: 1.5, maxff: 2.5, inactive: true, fless: false } }, await store.get('cfg', {}));
   if (!['all', 'range', 'hittable', 'soon', 'hospital', 'travel', 'online', 'dibs'].includes(cfg.filter)) cfg.filter = 'all';
   if (!['all', 'online', 'okay', 'hospital', 'revivable', 'travel'].includes(cfg.ofilter)) cfg.ofilter = 'all';
   const saveCfg = () => store.set('cfg', cfg);
@@ -683,6 +683,16 @@ function mentatHub(tool) {
     h3 { font-size: 13px; color: #e9cf9f; margin: 14px 0 4px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
     ul.recent { list-style: none; margin: 0; padding: 0; font-size: 13px; }
     ul.recent li { padding: 3px 0; color: #ded4c6; }
+    ul.atk { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+    ul.atk li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 4px 0 4px 8px; border-bottom: 1px solid #2f2c27; }
+    ul.atk li.out { box-shadow: inset 3px 0 0 #5fc94f; } ul.atk li.in { box-shadow: inset 3px 0 0 #c4554e; }
+    ul.atk .t { min-width: 30px; color: #c4b8a8; font-variant-numeric: tabular-nums; }
+    ul.atk a { color: #f6f1e9; font-weight: 600; text-decoration: none; }
+    .pill.rw { background: #7a2f2a; color: #fff; }
+    .atkbox { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid #3a342c; }
+    h3.atkh { margin-top: 0; }
+    h3.atkh button { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; min-height: 28px; }
+    h3.atkh button:focus-visible { outline: 2px solid #e9cf9f; outline-offset: 2px; border-radius: 4px; }
     .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
     .filters button { padding: 6px 10px; border-radius: 16px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 13px inherit; font-family: inherit; cursor: pointer; }
     .filters button[aria-pressed="true"] { background: #e9cf9f; color: #1a1714; border-color: #e9cf9f; font-weight: 600; }
@@ -830,6 +840,7 @@ function mentatHub(tool) {
     :host(.embed) .bad, :host(.embed) .err { color: var(--pill-bad); } :host(.embed) .info { color: var(--pill-info); }
     :host(.embed) .q li, :host(.embed) .enemy li, :host(.embed) .settings label, :host(.embed) .tos th, :host(.embed) .tos td { border-bottom-color: var(--row-line); }
     :host(.embed) .q li.mine { background: var(--row-me); }
+    :host(.embed) .atkbox { border-bottom-color: var(--line); } :host(.embed) ul.atk li { border-bottom-color: var(--row-line); } :host(.embed) ul.atk a { color: var(--text); } :host(.embed) ul.atk .t { color: var(--muted); }
     :host(.embed) .enemy li.claimed { border-left-color: var(--accent); }
     :host(.embed) .dot { background: var(--muted); }
     :host(.embed) .ffs, :host(.embed) .tag.pos { background: var(--bg-4); color: var(--text); }
@@ -898,7 +909,8 @@ function mentatHub(tool) {
     const have = board && board.enemy && board.enemy.members ? board.enemy.serverFetchedAt : 0;
     let r;
     const ours = !panel.hidden && cfg.tab === 'faction' ? `&ours=${board && board.ours && board.ours.members ? board.ours.serverFetchedAt : 0}` : '';
-    try { r = await server('GET', `war/board?${open ? `members=${have}${ours}` : 'lite=1'}`, null, session); } catch (e) { netError = "Can't reach the Mentat server."; render(); return; }
+    const atk = !panel.hidden && cfg.tab === 'queue' && cfg.atkOpen !== false ? `&atk=${board && board.attacks ? board.attacks.rev : 0}` : ''; // live attacks: only while they're on show
+    try { r = await server('GET', `war/board?${open ? `members=${have}${ours}${atk}` : 'lite=1'}`, null, session); } catch (e) { netError = "Can't reach the Mentat server."; render(); return; }
     if (r.status === 401 && EMBED) { board = null; netError = (r.json && r.json.error) || 'Sign in to your Mentat server first.'; render(); return; } // the app's sign-in
     if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; if (pdaKey) await signIn(pdaKey); render(); return; }
     if (r.status !== 200 || !r.json) { netError = (r.json && r.json.error) || `Mentat server error ${r.status}`; render(); return; }
@@ -958,6 +970,11 @@ function mentatHub(tool) {
     } else if (board && board.ours) b.ours = board.ours; // not asked for this time: keep what we have
     if (b.energy && b.energy.members) for (const r of Object.values(b.energy.members)) r.at = L(r.at);
     else if (board && board.energy) b.energy = board.energy;
+    if (b.attacks) {
+      b.attacks.at = L(b.attacks.at);
+      if (b.attacks.list) for (const x of b.attacks.list) x.t = (x.e || x.s) * SEC + skew;
+      else if (board && board.attacks && board.attacks.list) b.attacks.list = board.attacks.list;
+    } else if (board && board.attacks) b.attacks = board.attacks;
     if (b.claims) localClaims(b.claims, skew);
     else if (board && board.claims) b.claims = board.claims;
     if (!b.medDeals && board && board.medDeals) b.medDeals = board.medDeals;
@@ -1980,10 +1997,36 @@ function mentatHub(tool) {
           <div class="side">${mine ? `<button class="btn on" data-act="dibs" data-target="${id}" data-on="0" aria-pressed="true">Dibs ✓</button>` : `<button class="btn" data-act="dibs" data-target="${id}" data-on="1">Dibs</button>`}
             <a class="btn primary" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a></div>${medLine(id)}</li>`;
       }).join('');
-    return `${modeHtml()}
+    return `${liveAttacksHtml()}${modeHtml()}
       <p class="small help" style="margin:0 0 8px">Hit at will: no queue. Dib targets on the Enemy tab.</p>
       ${rows ? `<ul class="enemy">${rows}</ul>` : '<p class="muted">Nobody has dibs right now.</p>'}
       ${q.paused ? `<p class="small">${q.paused} queue ${q.paused === 1 ? 'entry' : 'entries'} kept for Queue mode.</p>` : ''}`;
+  }
+
+  // ---- Live attacks (the user's request, 2026-12-10) ----
+  // The faction's attacks, ours and against us, from the server's reading of the faction attack log
+  // (server/liveattacks.js: every 10 s while someone has this tab open). Torn lists an attack once it
+  // has ended, so that's when it shows. At the top of the tab; collapsed, it isn't read (cfg.atkOpen).
+  const ATK_WIN = new Set(['Attacked', 'Mugged', 'Hospitalized', 'Arrested', 'Looted', 'Special', 'Bounty']);
+  const agoS = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / SEC)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
+  function liveAttacksHtml() {
+    const A = board.attacks;
+    if (!A) return '';
+    const show = ['out', 'in'].includes(cfg.atkShow) ? cfg.atkShow : 'all';
+    const open = cfg.atkOpen !== false;
+    const title = `<h3 class="atkh"><button data-act="atktoggle" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'}"><span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span> Live attacks</button></h3>`;
+    if (!open) return `<div class="atkbox">${title}</div>`;
+    const head = `${title}<div class="filters" role="group" aria-label="Which attacks">${[['all', 'All'], ['out', 'Ours'], ['in', 'Against us']].map(([v, l]) => `<button data-act="atkshow" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>`;
+    if (A.status === 'denied') return `<div class="atkbox">${head}<p class="small bad">The server's API key can't read the faction attack log (needs faction API access).</p></div>`;
+    const who = p => (p ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}">${esc(p.name)}</a>` : '<span class="muted">Someone</span>');
+    const rows = (A.list || []).filter(x => show === 'all' || x.dir === show).slice(0, 25).map(x => {
+      const won = ATK_WIN.has(x.r);
+      const tone = x.dir === 'in' ? (won ? 'bad' : 'ok') : won ? 'ok' : 'warn';
+      const other = x.dir === 'out' ? x.d : x.dir === 'in' ? x.a : null;
+      return `<li class="${x.dir}" title="${esc(`${tct(x.t)} TCT${x.ff ? ` · fair fight ${x.ff.toFixed(2)}` : ''}`)}"><span class="t">${agoS(x.t)}</span><span>${who(x.a)} → ${who(x.d)}${other && other.fn ? ` <span class="small">${esc(other.fn)}</span>` : ''}</span><span class="${tone}">${esc(x.r)}</span>${x.dir === 'out' && x.rg ? `<span class="small">+${x.rg.toFixed(2)}</span>` : ''}${x.ch ? `<span class="small">#${num(x.ch)}</span>` : ''}${x.rw ? '<span class="pill rw" title="Ranked war">RW</span>' : ''}</li>`;
+    }).join('');
+    return `<div class="atkbox">${head}${rows ? `<ul class="atk">${rows}</ul>` : `<p class="muted">${A.status ? 'None in the last 6 hours.' : 'Reading…'}</p>`}
+      <p class="small muted" style="margin:4px 0 0">Shown once they end${A.at ? ` · read ${agoS(A.at)} ago` : ''}</p></div>`;
   }
 
   function queueHtml() {
@@ -2014,7 +2057,7 @@ function mentatHub(tool) {
     }).join('');
     const recent = (q.recent || []).slice(0, 6).map(h => `<li>${esc(h.name)} · ${esc(h.how)}${h.chain ? ` (#${num(h.chain)})` : ''}${h.timerAt ? ` at ${mmss(h.timerAt)}` : ''} · <span class="muted">${ago(h.at)}</span></li>`).join('');
     const watching = (q.watching || []).map(w => esc(w.name)).join(', ');
-    return `${modeHtml()}<div class="note" data-turn></div>
+    return `${liveAttacksHtml()}${modeHtml()}<div class="note" data-turn></div>
       <div class="pace"><label for="hitat">Hit speed: everyone hits at</label>${board.me.lead ? `<select id="hitat" data-act="hitAt">${options.join('')}</select>` : `<b>${mmss(q.hitAt)}</b>`}<span class="small">left on the timer${board.me.lead ? '' : ' (set by chain leads and subleads)'}</span></div>
       <div class="small">Timer refills to ${mmss(q.refill)}${q.refillSeen ? '' : ' (assumed)'} · a hit every ${mmss(est.step)}${q.pace !== null ? ` · landing at ~<b>${mmss(q.pace)}</b> (last ${q.paceCount})` : ''}${q.hitAtBy ? ` · set by ${esc(q.hitAtBy)}` : ''}</div>
       ${rows ? `<div class="join" style="margin-top:8px"><button class="btn" data-act="copyq" title="Names and targets, one line">Copy queue for chat</button></div><ol class="q">${rows}</ol>` : '<p class="muted">The queue is empty.</p>'}
@@ -2562,6 +2605,8 @@ function mentatHub(tool) {
     }
     if (what === 'meddeal') return act('war/meddeal', { target: Number(a.dataset.target), on: a.dataset.on === '1' });
     if (what === 'dibs') return act('war/claims', { target: Number(a.dataset.target), claim: a.dataset.on === '1' });
+    if (what === 'atkshow') { cfg.atkShow = a.dataset.v; saveCfg(); return render(true); }
+    if (what === 'atktoggle') { cfg.atkOpen = cfg.atkOpen === false; saveCfg(); render(true); if (cfg.atkOpen) { lastLoad = Date.now(); load(); } return; }
     if (what === 'dibsclear') return act('war/claims', { target: Number(a.dataset.target), clear: true });
     if (what === 'queueT') return act('war/queue', { act: 'join', target: Number(a.dataset.target) });
     if (what === 'mode') return act('war/queue', { act: 'mode', mode: a.dataset.mode });

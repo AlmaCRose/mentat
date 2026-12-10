@@ -9,7 +9,8 @@
 // dibs on a player (clear).
 // A dib ends when:
 //   - its owner hits that player: read from the faction's attack log (/v2/faction/attacks, needs
-//     a key with faction API access) every 15 s while there are dibs;
+//     a key with faction API access) every 15 s while there are dibs; on the server through the
+//     faction feed (factionfeed.js, liveattacks.js), which calls fed();
 //   - the server's own member checks see that player land in hospital (anyone's hit);
 //   - its owner drops it, or after CLAIM_MS.
 //
@@ -37,6 +38,14 @@ class Claims {
     this.attackLog = ''; // '' not tried yet, 'ok', 'denied' (key without faction API access)
     this.deniedAt = 0;
     this.fromQueue = new Map(); // player id -> { target, entry }: the dib their queue entry gave them
+    this.fedAt = 0; // the live attacks reading's last pass (then no reading of our own)
+  }
+
+  // Our members' attacks from the live attacks reading (liveattacks.js).
+  fed(attacks, now = Date.now()) {
+    this.fedAt = now;
+    this.attackLog = 'ok';
+    return this.byTarget.size ? this.hits(attacks) : 0;
   }
 
   prune(now) {
@@ -184,9 +193,10 @@ class Claims {
   }
 
   tick(now = Date.now()) {
+    if (this.feedOwns) return; // the server's faction feed reads the attack log and calls fed()
     if (!this.api || !this.api.hasKey() || this.busy || !this.byTarget.size) return;
     if (this.attackLog === 'denied' && now - this.deniedAt < DENIED_RETRY) return;
-    if (now - this.last < ATTACKS_EVERY) return;
+    if (now - this.last < ATTACKS_EVERY || now - this.fedAt < ATTACKS_EVERY) return;
     this.last = now;
     this.busy = true;
     let oldest = now;

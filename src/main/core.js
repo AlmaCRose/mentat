@@ -254,6 +254,25 @@ function createCore(host) {
   // (ffscouter.premiumReminded). Whichever device is running when the time comes shows it; if none
   // is, the next one to start does. A device waits until it has the server's synced settings (or
   // 10 minutes, if it can't reach the server), so it doesn't repeat what another device showed.
+  // War data from the Mentat server (the user's request, 2026-12-10): signed in to one, the War tab
+  // takes wars, our members and the enemy from the server's own reading (GET war/state, no Torn calls)
+  // instead of reading them with your key; war.js falls back to its own reads when the server's copy is
+  // stale, Live is on, or you watch a faction the server doesn't. Every 15 s during a war or with the
+  // War tab open, else every minute.
+  war.remoteOn = () => sync.mode() === 'server' && sync.signedIn() && sync.covering();
+  const warRemote = {
+    at: 0, busy: false, off: 0,
+    tick(now) {
+      if (this.busy || now < this.off || !war.remoteOn()) return;
+      if (now - this.at < (war.busy(now) || war.looking() ? 15e3 : 60e3)) return;
+      this.at = now;
+      this.busy = true;
+      sync.call('GET', `war/state?rev=${(war.remote && war.remote.rev) || 0}`)
+        .then(r => { if (r.status === 200 && r.json) war.applyRemote(r.json); else if (r.status === 404) this.off = Date.now() + 3600e3; })
+        .catch(() => {})
+        .finally(() => { this.busy = false; });
+    },
+  };
   const premiumReminder = {
     at: 0, startedAt: Date.now(),
     tick(now) {
@@ -313,6 +332,7 @@ function createCore(host) {
     }
     try { ffsShare.tick(now); } catch (e) { console.error(e); }
     try { premiumReminder.tick(now); } catch (e) { console.error(e); }
+    try { warRemote.tick(now); } catch (e) { console.error(e); }
   }, 1000);
 
   // ---- Settings sent to the page (never a key) ----

@@ -59,6 +59,8 @@ const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
 const { WarEnergy } = require('./warenergy');
 const { MugLog } = require('./mugs');
+const { LiveAttacks } = require('./liveattacks');
+const { FactionFeed } = require('./factionfeed');
 const { MedDeals } = require('./meddeals');
 const { WarReportFeature } = require(path.join(LIB, 'features', 'warreport'));
 const warpage = require('./warpage');
@@ -510,6 +512,8 @@ async function run(file) {
   const odds = new Odds({ key: cfg.oddsKey, dataDir: cfg.dataDir, log });
   // War claims (War tab → Claim); the server's own enemy checks clear a claim when the hit lands.
   const claims = new Claims({ api, log });
+  // The faction's attacks for the war board's Queue tab (liveattacks.js); dibs use the same reading.
+  const liveAttacks = new LiveAttacks({ log, ownId: () => members.factionId(), onAttacks: (list, now) => claims.fed(list, now) });
   war.on('members', (fid, list) => claims.observe(list));
   // Dibs/Queue Tracker records (server/wartrack.js): every dib, and the enemy's online status over time.
   const wt = new WarTrack({ dataDir: cfg.dataDir });
@@ -536,6 +540,19 @@ async function run(file) {
   // Med deals flagged on enemies (meddeals.js): anyone sets their own, chain leads and admins clear any.
   const medDeals = new MedDeals({ dataDir: cfg.dataDir });
   war.viewing = panel => panel === 'war' && queue.watching().length > 0;
+  let warRev = 1; // war/state: bumps with every change
+  war.on('state', () => { warRev++; });
+  // One read of our faction for the chain, the attack log, our members and wars (factionfeed.js, the
+  // user's request 2026-12-10): the hit queue's chain read takes along whatever is due.
+  const feed = new FactionFeed({ api, log });
+  feed.baseActive = now => queue.active(now) && !queue.noFaction;
+  queue.ownId = () => members.factionId();
+  queue.useFeed(feed);
+  feed.add(liveAttacks.rider(() => claims.byTarget.size > 0));
+  claims.feedOwns = true;
+  war.feedOwns = true;
+  feed.add({ sel: 'wars', due: now => war.warsDue(now), take: (d, now) => war.takeWars(d, now), fail: (e, now) => war.failWars(e, now) });
+  feed.add({ sel: 'members', due: now => war.oursDue(now), take: (d, now) => war.takeOurs(d, now), fail: (e, now) => war.failOurs(e, now) });
   // A queued target landing in hospital takes that entry off the queue (hitqueue.js observeTarget).
   war.on('members', (fid, list) => { try { queue.observeMembers(list); } catch (e) { log('Hit queue error:', e.stack || e.message); } });
   // Queuing applies dibs (the user's rule, 2026-11-26; claims.js followQueue): for targets in the
@@ -919,6 +936,7 @@ async function run(file) {
     for (const f of loops) { try { f.tick(now); } catch (e) { log('Collector error:', e.stack || e.message); } }
     try { queue.tick(now); } catch (e) { log('Hit queue error:', e.stack || e.message); }
     try { queueDibs(now); } catch (e) { log('Queue dibs error:', e.stack || e.message); }
+    try { feed.tick(now); } catch (e) { log('Faction feed error:', e.stack || e.message); }
     try { claims.tick(now); } catch (e) { log('Dibs error:', e.stack || e.message); }
     try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Dibs/Queue Tracker error:', e.message); }
     try {
@@ -1353,6 +1371,13 @@ async function run(file) {
       return send(req, res, 200, { script: { version: scriptVersion('mentat-mugger') }, country: c.name, min, db: muggerDb.stats(), items: used, traders, extra, named });
     }
 
+    // The war data the server reads, for the Mentat app signed in here (war.js applyRemote), so it
+    // doesn't read the same with each member's key. ?rev= the copy it has: unchanged = { same: true }.
+    if (route === 'war/state' && req.method === 'GET') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key first.' });
+      if (Number(url.searchParams.get('rev')) === warRev) return send(req, res, 200, { rev: warRev, same: true });
+      return send(req, res, 200, { rev: warRev, now: Date.now(), ...war.remoteView() });
+    }
     if (route === 'war/board' && req.method === 'GET') {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use the war board.' });
       const name = (who.me && who.me.name) || (isOwnerPid(who.pid) && account ? account.name : '') || `#${who.pid}`;
@@ -1412,6 +1437,8 @@ async function run(file) {
         war: { phase: war.phase(), ranked: r ? { id: r.id, start: r.start, end: r.end, target: r.target || 0, factions: r.factions.map(f => ({ id: f.id, name: f.name, score: f.score, chain: f.chain || 0 })) } : null },
         enemy,
         claims: lite ? null : claims.list(),
+        // The faction's attacks (?atk=<rev the board has>, sent while its Queue tab is open).
+        attacks: !lite && url.searchParams.has('atk') ? (liveAttacks.want(), liveAttacks.view(url.searchParams.get('atk'))) : null,
         medDeals: lite ? null : medDeals.list().deals,
         queue: queue.view(),
         notices: queue.noticesFor(who.pid), // for this person only: e.g. taken off the queue

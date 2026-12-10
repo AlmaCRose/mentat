@@ -112,6 +112,15 @@ class WarFeature extends EventEmitter {
     this.inFlight = false;
     this.last = { basic: 0, wars: 0, enemy: 0, ours: 0, enemyBasic: 0, enemyChain: 0, myStats: 0 };
     this.state = { own: null, noFaction: false, wars: null, enemy: null, ours: null, enemyChain: null, myStats: null, error: '' };
+    // Fewer Torn calls (the user's request, 2026-12-10):
+    // - feedOwns (the Mentat server): wars and our members come with the hit queue's chain reads
+    //   (server/factionfeed.js calls takeWars/takeOurs), not read here.
+    // - remoteOn (the app signed in to a Mentat server): wars, our members and the enemy come from the
+    //   server's own reading (applyRemote), unless they're stale, Live is on, or you watch a faction
+    //   the server doesn't. Your own key then only reads what the server can't.
+    this.feedOwns = false;
+    this.remoteOn = () => false;
+    this.remote = null; // { at, wars, own, ours, enemy, enemyChain } as last pulled
     api.on('key', () => this.reset());
   }
 
@@ -216,28 +225,46 @@ class WarFeature extends EventEmitter {
     job.call(this, now).finally(() => { this.inFlight = false; });
   }
 
+  // During a war (ranked, raid or territory) and the 24 hours before a ranked war, every war refresh
+  // runs in the background whatever tab you're on (or if the window is closed to the tray).
+  // Otherwise members/chains are only fetched while the War tab is open (main.js sets viewing).
+  busy(now = Date.now()) {
+    const r = this.ranked();
+    return this.inWar(now) || (this.phase(now) === 'upcoming' && r.start - now < UPCOMING_WINDOW);
+  }
+  looking() { return this.viewing ? this.viewing('war') : this.store.get('ui.panel') === 'war'; }
+  warsDue(now = Date.now()) { return !this.state.noFaction && now - this.last.wars >= (this.busy(now) ? WARS_ACTIVE : WARS_IDLE); }
+  oursDue(now = Date.now()) { return !this.state.noFaction && (this.busy(now) || this.looking()) && now - this.last.ours >= Math.max(60 * SEC, this.interval() * 2); }
+  enemyChainEvery(now = Date.now()) { return this.busy(now) ? this.interval() : 120 * SEC; }
+
+  // The server's reading, if it's recent enough to use instead of our own (part: wars, ours, enemy).
+  remotePart(part, now = Date.now()) {
+    if (!this.remoteOn() || !this.remote || !this.remote[part]) return null;
+    // Only the server of your own faction (an allow-listed outsider's server reads another faction).
+    if (!this.state.own || !this.remote.own || this.remote.own.id !== this.state.own.id) return null;
+    const x = this.remote[part];
+    const age = now - (x.fetchedAt || this.remote.at || 0);
+    const limit = part === 'wars' ? 6 * 60 * SEC : 3 * 60 * SEC;
+    if (age > limit) return null;
+    if (part === 'enemy') { const t = this.enemyTarget(); if (!t || x.id !== t.id || this.liveOn(now)) return null; }
+    return x;
+  }
+
   nextJob(now) {
     if (now - this.last.basic >= (this.state.noFaction ? 3600 * SEC : BASIC_EVERY)) return this.fetchBasic;
     if (this.state.noFaction && !this.store.get('war.watchId')) return null;
-    const p = this.phase(now);
-    const r = this.ranked();
-    const soon = p === 'upcoming' && r.start - now < UPCOMING_WINDOW;
-    const warsEvery = this.inWar(now) || soon ? WARS_ACTIVE : WARS_IDLE;
-    if (!this.state.noFaction && now - this.last.wars >= warsEvery) return this.fetchWars;
-    // The War tab is open in the tools window or a pop-out window (main.js sets viewing).
-    const looking = this.viewing ? this.viewing('war') : this.store.get('ui.panel') === 'war';
-    // During a war (ranked, raid or territory) and the 24 hours before a ranked war, every
-    // war refresh runs in the background whatever tab you're on (or if the window is closed
-    // to the tray). Otherwise members/chains are only fetched while the War tab is open.
-    const busy = this.inWar(now) || soon;
+    if (!this.feedOwns && this.warsDue(now) && !this.remotePart('wars', now)) return this.fetchWars;
+    const looking = this.looking();
+    const busy = this.busy(now);
     const target = this.enemyTarget();
-    if (target && (busy || looking)) {
+    if (target && (busy || looking) && !this.remotePart('enemy', now)) {
       if (now - this.last.enemyBasic >= BASIC_EVERY && target.source === 'watch') return this.fetchEnemyBasic;
       if (now - this.last.enemy >= this.memberInterval(now)) return this.fetchEnemy;
-      // The enemy's chain: as often as members during a war, less when just looking.
-      if (now - this.last.enemyChain >= (busy ? this.interval() : 120 * SEC)) return this.fetchEnemyChain;
+      // The enemy's chain: as often as members during a war, less when just looking (read with the
+      // members when both are due: one call).
+      if (now - this.last.enemyChain >= this.enemyChainEvery(now)) return this.fetchEnemyChain;
     }
-    if (!this.state.noFaction && (busy || looking) && now - this.last.ours >= Math.max(60 * SEC, this.interval() * 2)) return this.fetchOurs;
+    if (!this.feedOwns && this.oursDue(now) && !this.remotePart('ours', now)) return this.fetchOurs;
     // Your own battle stats, to colour the enemy's estimated stats (Limited key).
     const statsEvery = this.state.myStats && this.state.myStats.denied ? 6 * 3600 * SEC : 30 * 60 * SEC;
     // (Oppo research also uses them while it's collecting.)
@@ -252,16 +279,20 @@ class WarFeature extends EventEmitter {
     if (!t) return;
     try {
       const d = await this.api.request(`/v2/faction/${t.id}/chain?${fresh(now)}`, { soft: [6, 7], priority: 3 });
-      const c = d.chain || {};
-      const cooldownUntil = (c.cooldown || 0) * 1000;
-      this.state.enemyChain = {
-        factionId: t.id, current: c.current || 0, max: c.max || 0, modifier: c.modifier || 1,
-        expiresAt: now + (c.timeout || 0) * 1000, cooldown: cooldownUntil > now, cooldownUntil, fetchedAt: Date.now(),
-      };
+      this.takeEnemyChain(t, d.chain, now);
     } catch (e) {
       if (e.kind === 'soft') this.state.enemyChain = { factionId: t.id, current: 0, fetchedAt: Date.now(), none: true };
     }
     this.emit('state');
+  }
+
+  takeEnemyChain(t, c, now) {
+    c = c || {};
+    const cooldownUntil = (c.cooldown || 0) * 1000;
+    this.state.enemyChain = {
+      factionId: t.id, current: c.current || 0, max: c.max || 0, modifier: c.modifier || 1,
+      expiresAt: now + (c.timeout || 0) * 1000, cooldown: cooldownUntil > now, cooldownUntil, fetchedAt: Date.now(),
+    };
   }
 
   async fetchMyStats(now) {
@@ -298,7 +329,15 @@ class WarFeature extends EventEmitter {
   async fetchWars(now) {
     this.last.wars = now;
     try {
-      const d = await this.api.request(`/v2/faction/wars?${fresh(now)}`, { soft: NO_FACTION, priority: 2 });
+      this.takeWars(await this.api.request(`/v2/faction/wars?${fresh(now)}`, { soft: NO_FACTION, priority: 2 }), now);
+    } catch (e) {
+      this.failWars(e);
+    }
+  }
+  // d: an answer with wars (and pacts) in it: /v2/faction/wars, or a combined /v2/faction read.
+  takeWars(d, now) {
+    this.last.wars = now;
+    {
       const w = d.wars || {};
       const ms = v => (v ? v * 1000 : 0);
       const fac = f => ({ id: f.id, name: f.name || `#${f.id}`, score: f.score || 0, chain: f.chain || 0, aggressor: !!f.is_aggressor });
@@ -312,10 +351,13 @@ class WarFeature extends EventEmitter {
       };
       this.state.error = '';
       this.recordScore(now);
-    } catch (e) {
-      if (e.kind === 'soft' && NO_FACTION.includes(e.code)) this.state.noFaction = true;
-      else if (e.kind !== 'paused' && e.kind !== 'nokey') this.state.error = e.message;
     }
+    this.emit('state');
+  }
+  failWars(e, now = Date.now()) {
+    this.last.wars = now;
+    if (e.kind === 'soft' && NO_FACTION.includes(e.code)) this.state.noFaction = true;
+    else if (e.kind !== 'paused' && e.kind !== 'nokey') this.state.error = e.message;
     this.emit('state');
   }
 
@@ -360,8 +402,14 @@ class WarFeature extends EventEmitter {
     this.last.enemy = now;
     const t = this.enemyTarget();
     if (!t) return;
+    // The enemy's chain too when it's due as well (a combined read is one call; checked in Torn's key
+    // log 2026-12-10): in a war both are due together.
+    const withChain = now - this.last.enemyChain >= this.enemyChainEvery(now) - 5 * SEC;
     try {
-      const d = await this.api.request(`/v2/faction/${t.id}/members?striptags=true&${fresh(now)}`, { soft: [6, 7], priority: 2 });
+      const d = await this.api.request(withChain
+        ? `/v2/faction?id=${t.id}&selections=members,chain&striptags=true&${fresh(now)}`
+        : `/v2/faction/${t.id}/members?striptags=true&${fresh(now)}`, { soft: [6, 7], priority: 2 });
+      if (withChain) { this.last.enemyChain = now; this.takeEnemyChain(t, d.chain, now); }
       const members = (d.members || []).map(member);
       this.trackTravel(members, now);
       this.emit('members', t.id, members, now);
@@ -391,15 +439,43 @@ class WarFeature extends EventEmitter {
   async fetchOurs(now) {
     this.last.ours = now;
     try {
-      const d = await this.api.request(`/v2/faction/members?striptags=true&${fresh(now)}`, { soft: [6, 7, 16], priority: 4 });
-      const members = (d.members || []).map(member);
-      this.trackTravel(members, now);
-      if (this.state.own) this.emit('members', this.state.own.id, members, now);
-      this.state.ours = { members, counts: counts(members, now), fetchedAt: Date.now() };
+      this.takeOurs(await this.api.request(`/v2/faction/members?striptags=true&${fresh(now)}`, { soft: [6, 7, 16], priority: 4 }), now);
     } catch (e) {
-      if (e.kind === 'soft') this.state.ours = { members: [], counts: counts([], now), fetchedAt: Date.now(), denied: true };
+      this.failOurs(e, now);
+    }
+  }
+  // d: an answer with our members in it (/v2/faction/members, or a combined /v2/faction read).
+  takeOurs(d, now) {
+    this.last.ours = now;
+    const members = (d.members || []).map(member);
+    this.trackTravel(members, now);
+    if (this.state.own) this.emit('members', this.state.own.id, members, now);
+    this.state.ours = { members, counts: counts(members, now), fetchedAt: Date.now() };
+    this.emit('state');
+  }
+  failOurs(e, now = Date.now()) {
+    this.last.ours = now;
+    if (e.kind === 'soft') { this.state.ours = { members: [], counts: counts([], now), fetchedAt: Date.now(), denied: true }; this.emit('state'); }
+  }
+
+  // The Mentat server's reading (GET war/state), for the app signed in to it.
+  applyRemote(r, now = Date.now()) {
+    if (!r || r.same) { if (this.remote) this.remote.at = now; return; }
+    this.remote = { at: now, rev: r.rev, own: r.own || null, wars: r.wars || null, ours: r.ours || null, enemy: r.enemy || null, enemyChain: r.enemyChain || null };
+    if (this.remotePart('wars', now)) { this.state.wars = r.wars; this.last.wars = now; this.recordScore(now); }
+    if (this.remotePart('ours', now)) { this.state.ours = r.ours; this.last.ours = now; }
+    if (this.remotePart('enemy', now)) {
+      const info = this.enemyInfo && this.enemyInfo.id === r.enemy.id ? this.enemyInfo : r.enemy.info || null;
+      this.state.enemy = { ...r.enemy, info };
+      this.last.enemy = now;
+      this.recordAvailability(now, r.enemy.counts || counts(r.enemy.members || [], now));
+      if (r.enemyChain && r.enemyChain.factionId === r.enemy.id) { this.state.enemyChain = r.enemyChain; this.last.enemyChain = now; }
     }
     this.emit('state');
+  }
+  // What the app takes from the server (server.js war/state).
+  remoteView() {
+    return { own: this.state.own, wars: this.state.wars, ours: this.state.ours, enemy: this.state.enemy, enemyChain: this.state.enemyChain };
   }
 
   // Landing estimates for travellers (see the note at the top). Adds to each member:

@@ -30,6 +30,8 @@ const MAX_ENTRIES = 60;
 const MAX_PER_PLAYER = 3;
 const ENTRY_MS = 3 * 3600 * SEC; // an entry nobody acted on for 3 hours is dropped
 const RECENT = 12;
+// Attack results the chain report counts as a hit (leave, mug, hospitalise).
+const CHAIN_HITS = new Set(['Attacked', 'Mugged', 'Hospitalized']);
 const NOTICE_MS = 2 * 3600 * SEC; // a war board notice nobody dismissed goes after 2 hours
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const fresh = now => `timestamp=${Math.floor(now / 1000)}`;
@@ -75,6 +77,11 @@ class HitQueue {
     this.viewers = new Map(); // pid -> { name, at }
     this.last = { chain: 0, report: 0, target: 0, members: 0 };
     this.hitters = new Map(); // our members: id -> { state, until (ms) }, read while a chain runs
+    // The faction feed (factionfeed.js, the user's request 2026-12-10): the chain read takes along the
+    // attack log (who hit, instead of a chain report read) and our members, and whatever else is due.
+    this.feed = null;
+    this.ownId = () => 0;
+    this.atk = null; // { at, seen: Set of attack ids } from the attack log
     this.busy = false;
     this.rev = 0;
     this.noFaction = false;
@@ -321,6 +328,18 @@ class HitQueue {
     job.call(this, now).catch(e => this.log('Hit queue:', e.message)).finally(() => { this.busy = false; });
   }
 
+  // Riders on the faction feed: the attack log while a chain runs (who hit), our members once a
+  // minute while the queue needs them (who's in hospital).
+  useFeed(feed) {
+    this.feed = feed;
+    feed.add({ sel: 'attacks', due: () => !!(this.chain && this.chain.current > 0 && this.chain.timeout > 0), take: (d, now) => this.takeAttacks(d.attacks, now) });
+    feed.add({ sel: 'members', due: now => this.membersDue(now), take: (d, now) => this.takeMembers(d.members, now) });
+  }
+  membersDue(now = Date.now()) {
+    const est = estimate(this.chain, this.db.data.hitAt, this.refill(), 1, now);
+    return est.running && !this.willMode() && this.entries.length > 1 && now - this.last.members >= MEMBERS_EVERY;
+  }
+
   nextJob(now) {
     if (this.noFaction && now - this.last.chain < 15 * 60 * SEC) return null;
     // Every 5 s; every 3 s when someone's turn is close or overdue.
@@ -328,11 +347,11 @@ class HitQueue {
     const close = est.running && est.left < this.db.data.hitAt + 20;
     if (now - this.last.chain >= (close ? 3 : 5) * SEC) return this.readChain;
     // A starting baseline for who has hit, so the first hit we see can be put to a name.
-    if (!this.report && this.chain && this.chain.current > 0 && now - this.last.report >= 30 * SEC) return this.readReport;
+    if (!this.feed && !this.report && this.chain && this.chain.current > 0 && now - this.last.report >= 30 * SEC) return this.readReport;
     const due = !this.willMode() && this.entries.find(e => e.target && (!this.targets.has(e.target) || now - this.targets.get(e.target).fetchedAt > 30 * SEC));
     if (due && now - this.last.target >= 2 * SEC) return () => this.readTarget(due.target, now);
     // Who in the queue is in hospital (moving them back), once a minute while a chain runs.
-    if (est.running && !this.willMode() && this.entries.length > 1 && now - this.last.members >= MEMBERS_EVERY) return this.readMembers;
+    if (!this.feed && this.membersDue(now)) return this.readMembers;
     return null;
   }
 
@@ -340,13 +359,15 @@ class HitQueue {
     this.last.chain = now;
     let d;
     try {
-      d = await this.api.request(`/v2/faction/chain?${fresh(now)}`, { soft: [6, 7], priority: 1 });
+      d = this.feed
+        ? await this.feed.read(['chain'], now, { priority: 1 })
+        : await this.api.request(`/v2/faction/chain?${fresh(now)}`, { soft: [6, 7], priority: 1 });
     } catch (e) {
       if (e.kind === 'soft') { this.noFaction = true; this.chain = null; }
       return;
     }
     this.noFaction = false;
-    const c = d.chain || {};
+    const c = (d && d.chain) || {};
     const at = Date.now();
     const next = { id: c.id || 0, current: c.current || 0, max: c.max || 0, timeout: c.timeout || 0, modifier: c.modifier || 1, cooldownUntil: (c.cooldown || 0) * SEC, fetchedAt: at };
     const prev = this.chain;
@@ -372,7 +393,38 @@ class HitQueue {
         this.lastTimerAt = Math.round(timerAt);
       }
     } else this.lastTimerAt = null;
-    await this.readReport(Date.now(), next.current);
+    if (!this.feed) await this.readReport(Date.now(), next.current); // with the feed, the attack log says who
+  }
+
+  // Who hit, from the faction's attack log (the feed reads it with the chain): each new attack by one
+  // of ours that counted for the chain (left, mugged or hospitalised, as the chain report counts) is
+  // that person's hit. The first read, or one after a gap, only notes what's there.
+  takeAttacks(list, now = Date.now()) {
+    if (!Array.isArray(list)) return;
+    const own = Number(this.ownId()) || 0;
+    if (!this.atk || now - this.atk.at > 90 * SEC) { this.atk = { at: now, seen: new Set(list.map(a => a && a.id)) }; return; }
+    this.atk.at = now;
+    let changed = false, any = false;
+    for (const a of [...list].sort((x, y) => (x.chain || 0) - (y.chain || 0) || (x.ended || 0) - (y.ended || 0))) {
+      if (!a || !a.id || this.atk.seen.has(a.id)) continue;
+      this.atk.seen.add(a.id);
+      const by = a.attacker;
+      if (!by || !by.id || !(a.chain > 0) || !CHAIN_HITS.has(a.result) || (own && !(by.faction && by.faction.id === own))) continue;
+      const i = this.willMode() ? -1 : this.entries.findIndex(e => e.by === by.id); // Hit at will: the queue is paused
+      const e = i >= 0 ? this.entries.splice(i, 1)[0] : null;
+      if (e) changed = true;
+      this.noteHit(by.id, e ? e.name : by.name || '', e ? e.target : 0, a.chain, e ? (i === 0 ? 'hit' : 'hit (jumped the queue)') : 'hit (not queued)', now, this.lastTimerAt);
+      any = true;
+    }
+    if (this.atk.seen.size > 3000) this.atk.seen = new Set(list.map(a => a && a.id));
+    if (changed) this.save();
+    if (any) this.rev++;
+  }
+
+  takeMembers(list, now = Date.now()) {
+    this.last.members = now;
+    this.hitters = new Map((list || []).map(m => [m.id, { state: (m.status || {}).state || '', until: ((m.status || {}).until || 0) * SEC }]));
+    if (this.bumpHospital(Date.now())) this.save();
   }
 
   // Who hit since the last report: anyone whose successful attacks (leave, mug, hospitalize)
