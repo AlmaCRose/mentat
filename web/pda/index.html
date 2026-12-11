@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>Mentat tools for Torn PDA and browsers</title>
-  <meta name="description" content="Every Mentat tool for Torn PDA and browsers: war board, Mugger and Deal finder, what each does, how to install it, and the Mentat button that switches them on and off.">
+  <meta name="description" content="Mentat tools for Torn PDA and browsers: war board, Mugger and Deal finder. What each does and how to install it.">
   <link rel="icon" href="/assets/mentat-mark.png">
   <style>
     :root { --bg: #181614; --card: #221f1b; --card-2: #2a2621; --line: #3a342c; --text: #ece4d8; --muted: #a99d8c; --accent: #c99a4a; --accent-2: #9a6a1f; --ok: #8fd17f; --info: #9cc9f5; }
@@ -70,7 +70,7 @@
 <body>
 <main>
   <header><img src="/assets/mentat-mark.png" alt=""><h1>Mentat tools for Torn PDA and browsers</h1></header>
-  <p class="lead">Free tools for members of the faction's Mentat server. Each one is a script that runs on your Torn pages in Torn PDA, a desktop browser or Safari on iPad and iPhone. Install the ones you want, or get all of them in one script and switch off what you don't need. They only show and link: they never read, change or click anything on Torn's pages.</p>
+  <p class="lead">Free scripts for members of the faction's Mentat server, for Torn PDA, desktop browsers and Safari on iPad and iPhone. Install the ones you want, or all of them in one. They never click or act in Torn for you.</p>
 
   <nav class="jump" aria-label="On this page">
     <a href="#hub">The Mentat button</a>
@@ -78,7 +78,7 @@
     <a href="#mugger">Mugger</a>
     <a href="#deals">Deal finder</a>
     <a href="#all">All in one</a>
-    <a href="#install">How to install</a>
+    <a href="#install">Install</a>
     <a href="#data">Your key and data</a>
   </nav>
 
@@ -86,20 +86,19 @@
   <div class="card hub">
     <div class="mock" aria-hidden="true">
       <div class="top"><span class="m"><svg viewBox="0 0 15 27" fill="none" stroke="#e9cf9f" stroke-width="2.6" stroke-linejoin="round"><path d="M7.5 9.2 12.6 14.3 7.5 19.4 2.4 14.3Z"/><path d="M7.5 9.2 12.9 3.8M7.5 19.4 2.1 24.8"/></svg></span><b>Mentat tools</b></div>
-      <div class="row"><span class="nm">War board <span class="v">1.1.0</span></span><span class="open">Open</span><span class="sw"></span></div>
-      <div class="row"><span class="nm">Mugger <span class="v">1.1.0</span></span><span class="open">Open</span><span class="sw off"></span></div>
-      <div class="row"><span class="nm">Deal finder <span class="v">1.0.0</span></span><span class="open">Open</span><span class="sw"></span></div>
+      <div class="row"><span class="nm">War board</span><span class="open">Open</span><span class="sw"></span></div>
+      <div class="row"><span class="nm">Mugger</span><span class="open">Open</span><span class="sw off"></span></div>
+      <div class="row"><span class="nm">Deal finder</span><span class="open">Open</span><span class="sw"></span></div>
       <div class="opt">☐ One button: hide each tool's own button</div>
     </div>
     <div>
-      <p>Every Mentat script carries the same small round button with the Mentat mark, on the left edge of your Torn pages. However many Mentat tools you install, there's only one of it. Drag it anywhere.</p>
+      <p>One round Mentat button on your Torn pages, however many tools you install. Drag it anywhere. Tap it for your tools:</p>
       <ul>
-        <li><b>Tap it</b> for the tools you have, with their versions.</li>
-        <li><b>The switch</b> turns a tool off or on. Off takes it off the page at once and it stays off on every page until you turn it back on. On starts it when the page reloads (the list offers a Reload button).</li>
-        <li><b>Open</b> opens that tool's panel.</li>
-        <li><b>One button</b> hides each tool's own button, so everything opens from the Mentat button and your screen stays clear.</li>
+        <li><b>Switch</b>: turn a tool off or on (on starts after a reload).</li>
+        <li><b>Open</b>: open that tool's panel.</li>
+        <li><b>One button</b>: hide each tool's own button.</li>
       </ul>
-      <p class="muted">The switches are kept on your device, per browser or app. Nothing about them is sent anywhere.</p>
+      <p class="muted">Kept on your device only.</p>
     </div>
   </div>
 
@@ -108,67 +107,63 @@
   <div class="card" id="war">
     <div class="tool-head">
       <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.9 3 3 6.9l4.6 4.6-1.9 1.9 1.4 1.4 1.4-1.4 2.1 2.1-3.2 3.2a1.5 1.5 0 0 0 2.1 2.1l3.2-3.2 2.1 2.1-1.4 1.4 1.4 1.4 1.9-1.9 4.6 4.6L21 17.1 6.9 3zm10.2 0-5.3 5.3 3.9 3.9L21 6.9V3h-3.9z"/></svg></span>
-      <div class="what"><h3>War board</h3><p>The enemy faction with dibs, and the faction's hit queue with the time each person hits.</p></div>
+      <div class="what"><h3>War board</h3><p>The faction's hit queue, dibs, live attacks and the enemy, for chains and wars.</p></div>
     </div>
     <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Limited key recommended</span></div>
     <ul>
-      <li><b>Enemy:</b> your war opponent's members with status, hospital and jail countdowns, landing estimates and last action, sorted and filtered like Mentat's War tab, and <b>dibs</b> showing who's going for whom.</li>
-      <li><b>Hit queue:</b> join with or without a target; everyone gets an estimated hit time that follows the real chain timer. Chain leads set the hit speed.</li>
-      <li><b>Attack pages:</b> a red, amber or green light for whether it's your turn, and a warning not to hit outside the war on a bonus hit.</li>
-      <li><b>FFScouter</b> (optional, your own FFScouter key): fair fight and estimated stats, and target searches you can add straight to the queue.</li>
+      <li><b>Queue:</b> everyone's hit time from the real chain timer, with a sound and notification when it's your turn. Or <b>Hit at will</b> with dibs: one person per enemy.</li>
+      <li><b>Live attacks:</b> members attacking now and members asking for help, with <b>Assist</b>; the faction's finished attacks, ours and against us, with <b>Attack</b> to hit back.</li>
+      <li><b>Enemy:</b> the war opponent's members with status, hospital timers, landing times, last action and estimated energy. <b>Faction:</b> our members.</li>
+      <li><b>Attack pages:</b> a red, amber or green light for your turn, a bonus-hit warning, and <b>Ask for help</b>.</li>
+      <li><b>FFScouter</b> (optional, your own key): fair fight, estimated stats and target search.</li>
     </ul>
     <div class="url"><input id="u-war" readonly value="https://mentat.example.com/pda/mentat-war.user.js" aria-label="War board script address"><button type="button" data-copy="u-war" data-note="c-war" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-war" role="status"></div>
-    <div class="links"><a href="war.html">Full guide and install steps</a><a href="war.html#ffscouter">Adding FFScouter</a></div>
+    <div class="links"><a href="war.html">Full guide</a><a href="war.html#ffscouter">Adding FFScouter</a></div>
   </div>
 
   <div class="card" id="mugger">
     <div class="tool-head">
       <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 2h6l-1.6 3.2C17.4 6.6 20 10.6 20 15c0 4.4-3.6 7-8 7s-8-2.6-8-7c0-4.4 2.6-8.4 6.6-9.8zm2.2 8v1.1c-1.3.3-2.2 1.2-2.2 2.4 0 1.4 1.1 2 2.6 2.4 1 .3 1.3.5 1.3.9 0 .4-.4.7-1.1.7-.8 0-1.3-.3-1.5-.9l-1.6.5c.3 1 1.2 1.7 2.5 1.9V20h1.6v-1.1c1.4-.3 2.3-1.2 2.3-2.4 0-1.5-1.1-2.1-2.6-2.5-1-.3-1.3-.5-1.3-.8 0-.4.4-.6 1-.6.6 0 1.1.3 1.3.8l1.5-.6c-.3-.9-1.1-1.5-2.2-1.7V10z"/></svg></span>
-      <div class="what"><h3>Mugger</h3><p>Mug targets where you are abroad: traders in (or flying to) your country and what a mug would take.</p></div>
+      <div class="what"><h3>Mugger</h3><p>Who to mug abroad: who's likely carrying cash and what a mug would take.</p></div>
     </div>
     <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Limited key recommended</span></div>
     <ul>
-      <li><b>Who trades:</b> a 90-day market database of who sells costly abroad items, kept by the Mentat server.</li>
-      <li><b>Only abroad:</b> starts once you fly out, and looks players up with your own key to see who's there or on the way.</li>
-      <li><b>Cash on hand and mug take</b> (estimates), with flags for 7★ Clothing Store staff and anyone who may be mug-protected.</li>
-      <li><b>The fight:</b> your stats against FFScouter's estimate of theirs (optional FFScouter key). Paste Torn's People list to check exactly who's in the country.</li>
+      <li><b>People list</b> (abroad): each player gets <b>Scan</b> and <b>Attack</b>, estimated stats, trader score and likely cash, and marks for mugged, mug-protected and 7★ Clothing Store.</li>
+      <li><b>Scan card</b>: life, mug protection, job, travel record, what they buy there and what a mug would take.</li>
+      <li><b>Who trades:</b> the server's 90-day record of who sells costly abroad items.</li>
+      <li><b>Share my mugs</b> (optional): adds your mugs to the faction's record; the scan card shows the faction's past mugs of that player.</li>
     </ul>
     <div class="url"><input id="u-mugger" readonly value="https://mentat.example.com/pda/mentat-mugger.user.js" aria-label="Mugger script address"><button type="button" data-copy="u-mugger" data-note="c-mugger" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-mugger" role="status"></div>
-    <div class="links"><a href="mugger.html">Full guide and install steps</a></div>
+    <div class="links"><a href="mugger.html">Full guide</a></div>
   </div>
 
   <div class="card" id="deals">
     <div class="tool-head">
       <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.6 11.4 12.6 3.4A2 2 0 0 0 11.2 3H5a2 2 0 0 0-2 2v6.2c0 .5.2 1 .6 1.4l8 8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8zM7.5 9A1.5 1.5 0 1 1 7.5 6a1.5 1.5 0 0 1 0 3z"/></svg></span>
-      <div class="what"><h3>Deal finder</h3><p>Items listed under market value in bazaars and the item market, and alerts when your deal turns up.</p></div>
+      <div class="what"><h3>Deal finder</h3><p>Items listed below their usual price, and alerts when your deal turns up.</p></div>
     </div>
     <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Public key is enough</span></div>
     <ul>
-      <li><b>Deals:</b> every item priced under its market value, biggest discount or gain first, by category. Tap one for its cheapest bazaars and a live item market check.</li>
-      <li><b>Alerts</b> for any item, one item or a whole category, when it's a set % under value, at or below a price, worth a set gain (a unit or in total), or among the cheapest 1–50% of its prices over the last 3 to 30 days.</li>
-      <li>The <b>same alerts as Mentat's Deal finder</b> on your computer: set them in either place.</li>
-      <li>An alert is a card on the page with a link to the bazaar or market, plus a sound and a buzz. Alerts run while a Torn page is open.</li>
+      <li><b>Deals:</b> bazaar and item market listings under the item's typical price (its 90-day median cheapest bazaar price) or Torn's market value.</li>
+      <li><b>Alerts</b> by item or category: % under value, a price, a gain, or among the cheapest of its recent prices. A card, sound and buzz while a Torn page is open; shared with Mentat on your computer.</li>
     </ul>
     <div class="url"><input id="u-deals" readonly value="https://mentat.example.com/pda/mentat-deals.user.js" aria-label="Deal finder script address"><button type="button" data-copy="u-deals" data-note="c-deals" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-deals" role="status"></div>
-    <div class="links"><a href="deals.html">Full guide and install steps</a></div>
+    <div class="links"><a href="deals.html">Full guide</a></div>
   </div>
 
-  <h2 id="all">All of them in one script</h2>
+  <h2 id="all">All in one</h2>
   <div class="card">
-    <p><b>Mentat (all tools)</b> has the war board, Mugger and the Deal finder in one script: install it once, then switch off what you don't want with the Mentat button. New Mentat tools are added to it as they come out.</p>
+    <p>All three tools in one script. Switch off what you don't use with the Mentat button. New tools are added to it.</p>
     <div class="url"><input id="u-all" readonly value="https://mentat.example.com/pda/mentat-all.user.js" aria-label="Mentat (all tools) script address"><button type="button" data-copy="u-all" data-note="c-all" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-all" role="status"></div>
-    <ul class="muted">
-      <li>Install either this or the single scripts. If you end up with both, each tool still runs only once.</li>
-      <li>Each tool signs you in by itself the first time, as it would on its own.</li>
-    </ul>
+    <p class="muted">Install this or the single scripts. With both, each tool still runs once.</p>
   </div>
 
   <h2 id="install">How to install a script</h2>
-  <p class="muted">The same steps for every tool: copy its address above. Each tool's full guide has these steps with its own address.</p>
+  <p class="muted">The same for every tool: copy its address above.</p>
   <div class="card">
     <h3>Torn PDA</h3>
     <ol>
@@ -199,17 +194,17 @@
 
   <h2 id="data">Your key and your data</h2>
   <div class="card">
-    <p>Every tool checks you're a member the same way: your key is sent once to the Mentat server, which asks Torn who you are and which faction you're in, then forgets it. It isn't stored or logged there.</p>
+    <p>To check you're a member, your key goes once to the Mentat server, which asks Torn who you are and forgets it. After that, each tool uses your key only from your device, and only with api.torn.com.</p>
     <table class="data">
-      <tr><th>Tool</th><th>Uses your key on Torn for</th><th>Other services</th></tr>
-      <tr><td>War board</td><td>Only what you turn on: Live member lists, your stats for FFScouter, energy sharing, search result status</td><td>The Mentat server (the board itself); FFScouter if you turn it on</td></tr>
-      <tr><td>Mugger</td><td>Only while you're flying out or abroad: traders' status, job and trading stats; your stats and merits</td><td>The Mentat server (who trades); Weav3r; FFScouter if you turn it on</td></tr>
-      <tr><td>Deal finder</td><td>The item list every 6 hours; item market listings when you or your alerts check them</td><td>Weav3r (bazaar prices); the Mentat server (your alert rules)</td></tr>
+      <tr><th>Tool</th><th>Your key reads</th><th>Sent to the Mentat server</th></tr>
+      <tr><td>War board</td><td>Only what you turn on: Live enemy lists, your stats for FFScouter, energy sharing, FFScouter search results</td><td>Queue and dibs; who you're attacking on an attack page (can be turned off); Ask for help; energy if you share it</td></tr>
+      <tr><td>Mugger</td><td>Players you scan; your own attacks (mugged marks); your stats and merits on trips</td><td>IDs of players it looks up (for trader scores); your mugs only if you turn on Share my mugs</td></tr>
+      <tr><td>Deal finder</td><td>The item list every 6 hours; item market listings when you or an alert check them</td><td>Your alerts</td></tr>
     </table>
-    <p class="muted">In Torn PDA the tools use the key you gave Torn PDA. In a browser, a tool that needs your key keeps it in its own storage on your device and sends it only to api.torn.com; signing out removes it. Each tool's guide has the details.</p>
+    <p class="muted">Pages: Mugger reads and adds buttons to the abroad People list; the others only read the page address. In Torn PDA the tools use PDA's key; in a browser, the key you sign in with stays on your device until you sign out.</p>
   </div>
 
-  <footer>Mentat · free tools for the faction. Torn PDA is a separate app by Manuito; FFScouter and Weav3r are separate services.</footer>
+  <footer>Mentat · free tools for the faction. Torn PDA (by Manuito), FFScouter and Weav3r are separate.</footer>
 </main>
 <script src="guide.js"></script>
 </body>
