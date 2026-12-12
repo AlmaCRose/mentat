@@ -1,5 +1,5 @@
 'use strict';
-/* exported RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap */
+/* exported RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap, RC_ICON, rcRaceIcon, rcWaiting, rcPickRace */
 // Racing helper maths (the user's request, 2026-12-12), from torn.ing's "Racing: the complete guide"
 // (the user pasted it): track types, the best stock car per class, the community's best fully
 // upgraded car per track and the garage build order. Parts, cars and tracks themselves come from
@@ -291,6 +291,19 @@ function rcCardHtml(rec, opts = {}) {
 // Lap time: seconds → m:ss.cc
 const rcLap = s => { if (s === null || s === undefined || !Number.isFinite(Number(s))) return ''; const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(2).padStart(5, '0')}`; };
 
+// Your race before it finishes (verified live 2026-12-12): /v2/user races lists a race only once it's
+// finished. While you wait, your Racing icon (/v2/user icons, id 17: "Waiting for a race to start")
+// has the start time in `until`, and /v2/racing/races?cat=…&from=T&to=T lists the races starting that
+// second (one, in the test). Two starting the same second only count if they're the same track and laps.
+const RC_ICON = 17;
+const rcRaceIcon = icons => (Array.isArray(icons) ? icons : []).find(i => i && i.id === RC_ICON) || null;
+const rcWaiting = icon => !!icon && /wait/i.test(String(icon.description || ''));
+function rcPickRace(races, start) {
+  const c = (races || []).filter(r => r && r.schedule && r.schedule.start === start && r.status !== 'finished');
+  if (!c.length) return null;
+  return c.every(r => r.track_id === c[0].track_id && r.laps === c[0].laps) ? c[0] : null;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap };
+  module.exports = { RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap, RC_ICON, rcRaceIcon, rcWaiting, rcPickRace };
 }

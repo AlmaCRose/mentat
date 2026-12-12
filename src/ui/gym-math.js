@@ -132,6 +132,21 @@ function gmSummary(snaps, days, weeks) {
   };
 }
 
+// Gains over the last n days: the latest snapshot against the one n days before it (null if missing).
+function gmLastDays(snaps, n = 7) {
+  const last = snaps[snaps.length - 1];
+  if (!last) return null;
+  const baseKey = gmKey(gmMs(last.date) - n * GM_DAY);
+  const base = snaps.find(s => s.date === baseKey);
+  if (!base) return null;
+  const out = { from: gmKey(gmMs(baseKey) + GM_DAY), to: last.date, stats: {} };
+  for (const k of GM_STATS) { const g = gmN(last[k]) - gmN(base[k]); out.stats[k] = { gain: g, pct: gmPct(g, gmN(base[k])) }; }
+  const g = gmTotal(last) - gmTotal(base);
+  out.total = { gain: g, pct: gmPct(g, gmTotal(base)) };
+  out.energy = gmN(last.gymenergy) - gmN(base.gymenergy);
+  return out;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { GM_STATS, GM_JUMP_MIN_E, gmKey, gmMs, gmTotal, gmDays, gmWeeks, gmSummary, gmMedian };
+  module.exports = { GM_STATS, GM_JUMP_MIN_E, gmKey, gmMs, gmTotal, gmDays, gmWeeks, gmSummary, gmMedian, gmLastDays };
 }

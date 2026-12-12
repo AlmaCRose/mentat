@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.23
+// @version      1.0.24
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -6220,7 +6220,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Racing 1.0.0 ========
+// ======== Mentat Racing 1.0.2 ========
 // What it does (the user's request, 2026-12-12): on Torn's racing page (page.php?sid=racing) only, a
 // small box in the corner shows the race you're in (track, laps, when it starts), your car in it and
 // the car to bring: Class A with upgrades, the best full build for the track if you have that car;
@@ -6229,8 +6229,10 @@ function mentatHub(tool) {
 // copied in below by scripts/pda-build.js). It only displays: it never reads, changes or clicks
 // anything on Torn's pages.
 // Data, all with YOUR key, only to api.torn.com, only while a racing page is open:
-// - your cars, races and racing stats (/v2/user: basic, enlistedcars, races, personalstats), one
-//   request when the page opens and then once a minute while it's on show;
+// - your cars, races, racing stats and status icons (/v2/user: basic, enlistedcars, races,
+//   personalstats, icons), one request when the page opens and then once a minute while it's on show;
+// - while you wait for a race (Torn lists it only once it's finished): the races starting when your
+//   Racing icon says (/v2/racing/races, 1–2 requests), once a minute;
 // - cars, parts and tracks (/v2/racing), once a week.
 // Your key: Torn PDA's; in a browser the one you enter in the box (a Minimal key is enough), kept on
 // this device. No Mentat sign-in.
@@ -6240,7 +6242,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatRacing) return;
   window.__mentatRacing = true;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#racing`;
   const RACING_URL = 'https://www.torn.com/page.php?sid=racing';
@@ -6252,7 +6254,7 @@ function mentatHub(tool) {
 
 
   // ==RacingMath== (copied in from src/ui/racing-math.js by scripts/pda-build.js; edit it there)
-  /* exported RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap */
+  /* exported RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap, RC_ICON, rcRaceIcon, rcWaiting, rcPickRace */
   // Racing helper maths (the user's request, 2026-12-12), from torn.ing's "Racing: the complete guide"
   // (the user pasted it): track types, the best stock car per class, the community's best fully
   // upgraded car per track and the garage build order. Parts, cars and tracks themselves come from
@@ -6544,8 +6546,21 @@ function mentatHub(tool) {
   // Lap time: seconds → m:ss.cc
   const rcLap = s => { if (s === null || s === undefined || !Number.isFinite(Number(s))) return ''; const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(2).padStart(5, '0')}`; };
 
+  // Your race before it finishes (verified live 2026-12-12): /v2/user races lists a race only once it's
+  // finished. While you wait, your Racing icon (/v2/user icons, id 17: "Waiting for a race to start")
+  // has the start time in `until`, and /v2/racing/races?cat=…&from=T&to=T lists the races starting that
+  // second (one, in the test). Two starting the same second only count if they're the same track and laps.
+  const RC_ICON = 17;
+  const rcRaceIcon = icons => (Array.isArray(icons) ? icons : []).find(i => i && i.id === RC_ICON) || null;
+  const rcWaiting = icon => !!icon && /wait/i.test(String(icon.description || ''));
+  function rcPickRace(races, start) {
+    const c = (races || []).filter(r => r && r.schedule && r.schedule.start === start && r.status !== 'finished');
+    if (!c.length) return null;
+    return c.every(r => r.track_id === c[0].track_id && r.laps === c[0].laps) ? c[0] : null;
+  }
+
   if (typeof module !== 'undefined') {
-    module.exports = { RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap };
+    module.exports = { RC_TRACKS, RC_TYPES, RC_BEST, RC_ORDER, RC_CLASSES, RC_RANK, RC_CARD_CSS, rcClassOf, rcClassFrom, rcRecommend, rcCardHtml, rcStockPick, rcCarBuild, rcFullBuild, rcProgress, rcFit, rcBestFit, rcTrackStatus, rcOrderStatus, rcRaceSummary, rcLap, RC_ICON, rcRaceIcon, rcWaiting, rcPickRace };
   }
   // ==/RacingMath==
 
@@ -6589,7 +6604,9 @@ function mentatHub(tool) {
       if (code === 2 && !pdaKey) { key = ''; await store.set('key', ''); throw new Error('nokey'); }
       if (code === 5) pausedUntil = Date.now() + MIN;
       if ([8, 9, 14].includes(code)) pausedUntil = Date.now() + 5 * MIN;
-      throw new Error(`Torn says: ${d.error.error}`);
+      const e = new Error(`Torn says: ${d.error.error}`);
+      e.code = code;
+      throw e;
     }
     return d;
   }
@@ -6627,12 +6644,32 @@ function mentatHub(tool) {
     }
     if (err && !me) { card.innerHTML = rcCardHtml(null, { error: err }); return; }
     if (!me || !stat) { card.innerHTML = rcCardHtml(null, { loading: true }); return; }
-    const race = (me.races || []).find(r => r.status === 'open' || r.status === 'in_progress');
+    const race = (me.races || []).find(r => r.status === 'open' || r.status === 'in_progress') || me.waitRace;
     if (!race) { card.innerHTML = rcCardHtml(null); return; }
     const names = new Map((stat.tracks || []).map(t => [t.id, t.title]));
     const ps = (me.personalstats && me.personalstats.racing) || {};
     const rec = rcRecommend(race, { cars: me.enlistedcars || [], ups: stat.carupgrades || [], cls: rcClassFrom(me.races, ps.points || 0), meId: me.player_id || (me.profile && me.profile.id) || 0, trackName: id => names.get(id) });
     card.innerHTML = rcCardHtml(rec);
+  }
+
+  // The race your Racing icon is waiting for (rcPickRace), kept as running once it starts.
+  let wait = null; // { start, race, cat }
+  async function waitingRace(m) {
+    if ((m.races || []).some(r => r.status === 'open' || r.status === 'in_progress')) return null;
+    const icon = rcRaceIcon(m.icons);
+    if (!icon) { wait = null; return null; }
+    if (!rcWaiting(icon)) return wait && wait.race ? Object.assign({}, wait.race, { status: 'in_progress' }) : null;
+    const start = Number(icon.until) || 0;
+    if (!start) return null;
+    const cats = wait && wait.start === start && wait.cat === 'custom' ? ['custom', 'official'] : ['official', 'custom'];
+    for (const cat of cats) {
+      const r = await torn(`/v2/racing/races?cat=${cat}&from=${start}&to=${start}&limit=100`);
+      const race = rcPickRace(r.races, start);
+      if (race) { wait = { start, race, cat }; return race; }
+      if ((r.races || []).some(x => x && x.schedule && x.schedule.start === start)) break; // two different races that second
+    }
+    wait = null;
+    return null;
   }
 
   async function tick(force) {
@@ -6645,7 +6682,14 @@ function mentatHub(tool) {
         stat = { at: Date.now(), carupgrades: s.carupgrades || [], tracks: s.tracks || [] };
         await store.set('static', stat);
       }
-      me = await torn('/v2/user?selections=basic,enlistedcars,races,personalstats&cat=racing&limit=20&sort=DESC');
+      const q = '/v2/user?selections=basic,enlistedcars,races,personalstats&cat=racing&limit=20&sort=DESC';
+      let m;
+      try { m = await torn(q.replace('personalstats', 'personalstats,icons')); } catch (e) {
+        if (e.code !== 16) throw e;
+        m = await torn(q); // a key that can't read icons
+      }
+      m.waitRace = await waitingRace(m);
+      me = m;
       at = Date.now();
       err = '';
     } catch (e) { err = e.message === 'nokey' ? '' : (e.message || 'Couldn\'t reach Torn'); at = Date.now() - MIN / 2; }

@@ -1,5 +1,5 @@
 'use strict';
-/* global panel, esc, num, cmd, svgEl, niceTicks, makeTooltip, compactNum, CHART_COLORS, GM_STATS, GM_JUMP_MIN_E, gmMs, gmDays, gmWeeks, gmSummary */
+/* global panel, esc, num, cmd, svgEl, niceTicks, makeTooltip, compactNum, CHART_COLORS, GM_STATS, GM_JUMP_MIN_E, gmMs, gmDays, gmWeeks, gmSummary, gmLastDays, copyText */
 /* exported renderGym, initGym */
 // Gym tab (the user's request, 2026-12-12; first a one-off report, 2026-12-10): battle stat gains
 // each week since signup, which weeks had happy jumps, gym energy each week and stats per energy each
@@ -13,6 +13,18 @@ const gyDay = key => { const d = new Date(gmMs(key)); return `${d.getUTCDate()} 
 const GY_HEAD = { strength: 'Str', defense: 'Def', speed: 'Spd', dexterity: 'Dex' };
 const gyPct = v => (v === null || v === undefined ? '' : `${Math.abs(v) >= 100 ? num(Math.round(v)) : v.toFixed(1)}%`);
 const gyRange = w => `${gyDay(w.from)} – ${gyDay(w.to)}`;
+const GY_NAMES = { strength: 'Strength', defense: 'Defense', speed: 'Speed', dexterity: 'Dexterity' };
+const gySigned = (gain, pct) => `${gain >= 0 ? '+' : ''}${num(gain)} (${pct === null ? '–' : `${pct >= 0 ? '+' : ''}${gyPct(pct)}`})`;
+
+// The Copy button's text: the last 7 days' gains per stat and in total, and the gym energy.
+function gyCopyText(r) {
+  return [
+    `Stat gains ${gyRange(r)}`,
+    ...GM_STATS.map(k => `${GY_NAMES[k]}: ${gySigned(r.stats[k].gain, r.stats[k].pct)}`),
+    `Total: ${gySigned(r.total.gain, r.total.pct)}`,
+    `Energy trained: ${num(r.energy)}`,
+  ].join('\n');
+}
 
 async function gyLoad() {
   if (GY.busy) return;
@@ -157,7 +169,8 @@ function renderGym() {
   const status = !d ? (GY.err ? '' : 'Loading…')
     : d.left && d.need ? `Reading your history: ${num(Math.max(0, d.need - d.left))} of ${num(d.need)} days`
       : d.snaps.length ? `Through ${gyDay(d.snaps[d.snaps.length - 1].date)}` : '';
-  const bar = `<div class="toolbar">${status ? `<span class="muted small">${esc(status)}</span>` : ''}${GY.err ? `<span class="neg small">${esc(GY.err)}</span>` : ''}</div>`;
+  const last7 = d ? gmLastDays(d.snaps, 7) : null;
+  const bar = `<div class="toolbar">${last7 ? `<button data-gy-act="copy" title="${esc(gyRange(last7))}">Copy last 7 days</button>` : ''}${status ? `<span class="muted small">${esc(status)}</span>` : ''}${GY.err ? `<span class="neg small">${esc(GY.err)}</span>` : ''}</div>`;
   const snaps = d ? d.snaps : [];
   const days = gmDays(snaps);
   const weeks = gmWeeks(snaps, days);
@@ -215,6 +228,15 @@ function renderGym() {
 }
 
 function initGym() {
+  const el = panel('gym');
+  if (el) el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-gy-act="copy"]');
+    const r = b && GY.data && gmLastDays(GY.data.snaps, 7);
+    if (!r) return;
+    const ok = await copyText(gyCopyText(r));
+    b.textContent = ok ? 'Copied' : 'Copy failed';
+    setTimeout(() => { if (b.isConnected) b.textContent = 'Copy last 7 days'; }, 2000);
+  });
   // While the history is being read: check every 3 s; otherwise once a minute (the next day, a retry).
   clearInterval(GY.timer);
   GY.timer = setInterval(() => {

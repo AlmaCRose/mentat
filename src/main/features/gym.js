@@ -53,7 +53,7 @@ class GymFeature {
     const snaps = this.db.data.snaps;
     // Read and final, or read in the last hour (yesterday's, early in the day: again later).
     const done = k => { const s = snaps[k]; return s && (s.at >= dayMs(k) + DAY + SETTLE_MS || now - s.at < RECHECK_MS); };
-    const weekly = [first, last];
+    const weekly = [first, last, Math.max(first, last - 7 * DAY)]; // + a week before yesterday: the last 7 days
     for (let t = last; t > first; t -= DAY) if (new Date(t).getUTCDay() === 0) weekly.push(t);
     const daily = [];
     for (let t = last; t >= Math.max(first, last - DAILY_DAYS * DAY); t -= DAY) daily.push(t);

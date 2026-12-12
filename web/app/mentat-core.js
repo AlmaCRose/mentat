@@ -1,4 +1,4 @@
-// Mentat 0.1.57: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.58: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -4833,7 +4833,7 @@ class GymFeature {
     const snaps = this.db.data.snaps;
     // Read and final, or read in the last hour (yesterday's, early in the day: again later).
     const done = k => { const s = snaps[k]; return s && (s.at >= dayMs(k) + DAY + SETTLE_MS || now - s.at < RECHECK_MS); };
-    const weekly = [first, last];
+    const weekly = [first, last, Math.max(first, last - 7 * DAY)]; // + a week before yesterday: the last 7 days
     for (let t = last; t > first; t -= DAY) if (new Date(t).getUTCDay() === 0) weekly.push(t);
     const daily = [];
     for (let t = last; t >= Math.max(first, last - DAILY_DAYS * DAY); t -= DAY) daily.push(t);
@@ -7978,8 +7978,12 @@ module.exports = { PlannerFeature, TYPES };
 // track, the build order, a full parts list for any build, and your race history (ui/racing.js,
 // ui/racing-math.js). Reads with your own key, only while the tab is open:
 //   - /v2/racing?selections=cars,carupgrades,tracks (public): once a week.
-//   - /v2/user?selections=enlistedcars,races,racingrecords,personalstats&cat=racing (minimal): one
+//   - /v2/user?selections=enlistedcars,races,racingrecords,personalstats,icons&cat=racing: one
 //     request, at most once a minute (every minute while you're in a race and the tab is on show).
+//   - Torn lists your race only once it's finished. While you wait for one, your Racing icon has its
+//     start time, and /v2/racing/races?from=T&to=T (public, 1–2 requests) finds it: once a minute
+//     while you're waiting, kept (as running) once it starts. Same rule as rcPickRace in
+//     ui/racing-math.js (the userscript's copy); this file can't load the page's scripts.
 // Finished races are kept on this device (racing.json, up to KEEP_RACES), so the history grows past
 // the 100 a request returns; the first load goes back up to BACKFILL pages.
 
@@ -7997,6 +8001,7 @@ class RacingFeature {
     this.user = user;
     this.db = new Store(`${dataDir}/racing.json`, { static: null, races: {}, backfilled: false, me: null }, { debounceMs: 3000 });
     this.busy = null;
+    this.waitRace = null; // { start, race, cat }: the race your Racing icon is waiting for
   }
 
   meId() { return (this.user && this.user.state && this.user.state.data && this.user.state.data.me && this.user.state.data.me.id) || 0; }
@@ -8024,7 +8029,12 @@ class RacingFeature {
   async loadMe(force) {
     const m = this.db.data.me;
     if (m && !force && Date.now() - m.at < ME_EVERY) return m;
-    const d = await this.api.request('/v2/user?selections=enlistedcars,races,racingrecords,personalstats&cat=racing&limit=100&sort=DESC', { priority: PRIORITY });
+    const base = '/v2/user?selections=enlistedcars,races,racingrecords,personalstats&cat=racing&limit=100&sort=DESC';
+    let d;
+    try { d = await this.api.request(base.replace('personalstats', 'personalstats,icons'), { priority: PRIORITY, soft: [16] }); } catch (e) {
+      if (!e || e.code !== 16) throw e;
+      d = await this.api.request(base, { priority: PRIORITY }); // a key that can't read icons
+    }
     const races = d.races || [];
     this.keep(races);
     // The first time: older races, a page at a time, while pages come back full.
@@ -8048,9 +8058,29 @@ class RacingFeature {
       // Races you're in now (joined, not finished): not kept, always from this read.
       current: races.filter(r => r.status === 'open' || r.status === 'in_progress'),
     };
+    if (!out.current.length) out.current = await this.iconRace(d.icons);
     this.db.data.me = out;
     this.db.save();
     return out;
+  }
+
+  // The race your Racing icon says you're in, when Torn's own list doesn't have it yet.
+  async iconRace(icons) {
+    const icon = (Array.isArray(icons) ? icons : []).find(i => i && i.id === 17);
+    if (!icon) { this.waitRace = null; return []; }
+    const w = this.waitRace;
+    if (!/wait/i.test(String(icon.description || ''))) return w && w.race ? [Object.assign({}, w.race, { status: 'in_progress' })] : []; // racing: the one found while waiting
+    const start = Number(icon.until) || 0;
+    if (!start) return [];
+    const cats = w && w.start === start && w.cat === 'custom' ? ['custom', 'official'] : ['official', 'custom'];
+    for (const cat of cats) {
+      const r = await this.api.request(`/v2/racing/races?cat=${cat}&from=${start}&to=${start}&limit=100`, { priority: PRIORITY });
+      const c = (r.races || []).filter(x => x && x.schedule && x.schedule.start === start && x.status !== 'finished');
+      if (c.length && c.every(x => x.track_id === c[0].track_id && x.laps === c[0].laps)) { this.waitRace = { start, race: c[0], cat }; return [c[0]]; }
+      if (c.length) break; // two different races that second: can't tell which
+    }
+    this.waitRace = null;
+    return [];
   }
 
   // Everything the tab shows. force = the Refresh button.
@@ -10622,5 +10652,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.57", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.58", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();
