@@ -93,7 +93,7 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
     budget (or the rewards' estimated value), expenses, minimum hits, cutoff, outside-hit chains,
     exclusions, bonus/penalty rules, per-member adjustments, shared presets; maths in
     `src/ui/payout-math.js`. Publish to a read-only faction page `/payout/<war>-<sig>` with paid ticks
-  - Dibs/Queue Tracker: every member's war activity, hit-queue place and dibs etiquette per war hit
+  - Chain Details: pick a war (every chain in it, added up) or a chain outside a war (10+ hits): each member's chain hits, respect and bonuses, hit-queue place and order, and dibs etiquette per war hit
     (own dib / online / online on someone else's dib = fine; sniped dib / offline without dib =
     breach; unknown when no status check ran), from the war's attacks (your key) plus the server's
     dibs history and enemy online-status history (`server/wartrack.js`, 60 days); maths in

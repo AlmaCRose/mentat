@@ -1094,7 +1094,7 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 .cal-form textarea { resize: vertical; font: inherit; }
 .cal-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
-/* Leadership → Dibs/Queue Tracker (ui/tracker.js) */
+/* Leadership → Chain Details (ui/tracker.js) */
 .tr-table tr[data-tr-row] { cursor: pointer; }
 .tr-table tr[data-tr-row]:hover td { background: var(--bg-3); }
 .tr-table tr.open td { background: var(--bg-3); }

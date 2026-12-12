@@ -21,6 +21,8 @@ const PRIORITY = 6;
 const MAX_ATTACK_PAGES = 120; // 12,000 attacks
 const ACCESS_EVERY = 5 * 60e3;
 const KEEP_WARS = 6;
+const KEEP_REPORTS = 300; // finished chain reports kept on this device (Chain Details)
+const CHAIN_PAGES = 3; // our chains listed: up to 300, newest first
 const RESULTS = ['None', 'Attacked', 'Mugged', 'Hospitalized', 'Arrested', 'Looted', 'Lost', 'Stalemate', 'Assist', 'Escape', 'Timeout', 'Special', 'Bounty', 'Interrupted'];
 
 class LeadershipFeature extends EventEmitter {
@@ -30,7 +32,7 @@ class LeadershipFeature extends EventEmitter {
     this.sync = sync;
     this.war = war;
     this.warreport = warreport;
-    this.db = new Store(`${dataDir}/payouts.json`, { wars: {}, drafts: {} }, { debounceMs: 3000 });
+    this.db = new Store(`${dataDir}/payouts.json`, { wars: {}, drafts: {}, chainReports: {} }, { debounceMs: 3000 });
     this.access = null;          // the server's answer: { allowed, admin, role, position, ... }
     this.accessAt = 0;
     this.accessBusy = false;
@@ -135,7 +137,7 @@ class LeadershipFeature extends EventEmitter {
       let attacks = [];
       let attacksOk = true;
       const names = {};
-      const targets = {}; // defender id -> name (Dibs/Queue Tracker)
+      const targets = {}; // defender id -> name (Chain Details)
       const seen = new Set();
       let from = r.start;
       for (let page = 0; page < MAX_ATTACK_PAGES; page++) {
@@ -246,8 +248,10 @@ class LeadershipFeature extends EventEmitter {
     return this.srv('POST', 'lead/payouts/paid', { warId: Number(warId), id: Number(memberId), paid: !!paid });
   }
 
-  // ---- Dibs/Queue Tracker (each member's war activity and dibs etiquette; ui/tracker-math.js judges) ----
-  // The current or announced war, and past ones.
+  // ---- Chain Details (was Dibs/Queue Tracker, renamed 2026-12-12: each member's war activity, dibs
+  // etiquette and chain figures; ui/tracker-math.js judges) ----
+  // The current or announced war, and past ones; and our chains (Torn records every chain of 10+ hits),
+  // with the one running now if it has 10+. The page groups chains into the wars they overlapped.
   async trackerWars() {
     this.need();
     const r = this.war.ranked();
@@ -255,17 +259,73 @@ class LeadershipFeature extends EventEmitter {
     const them = r ? (r.factions || []).find(f => f.id !== own) || {} : {};
     let past = [];
     try { past = await this.warreport.listWars(); } catch (e) { /* the current war only */ }
-    return { current: r && r.id ? { id: r.id, start: r.start, end: r.end || 0, opponent: them.name || '' } : null, past };
+    let chains = [];
+    try { chains = await this.chainsList(); } catch (e) { /* wars only */ }
+    return { current: r && r.id ? { id: r.id, start: r.start, end: r.end || 0, opponent: them.name || '' } : null, past, chains };
   }
 
-  // Our members' outgoing attacks of a running war, read as they come (kept in memory).
-  async liveAttacks(id, start) {
+  // Our chains of 10+ hits, newest first (kept 10 minutes), plus the running one.
+  async chainsList(now = Date.now()) {
+    if (this.chainsCache && now - this.chainsCache.at < 10 * 60e3) return this.chainsCache.list;
+    const out = [];
+    let to = 0;
+    for (let page = 0; page < CHAIN_PAGES; page++) {
+      const d = await this.api.request(`/v2/faction/chains?limit=100&sort=DESC${to ? `&to=${to}` : ''}`, { soft: [6, 7], priority: PRIORITY });
+      const list = (d.chains || []).filter(c => c && c.id && !out.some(x => x.id === c.id));
+      for (const c of list) out.push({ id: c.id, start: c.start, end: c.end, chain: c.chain || 0, respect: c.respect || 0 });
+      if ((d.chains || []).length < 100 || !list.length) break;
+      to = Math.min(...list.map(c => c.start)) - 1;
+    }
+    try {
+      const c = (await this.api.request(`/v2/faction/chain?timestamp=${Math.floor(now / 1000)}`, { soft: [6, 7], priority: PRIORITY })).chain || {};
+      if (c.id && c.current >= 10 && !out.some(x => x.id === c.id)) out.unshift({ id: c.id, start: c.start, end: 0, chain: c.current, respect: 0, running: true });
+    } catch (e) { /* no running chain */ }
+    const list = out.filter(c => c.chain >= 10);
+    this.chainsCache = { at: now, list };
+    return list;
+  }
+
+  // One chain's report, compact (Torn's chain report: totals, bonuses, each member's attacks). Finished
+  // ones are kept on this device; the running one is read again after a minute.
+  async chainReport(c, now = Date.now()) {
+    const kept = this.db.data.chainReports[c.id];
+    if (kept && kept.end) return kept;
+    if (!c.end && this.runningReport && this.runningReport.id === c.id && now - this.runningReport.at < 60e3) return this.runningReport.r;
+    const d = await this.api.request(c.end ? `/v2/faction/${c.id}/chainreport` : `/v2/faction/chainreport?timestamp=${Math.floor(now / 1000)}`, { soft: [6, 7], priority: PRIORITY });
+    const cr = d.chainreport || {};
+    const x = cr.details || {};
+    const r = {
+      id: cr.id || c.id, start: cr.start || c.start, end: cr.end && c.end ? cr.end : 0, length: x.chain || c.chain || 0, respect: x.respect || c.respect || 0,
+      best: x.best || 0, war: x.war || 0, members: x.members || 0, targets: x.targets || 0, assists: x.assists || 0,
+      losses: (x.losses || 0) + (x.draws || 0) + (x.escapes || 0),
+      bonuses: (cr.bonuses || []).map(b => [b.attacker_id, b.chain, b.respect]),
+      attackers: (cr.attackers || []).map(a => { const t = a.attacks || {}, rs = a.respect || {}; return [a.id, (t.leave || 0) + (t.mug || 0) + (t.hospitalize || 0), Number(rs.total) || 0, Number(rs.best) || 0, t.bonuses || 0, t.assists || 0, (t.losses || 0) + (t.draws || 0) + (t.escapes || 0), t.war || 0]; }),
+    };
+    if (r.end) {
+      const all = this.db.data.chainReports;
+      all[r.id] = r;
+      for (const k of Object.keys(all).sort((a, b) => (all[b].start || 0) - (all[a].start || 0)).slice(KEEP_REPORTS)) delete all[k];
+      this.db.save();
+    } else this.runningReport = { id: c.id, at: now, r };
+    return r;
+  }
+
+  // The reports of the chains that overlapped [from, to] (ms; to 0 = running).
+  async chainReportsBetween(from, to, now = Date.now()) {
+    const list = (await this.chainsList()).filter(c => c.start * 1000 <= (to || now) && (c.end ? c.end * 1000 : now) >= from).sort((a, b) => a.start - b.start);
+    const out = [];
+    for (const c of list) { try { out.push(await this.chainReport(c, now)); } catch (e) { /* that chain's report stays out */ } }
+    return out;
+  }
+
+  // Our members' outgoing attacks from a time (and up to `to`, s), read as they come (kept in memory).
+  async liveAttacks(id, start, to = 0) {
     const t = this.trk && this.trk.id === id ? this.trk : (this.trk = { id, from: Math.floor(start / 1000), rows: [], seen: new Set(), targets: {}, attacksOk: true });
     const own = this.ownId();
     for (let page = 0; page < MAX_ATTACK_PAGES; page++) {
       let a;
       try {
-        a = await this.api.request(`/v2/faction/attacks?filters=outgoing&from=${t.from}&limit=100&sort=ASC&timestamp=${Math.floor(Date.now() / 1000)}`, { soft: [6, 7, 16], priority: PRIORITY });
+        a = await this.api.request(`/v2/faction/attacks?filters=outgoing&from=${t.from}${to ? `&to=${to}` : ''}&limit=100&sort=ASC&timestamp=${Math.floor(Date.now() / 1000)}`, { soft: [6, 7, 16], priority: PRIORITY });
       } catch (e) {
         if (e.kind === 'soft') { t.attacksOk = false; break; }
         throw e;
@@ -284,13 +344,26 @@ class LeadershipFeature extends EventEmitter {
     return t;
   }
 
-  // Everything the tracker needs for one war: its window, our attacks (your key) and the server's
-  // dibs, enemy status history, the live queue and our roster.
-  async tracker(warId) {
+  // Everything Chain Details needs for a war ('w:<id>' or a war id) or a chain on its own ('c:<id>'):
+  // its window, our attacks (your key), the chain reports in it, and the server's dibs, enemy status
+  // history, the live queue and our roster.
+  async tracker(sel) {
     this.need();
-    const id = Number(warId);
     const own = this.ownId();
     if (!own) throw new Error('Your faction is still loading; try again in a moment.');
+    const cm = /^c:(\d+)$/.exec(String(sel));
+    if (cm) {
+      const cid = Number(cm[1]);
+      const c = (await this.chainsList()).find(x => x.id === cid);
+      if (!c) throw new Error('That chain is no longer in your faction\'s list.');
+      const report = await this.chainReport(c);
+      const war = { id: cid, chain: true, start: c.start * 1000, end: c.end ? c.end * 1000 : 0, enemyId: 0, opponent: '', live: !c.end, length: report.length || c.chain };
+      const t = await this.liveAttacks(`c:${cid}`, war.start, c.end || 0);
+      const to = war.end || Date.now();
+      const srv = await this.srv('GET', `lead/tracker?from=${war.start}&to=${to}`);
+      return { war, attacks: t.rows, attacksOk: t.attacksOk, targets: t.targets, srv, to, chains: [report] };
+    }
+    const id = Number(String(sel).replace(/^w:/, ''));
     const r = this.war.ranked();
     let war, attacks, attacksOk = true, targets = {};
     if (r && r.id === id && (!r.end || r.end > Date.now())) {
@@ -307,7 +380,10 @@ class LeadershipFeature extends EventEmitter {
     }
     const to = war.end || Date.now();
     const srv = await this.srv('GET', `lead/tracker?from=${war.start}&to=${to}`);
-    return { war, attacks, attacksOk, targets, srv, to };
+    // Every chain that overlapped the war, added up (a war can have several; the user, 2026-12-12).
+    let chains = [];
+    try { chains = war.start <= Date.now() ? await this.chainReportsBetween(war.start, war.end) : []; } catch (e) { /* without chain figures */ }
+    return { war, attacks, attacksOk, targets, srv, to, chains };
   }
 
   // ---- Loop ----

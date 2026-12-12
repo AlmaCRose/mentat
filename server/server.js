@@ -515,9 +515,9 @@ async function run(file) {
   // The faction's attacks for the war board's Queue tab (liveattacks.js); dibs use the same reading.
   const liveAttacks = new LiveAttacks({ log, ownId: () => members.factionId(), onAttacks: (list, now) => claims.fed(list, now) });
   war.on('members', (fid, list) => claims.observe(list));
-  // Dibs/Queue Tracker records (server/wartrack.js): every dib, and the enemy's online status over time.
+  // Chain Details records (server/wartrack.js): every dib, and the enemy's online status over time.
   const wt = new WarTrack({ dataDir: cfg.dataDir });
-  war.on('members', (fid, list, at) => { if (!war.state.own || fid !== war.state.own.id) { try { wt.noteMembers(fid, list, at || Date.now()); } catch (e) { log('Dibs/Queue Tracker error:', e.message); } } });
+  war.on('members', (fid, list, at) => { if (!war.state.own || fid !== war.state.own.id) { try { wt.noteMembers(fid, list, at || Date.now()); } catch (e) { log('Chain Details records error:', e.message); } } });
   let wtPruned = 0;
   // Hit queue + war board (web/pda/mentat-war.user.js). While anyone has the board open, the
   // enemy's members refresh every 5 s during a war (war.live), as if the War tab were on show.
@@ -973,7 +973,7 @@ async function run(file) {
     try { feed.tick(now); } catch (e) { log('Faction feed error:', e.stack || e.message); }
     try { fightTargetsTick(now); } catch (e) { log('Fight targets error:', e.message); }
     try { claims.tick(now); } catch (e) { log('Dibs error:', e.stack || e.message); }
-    try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Dibs/Queue Tracker error:', e.message); }
+    try { wt.syncDibs(claims, now); wt.noteQueue(queue.view(now), now); if (now - wtPruned > 86400e3) { wtPruned = now; wt.prune(now); } } catch (e) { log('Chain Details records error:', e.message); }
     try {
       const rw = war.ranked();
       const en = war.state.enemy;
@@ -1223,7 +1223,7 @@ async function run(file) {
           const body = await readBody(req);
           return send(req, res, 200, { positions: lead.setPositions(body.positions) });
         }
-        // Dibs/Queue Tracker: dibs and the enemy's online status over [from, to] (ms), the live queue and our roster.
+        // Chain Details: dibs and the enemy's online status over [from, to] (ms), the live queue and our roster.
         if (route === 'lead/tracker' && req.method === 'GET') {
           const to = Number(url.searchParams.get('to')) || Date.now();
           const from = Number(url.searchParams.get('from')) || to - 86400e3;

@@ -1,5 +1,5 @@
 'use strict';
-// Dibs/Queue Tracker records (Leadership → Dibs/Queue Tracker; the user's request, 2026-12-04): what the
+// Chain Details records (Leadership → Chain Details, was Dibs/Queue Tracker; the user's request, 2026-12-04): what the
 // leadership tool needs to judge dibs etiquette that Torn doesn't keep.
 //   dibs:     every dib (claims.js keeps only the current ones, in memory): target, who, when it
 //             started and ended, and whether the hit queue gave it. Read from the live claims once a
