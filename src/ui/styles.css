@@ -1104,3 +1104,20 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 .tr-hit { border-left: 3px solid var(--line); padding-left: 6px; }
 .tr-hit.good { border-left-color: var(--green); }
 .tr-hit.bad { border-left-color: var(--red); }
+
+/* Racing tab */
+tr.rc-next td { background: var(--bg-3); }
+.rc-race { border: 1px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; font-size: 12px; line-height: 1.6; }
+tr.rc-cat td { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding-top: 10px; }
+tr.rc-have td { opacity: .6; }
+details.rc-tips { margin-top: 10px; font-size: 12px; }
+details.rc-tips > summary { cursor: pointer; color: var(--muted); }
+details.rc-tips ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; }
+
+/* Gym tab */
+.chart-key.gy-key { width: 10px; height: 10px; border-radius: 2px; }
+.chart-key.gy-dotkey { border-radius: 50%; }
+.gy-break { stroke: var(--bg-2); stroke-width: 3; }
+.gy-label { fill: var(--text); font-size: 10px; font-variant-numeric: tabular-nums; }
+.gy-ring { fill: none; stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
+tr.gy-jump td:first-child { box-shadow: inset 3px 0 0 var(--happy); }

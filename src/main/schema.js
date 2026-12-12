@@ -108,15 +108,16 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'calendar', 'casino', 'leadership', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', calendar: 'Calendar', casino: 'Casino', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
   'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',
   'casino:blackjack': 'Blackjack', 'casino:poker': 'Poker', 'casino:highlow': 'High-Low', 'casino:games': 'Other games', 'casino:bookie': 'Bookie', 'casino:tracker': 'Tracker',
+  'racing:garage': 'Garage', 'racing:tracks': 'Tracks', 'racing:build': 'Build sheet', 'racing:races': 'My races',
   'market:lookup': 'Item lookup', 'market:watch': 'Watchlist', 'market:deals': 'Deal finder', 'market:trade': 'Trade calculator',
 };
 const TAB_LAYOUT_DEFAULTS = {
@@ -126,6 +127,8 @@ const TAB_LAYOUT_DEFAULTS = {
   alerts: { align: 'center', width: 'medium' }, settings: { align: 'center', width: 'narrow' },
   leadership: { align: 'center', width: 'full' },
   calendar: { align: 'center', width: 'full' },
+  racing: { align: 'center', width: 'wide' },
+  gym: { align: 'center', width: 'wide' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;

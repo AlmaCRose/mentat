@@ -1269,7 +1269,7 @@ async function run(file) {
     // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).
     if (route === 'scripts' && req.method === 'GET') {
       const out = {};
-      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-all']) out[n] = scriptVersion(n);
+      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-all']) out[n] = scriptVersion(n);
       return send(req, res, 200, out);
     }
 

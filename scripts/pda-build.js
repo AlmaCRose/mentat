@@ -9,10 +9,19 @@ const path = require('path');
 
 const PDA = path.join(__dirname, '..', 'web', 'pda');
 // Mentat bubbles is shelved (2026-12-04, shelved/bubbles): Torn PDA already shows most of it.
-const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals'];
+const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing'];
 const ALL = 'mentat-all';
 const HUB_RE = /^ *\/\/ ==MentatHub==[\s\S]*?^ *\/\/ ==\/MentatHub==\n/m;
 const HEAD_RE = /^\/\/ ==UserScript==\n[\s\S]*?^\/\/ ==\/UserScript==\n/m;
+// Shared code from the app copied into a script between marker lines (the Racing script's racing maths,
+// src/ui/racing-math.js, so the box on Torn's racing page says what the app says).
+const SHARED = [{ name: 'RacingMath', file: path.join(__dirname, '..', 'src', 'ui', 'racing-math.js') }];
+const sharedRe = name => new RegExp(`^ *\\/\\/ ==${name}==[^\\n]*\\n[\\s\\S]*?^ *\\/\\/ ==\\/${name}==\\n`, 'm');
+function sharedBlock({ name, file }) {
+  const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/^'use strict';\n/, '');
+  const rel = path.relative(path.join(__dirname, '..'), file).replace(/\\/g, '/');
+  return `  // ==${name}== (copied in from ${rel} by scripts/pda-build.js; edit it there)\n${src.replace(/^(?=.)/gm, '  ').trimEnd()}\n  // ==/${name}==\n`;
+}
 
 const read = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 
@@ -26,6 +35,7 @@ function build({ check = false } = {}) {
     const src = read(file);
     if (!HUB_RE.test(src)) throw new Error(`${name}.user.js has no // ==MentatHub== block`);
     let out = src.replace(HUB_RE, () => hub.endsWith('\n') ? hub : `${hub}\n`);
+    for (const sh of SHARED) if (sharedRe(sh.name).test(out)) out = out.replace(sharedRe(sh.name), () => sharedBlock(sh));
     if (out !== src) {
       // The hub changed: a new version, so script managers and Torn PDA see an update (they go by
       // @version) and the script's own update notice (const VERSION vs the server's) shows it too.

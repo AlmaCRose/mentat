@@ -8,7 +8,7 @@
 // tab in a later version, say) goes back to its default place.
 
 // Default order (the user's choice, 2026-11-18).
-const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
+const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['gym', 'Gym'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['racing', 'Racing'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
 // The War board tab is gone (2026-12-06): the board is on the War page; saved 'warboard' means War.
 // Sub-tabs. `pref` remembers the one last open when they sit under their tab.
 const NAV_SUBS = {
@@ -16,6 +16,7 @@ const NAV_SUBS = {
   research: { pref: 'research.view', views: [['overview', 'Research'], ['report', 'War report'], ['scout', 'Scouting']] },
   travel: { pref: 'travel.sub', views: [['timed', 'Timed trips'], ['plan', 'Leave now'], ['items', 'Abroad items'], ['sell', 'Sell abroad'], ['flights', 'Flights & settings']] },
   casino: { pref: 'casino.sub', views: [['blackjack', 'Blackjack'], ['poker', 'Poker'], ['highlow', 'High-Low'], ['games', 'Other games'], ['bookie', 'Bookie'], ['tracker', 'Tracker']] },
+  racing: { pref: 'racing.sub', views: [['garage', 'Garage'], ['tracks', 'Tracks'], ['build', 'Build sheet'], ['races', 'My races']] },
   market: { pref: 'market.sub', views: [['lookup', 'Item lookup'], ['watch', 'Watchlist'], ['deals', 'Deal finder'], ['trade', 'Trade calculator']] },
   // Leadership tools (more to come): only for faction leadership, see NAV_GATES.
   leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Chain Details'], ['access', 'Access']] },

@@ -48,6 +48,8 @@ const { PlannerFeature } = require('./features/planner');
 const { AvatarsFeature } = require('./features/avatars');
 const { MuggerFeature } = require('./features/mugger');
 const { MuggerDb } = require('./features/muggerdb');
+const { RacingFeature } = require('./features/racing');
+const { GymFeature } = require('./features/gym');
 const { SETTABLE, OVERRIDE_PATH, TAB_LAYOUT_DEFAULTS, LIGHT_THEMES, num } = require('./schema');
 
 function createCore(host) {
@@ -161,6 +163,10 @@ function createCore(host) {
   // server, or here without one), and while you're abroad, where they are, their cash and the fight.
   const muggerDb = new MuggerDb({ dataDir, travel, api }); // bazaar directories with your key when there's no server
   const mugger = new MuggerFeature({ api, store, dataDir, db: muggerDb, user, viewing });
+  // Racing tab: your garage, builds and races (reads only while the tab asks).
+  const racing = new RacingFeature({ api, user, dataDir });
+  // Gym tab: weekly gains and happy jumps from your daily personal-stat snapshots (read once, kept here).
+  const gym = new GymFeature({ api, user, dataDir });
   mugger.activeUrl = () => (host.activeUrl ? host.activeUrl() || '' : ''); // the profile scan: the Torn browser's page
   mugger.ffStat = id => ffscouter.stats()[id] || null; // People page rows: estimated stats
   mugger.warTotal = () => { const s = war.state && war.state.myStats; return (s && !s.denied && s.total) || 0; }; // and yours, to colour them
@@ -450,6 +456,8 @@ function createCore(host) {
     'war.claim': (id, on) => claims.set(Number(id), !!on),
     // Leadership tools: the server checks leadership on every change; these only work for leadership.
     // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
+    'race.data': force => racing.data(!!force),
+    'gym.data': () => gym.data(),
     'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
     'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
     'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
@@ -465,7 +473,7 @@ function createCore(host) {
     'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
     'pay.presetDelete': id => leadership.deletePreset(String(id)),
     'trk.wars': () => leadership.trackerWars(),
-    'trk.data': id => leadership.tracker(Number(id)),
+    'trk.data': sel => leadership.tracker(String(sel)),
     'pay.setDefaults': settings => leadership.setDefaults(settings && typeof settings === 'object' ? settings : null),
     'pay.publish': (id, payout) => leadership.publish(Number(id), payout),
     'pay.unpublish': id => leadership.unpublish(Number(id)),
@@ -559,7 +567,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();
@@ -569,7 +577,7 @@ function createCore(host) {
 
   return {
     api, features, commands, publicSettings, setSetting, applySynced, flushAll, stop,
-    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, sync, history, cache, premiumReminder,
+    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, sync, history, cache, premiumReminder,
   };
 }
 

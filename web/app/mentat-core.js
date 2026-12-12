@@ -1,4 +1,4 @@
-// Mentat 0.1.56: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.57: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -224,6 +224,8 @@ const { PlannerFeature } = require('./features/planner');
 const { AvatarsFeature } = require('./features/avatars');
 const { MuggerFeature } = require('./features/mugger');
 const { MuggerDb } = require('./features/muggerdb');
+const { RacingFeature } = require('./features/racing');
+const { GymFeature } = require('./features/gym');
 const { SETTABLE, OVERRIDE_PATH, TAB_LAYOUT_DEFAULTS, LIGHT_THEMES, num } = require('./schema');
 
 function createCore(host) {
@@ -337,6 +339,10 @@ function createCore(host) {
   // server, or here without one), and while you're abroad, where they are, their cash and the fight.
   const muggerDb = new MuggerDb({ dataDir, travel, api }); // bazaar directories with your key when there's no server
   const mugger = new MuggerFeature({ api, store, dataDir, db: muggerDb, user, viewing });
+  // Racing tab: your garage, builds and races (reads only while the tab asks).
+  const racing = new RacingFeature({ api, user, dataDir });
+  // Gym tab: weekly gains and happy jumps from your daily personal-stat snapshots (read once, kept here).
+  const gym = new GymFeature({ api, user, dataDir });
   mugger.activeUrl = () => (host.activeUrl ? host.activeUrl() || '' : ''); // the profile scan: the Torn browser's page
   mugger.ffStat = id => ffscouter.stats()[id] || null; // People page rows: estimated stats
   mugger.warTotal = () => { const s = war.state && war.state.myStats; return (s && !s.denied && s.total) || 0; }; // and yours, to colour them
@@ -626,6 +632,8 @@ function createCore(host) {
     'war.claim': (id, on) => claims.set(Number(id), !!on),
     // Leadership tools: the server checks leadership on every change; these only work for leadership.
     // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
+    'race.data': force => racing.data(!!force),
+    'gym.data': () => gym.data(),
     'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
     'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
     'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
@@ -641,7 +649,7 @@ function createCore(host) {
     'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
     'pay.presetDelete': id => leadership.deletePreset(String(id)),
     'trk.wars': () => leadership.trackerWars(),
-    'trk.data': id => leadership.tracker(Number(id)),
+    'trk.data': sel => leadership.tracker(String(sel)),
     'pay.setDefaults': settings => leadership.setDefaults(settings && typeof settings === 'object' ? settings : null),
     'pay.publish': (id, payout) => leadership.publish(Number(id), payout),
     'pay.unpublish': id => leadership.unpublish(Number(id)),
@@ -735,7 +743,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();
@@ -745,7 +753,7 @@ function createCore(host) {
 
   return {
     api, features, commands, publicSettings, setSetting, applySynced, flushAll, stop,
-    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, sync, history, cache, premiumReminder,
+    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, sync, history, cache, premiumReminder,
   };
 }
 
@@ -863,15 +871,16 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'calendar', 'casino', 'leadership', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', calendar: 'Calendar', casino: 'Casino', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
   'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',
   'casino:blackjack': 'Blackjack', 'casino:poker': 'Poker', 'casino:highlow': 'High-Low', 'casino:games': 'Other games', 'casino:bookie': 'Bookie', 'casino:tracker': 'Tracker',
+  'racing:garage': 'Garage', 'racing:tracks': 'Tracks', 'racing:build': 'Build sheet', 'racing:races': 'My races',
   'market:lookup': 'Item lookup', 'market:watch': 'Watchlist', 'market:deals': 'Deal finder', 'market:trade': 'Trade calculator',
 };
 const TAB_LAYOUT_DEFAULTS = {
@@ -881,6 +890,8 @@ const TAB_LAYOUT_DEFAULTS = {
   alerts: { align: 'center', width: 'medium' }, settings: { align: 'center', width: 'narrow' },
   leadership: { align: 'center', width: 'full' },
   calendar: { align: 'center', width: 'full' },
+  racing: { align: 'center', width: 'wide' },
+  gym: { align: 'center', width: 'wide' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;
@@ -4766,6 +4777,122 @@ class FFScouterFeature extends EventEmitter {
 module.exports = { FFScouterFeature };
 
   },
+  "features/gym.js": function (module, exports, require) {
+'use strict';
+// Gym tab (the user's request, 2026-12-10/12): weekly battle stat gains since signup, happy jumps and
+// gym energy (ui/gym.js, ui/gym-math.js).
+//
+// Gym logs need a Full Access key; Torn's daily personal-stat snapshots work with a Limited one:
+// /v2/user/personalstats?stat=…&timestamp=T gives each stat's latest snapshot at or before T. A
+// snapshot stamped D 00:00 TCT holds the value at the END of day D (verified 2026-12-10: the signup
+// day's snapshot already had that evening's trains; yesterday's is there the next morning).
+//
+// Your own key, the lowest priority, one request at a time and at most one every PACE_MS (one
+// snapshot a request, saved on this device as it goes, gym.json):
+//   1. Your signup day and the last day (Sunday) of every week since: the weekly view.
+//   2. Every other day, newest first, back DAILY_DAYS: the daily view (jump days, stats per energy).
+// Then one request a day. It starts the first time the tab opens and carries on until it's done.
+
+const { Store } = require('../store');
+
+const STATS = 'strength,defense,speed,dexterity,gymenergy,exttaken,boostersused,xantaken,refills,energydrinkused';
+const FIELDS = STATS.split(',');
+const DAY = 86400e3;
+const DAILY_DAYS = 730;
+const PACE_MS = 3000;
+const SETTLE_MS = 6 * 3600e3; // a day's snapshot read this long after the day ended is final
+const RECHECK_MS = 3600e3;
+const RETRY_MS = 5 * 60e3;
+const PRIORITY = 9;
+
+const dayKey = ms => new Date(ms).toISOString().slice(0, 10);
+const dayMs = key => Date.parse(`${key}T00:00:00Z`);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+class GymFeature {
+  constructor({ api, user, dataDir }) {
+    this.api = api;
+    this.user = user;
+    // snaps: { 'YYYY-MM-DD': { at, v: { strength, … } } } (at: when it was read)
+    this.db = new Store(`${dataDir}/gym.json`, { player: 0, signup: 0, snaps: {} }, { debounceMs: 3000 });
+    this.running = false;
+    this.err = '';
+    this.errAt = 0;
+    this.need = 0;
+  }
+
+  meId() { return (this.user && this.user.state && this.user.state.data && this.user.state.data.me && this.user.state.data.me.id) || 0; }
+
+  // Days still to read, in order: weekly first, then daily (newest first).
+  todo(now) {
+    const signup = this.db.data.signup;
+    if (!signup) return [];
+    const first = dayMs(dayKey(signup));
+    const last = dayMs(dayKey(now)) - DAY; // yesterday: today's snapshot comes tomorrow
+    if (last < first) return [];
+    const snaps = this.db.data.snaps;
+    // Read and final, or read in the last hour (yesterday's, early in the day: again later).
+    const done = k => { const s = snaps[k]; return s && (s.at >= dayMs(k) + DAY + SETTLE_MS || now - s.at < RECHECK_MS); };
+    const weekly = [first, last];
+    for (let t = last; t > first; t -= DAY) if (new Date(t).getUTCDay() === 0) weekly.push(t);
+    const daily = [];
+    for (let t = last; t >= Math.max(first, last - DAILY_DAYS * DAY); t -= DAY) daily.push(t);
+    const out = [];
+    for (const t of [...weekly.sort((a, b) => b - a), ...daily]) { const k = dayKey(t); if (!done(k) && !out.includes(k)) out.push(k); }
+    this.need = new Set([...weekly, ...daily].map(dayKey)).size;
+    return out;
+  }
+
+  async read(key) {
+    const ts = Math.floor((dayMs(key) + DAY / 2) / 1000); // midday: that day's snapshot, whatever the clock
+    const d = await this.api.request(`/v2/user/personalstats?stat=${STATS}&timestamp=${ts}`, { priority: PRIORITY, soft: [16] });
+    const v = {};
+    for (const s of d.personalstats || []) if (FIELDS.includes(s.name)) v[s.name] = Number(s.value) || 0;
+    this.db.data.snaps[key] = { at: Date.now(), v };
+    this.db.save();
+  }
+
+  async run() {
+    if (this.running) return;
+    this.running = true;
+    this.err = '';
+    try {
+      const me = this.meId();
+      if (me && this.db.data.player && this.db.data.player !== me) Object.assign(this.db.data, { player: 0, signup: 0, snaps: {} }); // another account
+      if (!this.db.data.signup) {
+        const p = await this.api.request('/v2/user/profile', { priority: PRIORITY });
+        const pr = (p && p.profile) || {};
+        this.db.data.signup = (Number(pr.signed_up) || 0) * 1000;
+        this.db.data.player = Number(pr.id) || me;
+        this.db.save();
+      }
+      for (;;) {
+        const next = this.todo(Date.now())[0];
+        if (!next) break;
+        await this.read(next);
+        await sleep(PACE_MS);
+      }
+    } catch (e) {
+      this.err = e && e.code === 16 ? "Your key can't read personal stats." : String((e && e.message) || e);
+      this.errAt = Date.now();
+    } finally { this.running = false; }
+  }
+
+  // Everything the tab shows; starts or resumes reading.
+  data() {
+    if (!this.api.hasKey()) throw new Error('Add your Torn API key in Settings first.');
+    if (!this.running && (!this.err || Date.now() - this.errAt > RETRY_MS)) this.run();
+    const snaps = Object.entries(this.db.data.snaps).map(([date, s]) => ({ date, ...s.v })).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const left = this.db.data.signup ? this.todo(Date.now()).length : 0;
+    return { signup: this.db.data.signup, snaps, running: this.running, left, need: this.need, err: this.err };
+  }
+
+  flush() { this.db.flush(); }
+}
+
+module.exports = { GymFeature };
+
+  },
   "features/leadership.js": function (module, exports, require) {
 'use strict';
 // Leadership tools (the user's request, 2026-12-04): a tab only faction leadership sees, for tools
@@ -7845,6 +7972,108 @@ class PlannerFeature extends EventEmitter {
 module.exports = { PlannerFeature, TYPES };
 
   },
+  "features/racing.js": function (module, exports, require) {
+'use strict';
+// Racing tab (the user's request, 2026-12-12): your garage against the community's best build per
+// track, the build order, a full parts list for any build, and your race history (ui/racing.js,
+// ui/racing-math.js). Reads with your own key, only while the tab is open:
+//   - /v2/racing?selections=cars,carupgrades,tracks (public): once a week.
+//   - /v2/user?selections=enlistedcars,races,racingrecords,personalstats&cat=racing (minimal): one
+//     request, at most once a minute (every minute while you're in a race and the tab is on show).
+// Finished races are kept on this device (racing.json, up to KEEP_RACES), so the history grows past
+// the 100 a request returns; the first load goes back up to BACKFILL pages.
+
+const { Store } = require('../store');
+
+const STATIC_EVERY = 7 * 86400e3;
+const ME_EVERY = 60e3;
+const KEEP_RACES = 1000;
+const BACKFILL = 5;
+const PRIORITY = 7;
+
+class RacingFeature {
+  constructor({ api, user, dataDir }) {
+    this.api = api;
+    this.user = user;
+    this.db = new Store(`${dataDir}/racing.json`, { static: null, races: {}, backfilled: false, me: null }, { debounceMs: 3000 });
+    this.busy = null;
+  }
+
+  meId() { return (this.user && this.user.state && this.user.state.data && this.user.state.data.me && this.user.state.data.me.id) || 0; }
+
+  async loadStatic(force) {
+    const s = this.db.data.static;
+    if (s && !force && Date.now() - s.at < STATIC_EVERY) return s;
+    const d = await this.api.request('/v2/racing?selections=cars,carupgrades,tracks', { priority: PRIORITY });
+    const out = { at: Date.now(), cars: d.cars || [], carupgrades: d.carupgrades || [], tracks: d.tracks || [] };
+    this.db.data.static = out;
+    this.db.save();
+    return out;
+  }
+
+  keep(races) {
+    const all = this.db.data.races;
+    for (const r of races || []) if (r && r.id && r.status === 'finished') all[r.id] = r;
+    const ids = Object.keys(all);
+    if (ids.length > KEEP_RACES) {
+      ids.sort((a, b) => all[b].schedule.start - all[a].schedule.start);
+      for (const id of ids.slice(KEEP_RACES)) delete all[id];
+    }
+  }
+
+  async loadMe(force) {
+    const m = this.db.data.me;
+    if (m && !force && Date.now() - m.at < ME_EVERY) return m;
+    const d = await this.api.request('/v2/user?selections=enlistedcars,races,racingrecords,personalstats&cat=racing&limit=100&sort=DESC', { priority: PRIORITY });
+    const races = d.races || [];
+    this.keep(races);
+    // The first time: older races, a page at a time, while pages come back full.
+    if (!this.db.data.backfilled) {
+      let page = races, n = 1;
+      while (page.length >= 100 && n < BACKFILL) {
+        const oldest = Math.min(...page.map(r => r.schedule.start));
+        const p = await this.api.request(`/v2/user/races?limit=100&sort=DESC&to=${oldest - 1}`, { priority: PRIORITY });
+        page = p.races || [];
+        this.keep(page);
+        n++;
+      }
+      this.db.data.backfilled = true;
+    }
+    const ps = (d.personalstats && d.personalstats.racing) || {};
+    const out = {
+      at: Date.now(),
+      cars: d.enlistedcars || [],
+      records: d.racingrecords || [],
+      stats: { skill: ps.skill || 0, points: ps.points || 0, entered: (ps.races && ps.races.entered) || 0, won: (ps.races && ps.races.won) || 0 },
+      // Races you're in now (joined, not finished): not kept, always from this read.
+      current: races.filter(r => r.status === 'open' || r.status === 'in_progress'),
+    };
+    this.db.data.me = out;
+    this.db.save();
+    return out;
+  }
+
+  // Everything the tab shows. force = the Refresh button.
+  async data(force = false) {
+    if (!this.api.hasKey()) throw new Error('Add your Torn API key in Settings first.');
+    if (this.busy) return this.busy;
+    this.busy = (async () => {
+      try {
+        const st = await this.loadStatic(false);
+        const me = await this.loadMe(force);
+        const races = Object.values(this.db.data.races).sort((a, b) => b.schedule.start - a.schedule.start);
+        return { static: st, me, races, meId: this.meId() };
+      } finally { this.busy = null; }
+    })();
+    return this.busy;
+  }
+
+  flush() { this.db.flush(); }
+}
+
+module.exports = { RacingFeature };
+
+  },
   "features/research.js": function (module, exports, require) {
 'use strict';
 // Oppo research: from the moment a war is announced (and through the war), collect what
@@ -10393,5 +10622,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.56", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.57", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();

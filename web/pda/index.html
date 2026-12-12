@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>Mentat tools for Torn PDA and browsers</title>
-  <meta name="description" content="Mentat tools for Torn PDA and browsers: war board, Mugger and Deal finder. What each does and how to install it.">
+  <meta name="description" content="Mentat tools for Torn PDA and browsers: war board, Mugger, Deal finder and Racing. What each does and how to install it.">
   <link rel="icon" href="/assets/mentat-mark.png">
   <style>
     :root { --bg: #181614; --card: #221f1b; --card-2: #2a2621; --line: #3a342c; --text: #ece4d8; --muted: #a99d8c; --accent: #c99a4a; --accent-2: #9a6a1f; --ok: #8fd17f; --info: #9cc9f5; }
@@ -77,6 +77,7 @@
     <a href="#war">War board</a>
     <a href="#mugger">Mugger</a>
     <a href="#deals">Deal finder</a>
+    <a href="#racing">Racing</a>
     <a href="#all">All in one</a>
     <a href="#install">Install</a>
     <a href="#data">Your key and data</a>
@@ -154,9 +155,24 @@
     <div class="links"><a href="deals.html">Full guide</a></div>
   </div>
 
+  <div class="card" id="racing">
+    <div class="tool-head">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 2h2v1.2c2.6-1.4 5.4.6 8 0 1.3-.3 2.4-.8 3-1.2v10c-.6.4-1.7.9-3 1.2-2.6.6-5.4-1.4-8 0V22H5zm2 3.3v2.4c1-.3 2-.3 3 0V5.3c-1-.3-2-.3-3 0zm3 2.4v2.5c1 .3 2 .7 3 .6V8.3c-1 .1-2-.3-3-.6zm3 .6v2.5c1-.1 2-.4 3-.9V5.4c-1 .5-2 .8-3 .9z"/></svg></span>
+      <div class="what"><h3>Racing</h3><p>The car to bring to the race you're in, on Torn's racing page.</p></div>
+    </div>
+    <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Minimal key is enough</span></div>
+    <ul>
+      <li><b>Your race:</b> track, laps, when it starts and the car you entered.</li>
+      <li><b>Bring:</b> in Class A, the community's best full build for the track if you have that car; otherwise the stock pick for your class. Says when to swap before the start.</li>
+      <li>From torn.ing's racing guide and your own garage; the same as the Racing tab in the Mentat app.</li>
+    </ul>
+    <div class="url"><input id="u-racing" readonly value="https://mentat.example.com/pda/mentat-racing.user.js" aria-label="Racing script address"><button type="button" data-copy="u-racing" data-note="c-racing" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-racing" role="status"></div>
+  </div>
+
   <h2 id="all">All in one</h2>
   <div class="card">
-    <p>All three tools in one script. Switch off what you don't use with the Mentat button. New tools are added to it.</p>
+    <p>All four tools in one script. Switch off what you don't use with the Mentat button. New tools are added to it.</p>
     <div class="url"><input id="u-all" readonly value="https://mentat.example.com/pda/mentat-all.user.js" aria-label="Mentat (all tools) script address"><button type="button" data-copy="u-all" data-note="c-all" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-all" role="status"></div>
     <p class="muted">Install this or the single scripts. With both, each tool still runs once.</p>
@@ -200,6 +216,7 @@
       <tr><td>War board</td><td>Only what you turn on: Live enemy lists, your stats for FFScouter, energy sharing, FFScouter search results</td><td>Queue and dibs; who you're attacking on an attack page (can be turned off); Ask for help; energy if you share it</td></tr>
       <tr><td>Mugger</td><td>Players you scan; your own attacks (mugged marks); your stats and merits on trips</td><td>IDs of players it looks up (for trader scores); your mugs only if you turn on Share my mugs</td></tr>
       <tr><td>Deal finder</td><td>The item list every 6 hours; item market listings when you or an alert check them</td><td>Your alerts</td></tr>
+      <tr><td>Racing</td><td>Your cars, races and racing stats once a minute while the racing page is open; cars, parts and tracks once a week</td><td>Nothing (no Mentat sign-in)</td></tr>
     </table>
     <p class="muted">Pages: Mugger reads and adds buttons to the abroad People list; the others only read the page address. In Torn PDA the tools use PDA's key; in a browser, the key you sign in with stays on your device until you sign out.</p>
   </div>

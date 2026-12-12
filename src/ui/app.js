@@ -189,6 +189,8 @@ function showPanel(entry) {
   if (name === 'calendar') renderCalendar();
   if (name === 'alerts') renderAlerts();
   if (name === 'casino') renderCasino();
+  if (name === 'racing') renderRacing();
+  if (name === 'gym') renderGym();
   if (name === 'planner') renderPlanner();
   if (name === 'mugger') renderMugger();
   if (name === 'war') renderWar();
@@ -1565,6 +1567,8 @@ app.on('chatwin', c => {
   initLeadership();
   initCalendar();
   initCasino();
+  initRacing();
+  initGym();
   initPlanner();
   initItemModal();
   initAlerts();

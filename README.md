@@ -59,6 +59,9 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
     each player row gets a **Scan** button (shows them in the Mugger tab's scan card), an **Attack**
     link and a mark if you mugged them in the last 12 hours (`src/main/peoplepage.js`, an isolated
     world). Rows are found by their profile links; nothing is clicked or sent for you.
+  - on Torn's **racing** page only (`page.php?sid=racing`, the user's request 2026-12-12), a box in
+    the corner shows the race you're in and the car to bring, from your key's data
+    (`src/main/racingpage.js`, an isolated world). Nothing on the page is read, changed or clicked.
 - All data comes from `api.torn.com`, through one rate-limited queue.
 - Data and the key stay on this PC.
 
@@ -86,6 +89,16 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
   leadership adds (one-off or repeating daily/weekly/monthly, skip a date) with RSVPs per date
   (going / maybe / can't), kept on the Mentat server (`server/calendar.js`). Reminders before
   events you're going to, optional alerts when Torn's events start. Times in TCT
+- Racing: a build helper from torn.ing's racing guide with your own garage (`/v2/racing` cars, parts,
+  tracks weekly; `/v2/user` enlistedcars, races, racingrecords, racing stats in one request a minute
+  at most). Garage: class, skill, the race you're in and the car to bring, your cars' builds
+  (T/D, LR/SR, T2/T3 read from their parts), the build order. Tracks: stock pick per class, best
+  full build per track, how close you are. Build sheet: every part of a build (no safety parts),
+  ticked off against your car, points and cash left. My races: history per track and car, kept on
+  the device past Torn's latest 100
+  - The car to bring also shows in a box on Torn's racing page (Mentat's Torn tabs, and the Racing
+    userscript `web/pda/mentat-racing.user.js` for Torn PDA and browsers, which copies in
+    `src/ui/racing-math.js` at build time)
 - Leadership tab (only for faction leadership: Mentat admins plus the faction positions an admin
   ticks under Leadership → Access; the server checks it on every change, `server/leadership.js`):
   - War payouts: pick a finished ranked war, load its records with your own key (war report,

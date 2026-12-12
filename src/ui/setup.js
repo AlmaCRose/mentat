@@ -19,6 +19,7 @@ const SETUP_TAB_NOTES = {
   market: 'Item prices, watchlist alerts, deals, trade calculator',
   travel: 'What to buy abroad, and when to fly',
   planner: 'Plan the next few days: trips timed to restocks, gym, crimes, boosts, blood bags',
+  gym: 'Weekly stat gains, happy jumps, gym energy',
   casino: 'Blackjack, poker, High-Low and bookie helpers, plus a betting tracker',
   alerts: 'Your own timer alerts (sounds and popups)',
 };

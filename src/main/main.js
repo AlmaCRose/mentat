@@ -15,6 +15,7 @@ const { TornBrowser } = require('./browser');
 const { ChatWindow } = require('./chatwin');
 const { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate } = require('./peoplepage');
 const { isPeoplePage } = require('./features/mugger');
+const { RACE_WORLD, isRacingPage, raceScript, raceUpdate, raceCard } = require('./racingpage');
 const { Popouts } = require('./popouts');
 const { Updater } = require('./updater');
 const { CHAT_BUNDLE } = require('./chattrim');
@@ -142,7 +143,7 @@ function start() {
     preload: PRELOAD,
     onContextMenu: showContextMenu,
     onShortcut: browserShortcut,
-    onPageReady: wc => { linkProfileChat(wc); linkPeople(wc); },
+    onPageReady: wc => { linkProfileChat(wc); linkPeople(wc); linkRacing(wc); },
   });
   // "Start a chat" on a player's profile while chat is hidden in Torn tabs (the user's request,
   // 2026-11-21). Torn's profile button only sends a "chat.openChannel" event to the page's chat,
@@ -227,6 +228,34 @@ function start() {
       wc.executeJavaScriptInIsolatedWorld(PEOPLE_WORLD, [{ code: peopleUpdate(ids, m.picked, info, opts, note, own) }]).catch(() => {});
     }
   }
+  // The car to bring, on Torn's racing page (the user's request, 2026-12-12; racingpage.js): that page
+  // only. While one is open, the Racing feature's data (at most one read a minute) fills its box.
+  const raceSent = new WeakMap(); // page -> what was last pushed to it
+  let raceBusy = false;
+  function linkRacing(wc) {
+    if (!isRacingPage(wc.getURL())) return;
+    wc.executeJavaScriptInIsolatedWorld(RACE_WORLD, [{ code: raceScript() }])
+      .then(() => { raceSent.delete(wc); pushRacing(); })
+      .catch(() => {});
+  }
+  const racingPages = () => (browser.tabs ? browser.tabs.tabs : []).map(t => t.view && t.view.webContents).filter(wc => wc && !wc.isDestroyed() && isRacingPage(wc.getURL()));
+  async function pushRacing() {
+    if (!racingPages().length) return;
+    if (raceBusy) { setTimeout(pushRacing, 2000); return; } // a page that just loaded gets the next result
+    let r = null;
+    try { r = core.racing; } catch (e) { return; } // the core comes after the browser
+    if (!r) return;
+    raceBusy = true;
+    let html;
+    try { html = raceCard(await r.data(false)); } catch (e) { html = raceCard(null, e.message || 'Couldn\'t read your races'); }
+    raceBusy = false;
+    for (const wc of racingPages()) {
+      if (raceSent.get(wc) === html) continue;
+      raceSent.set(wc, html);
+      wc.executeJavaScriptInIsolatedWorld(RACE_WORLD, [{ code: raceUpdate(html) }]).catch(() => {});
+    }
+  }
+  setInterval(pushRacing, 30e3);
   function cmdSetPanel(name) {
     store.set('ui.panel', name);
     sendTool('panel', name);
