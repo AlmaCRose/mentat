@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.24
+// @version      1.0.25
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -2855,7 +2855,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.0 ========
+// ======== Mentat Mugger 1.3.1 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -3627,6 +3627,7 @@ function mentatHub(tool) {
     .small { font-size: 12.5px; color: #c4b8a8; }
     select, input { padding: 7px 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; color: #f6f1e9; font: 14px inherit; font-family: inherit; }
     input { flex: 1; min-width: 0; }
+    input[type=checkbox] { flex: none; width: 18px; height: 18px; padding: 0; margin: 0; accent-color: #b07a22; }
     .btn { padding: 7px 10px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 13px inherit; font-family: inherit; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
     .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
     .btn.danger { border-color: #c4554e; }
