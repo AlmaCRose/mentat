@@ -62,6 +62,7 @@ const { MugLog } = require('./mugs');
 const { LiveAttacks } = require('./liveattacks');
 const { FactionFeed } = require('./factionfeed');
 const { MedDeals } = require('./meddeals');
+const { Pets } = require('./pets');
 const { WarReportFeature } = require(path.join(LIB, 'features', 'warreport'));
 const warpage = require('./warpage');
 const { buildComparison } = require('./compare');
@@ -93,7 +94,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts)$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts|pets\/(state|me|invite|answer|end|save))$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -529,6 +530,9 @@ async function run(file) {
   const lead = new Leadership({ dataDir: cfg.dataDir });
   // Faction calendar events and RSVPs (server/calendar.js); leadership edits, everyone reads and RSVPs.
   const cal = new FactionCalendar({ dataDir: cfg.dataDir });
+  // Toulouse-A-Gotchi (web/pda/toulouse-a-gotchi.user.js): playdates between signed-in players' cats,
+  // and each player's cat saved here so it's the same on every device (server/pets.js).
+  const pets = new Pets({ dataDir: cfg.dataDir });
   const queue = new HitQueue({ dataDir: cfg.dataDir, api, log, nameOf });
   queue.onStatus = list => claims.observe(list); // queued targets' statuses clear dibs too
   // Members' shared energy (opt-in on the war board; see energy.js).
@@ -947,7 +951,7 @@ async function run(file) {
 
   // Off-site copies: flush everything to disk first so the copy is current.
   const flushAll = () => {
-    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db, lead.db, cal.db, wt.db]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
+    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db, lead.db, cal.db, wt.db, pets.db, pets.saves]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
     try { activity.flush(); archive.flush(); } catch (e) { /* next time */ }
     queue.flush();
     energy.flush();
@@ -1064,7 +1068,7 @@ async function run(file) {
     if (at < 0) {
       res.removeHeader('Cache-Control');
       // The userscripts' update check files (/pda/mentat-war.meta.js, /pda/mentat-mugger.meta.js).
-      const meta = /^\/pda\/(mentat-[a-z]+)\.meta\.js$/.exec(url.pathname);
+      const meta = /^\/pda\/(mentat-[a-z]+|toulouse-a-gotchi)\.meta\.js$/.exec(url.pathname);
       if (meta) return serveScriptMeta(req, res, meta[1], cfg.publicUrl);
       // Published war payouts (leadership tools): /payout/<warId>-<sig>, read-only, no sign-in.
       const pay = /^\/payout\/(\d{1,12})-([\w-]{12})\/?$/.exec(url.pathname);
@@ -1177,6 +1181,29 @@ async function run(file) {
     const whoPid = who.pid || (who.owner && account ? Number(account.id) : 0);
     const whoName = (who.me && who.me.name) || (account && (!who.pid || isOwnerPid(who.pid)) ? account.name : '') || (who.pid ? `#${who.pid}` : 'owner');
 
+    // ---- Toulouse-A-Gotchi (server/pets.js): playdates and the cloud save, for anyone signed in ----
+    if (route.startsWith('pets/')) {
+      if (!whoPid) return send(req, res, 400, { error: 'Sign in with your API key.' });
+      if (pets.limited(whoPid)) return send(req, res, 429, { error: 'Too many requests. Wait a minute.' });
+      try {
+        if (route === 'pets/state' && req.method === 'GET') return send(req, res, 200, pets.state(whoPid, { rosterIds: members.data.roster.ids || [] }));
+        if (route === 'pets/save' && req.method === 'GET') return send(req, res, 200, pets.getSave(whoPid));
+        if (req.method === 'POST' && ['pets/me', 'pets/invite', 'pets/answer', 'pets/end', 'pets/save'].includes(route)) {
+          const body = await readBody(req);
+          if (route === 'pets/me') return send(req, res, 200, { me: pets.setMe(whoPid, whoName, body.pet) });
+          if (route === 'pets/invite') return send(req, res, 200, { ok: true, id: pets.invite(whoPid, body.to).id });
+          if (route === 'pets/answer') { pets.answer(whoPid, String(body.id || ''), !!body.accept); return send(req, res, 200, { ok: true }); }
+          if (route === 'pets/end') { pets.end(whoPid, String(body.id || '')); return send(req, res, 200, { ok: true }); }
+          try { return send(req, res, 200, pets.putSave(whoPid, body.base, body.data, { force: !!body.force })); }
+          catch (e) { if (e.status === 409) return send(req, res, 409, { error: e.message, ...e.save }); throw e; }
+        }
+        return send(req, res, 404, { error: 'No such route.' });
+      } catch (e) {
+        if (!e.status) log('Pets error:', e.message);
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+    }
+
     // ---- Faction calendar (server/calendar.js): everyone signed in sees it and RSVPs; leadership edits it ----
     if (route === 'calendar/events' && req.method === 'GET') {
       return send(req, res, 200, { events: cal.list(), canEdit: !!leaderRole(who), me: whoPid });
@@ -1269,7 +1296,7 @@ async function run(file) {
     // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).
     if (route === 'scripts' && req.method === 'GET') {
       const out = {};
-      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-all']) out[n] = scriptVersion(n);
+      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-all', 'toulouse-a-gotchi']) out[n] = scriptVersion(n);
       return send(req, res, 200, out);
     }
 
