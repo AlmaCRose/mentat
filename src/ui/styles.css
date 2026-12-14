@@ -1100,6 +1100,14 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 .tr-table tr.open td { background: var(--bg-3); }
 .tr-table td.num { white-space: nowrap; }
 .tr-detail td { background: var(--bg-2); }
+.cat-pick { position: relative; }
+.cat-pick > summary { list-style: none; cursor: pointer; padding: 5px 26px 5px 8px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--bg); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; position: relative; }
+.cat-pick > summary::-webkit-details-marker { display: none; }
+.cat-pick > summary::after { content: '▾'; position: absolute; right: 9px; color: var(--muted); }
+.cat-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; max-height: 340px; overflow-y: auto; padding: 6px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.cat-list label { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: pointer; }
+.cat-list label:hover { background: var(--bg-3); }
+.deal-info td { background: var(--bg-2); font-size: 12px; line-height: 1.45; white-space: normal; }
 .tr-hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 16px; font-size: 12px; }
 .tr-hit { border-left: 3px solid var(--line); padding-left: 6px; }
 .tr-hit.good { border-left-color: var(--green); }

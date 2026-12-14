@@ -13,6 +13,11 @@ const LIVE_KEEP = 30 * 60 * 1000;        // drop live results older than this fr
 const POINTS_AGE = 5 * 60 * 1000;        // points market refresh while the Market panel is open
 const MAX_QUEUED_LIVE = 25;
 
+// Torn's item text can carry HTML tags and entities.
+const plain = v => String(v || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+  .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ').trim();
+
 const marketUrl = id => `https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${id}`;
 
 class MarketFeature extends EventEmitter {
@@ -47,6 +52,12 @@ class MarketFeature extends EventEmitter {
     return { fetchedAt: c.fetchedAt, items: c.items };
   }
 
+  // Item descriptions for the UI: id -> [description, effect, requirement]
+  itemText() {
+    const t = this.cache.get('itemText');
+    return { fetchedAt: t ? t.fetchedAt : 0, text: t ? t.text : {} };
+  }
+
   item(id) {
     const c = this.catalog();
     return c ? c.items[id] || null : null;
@@ -65,12 +76,16 @@ class MarketFeature extends EventEmitter {
       const items = {};
       // id -> [name, type, marketValue, circulation, tradable, shops]
       // shops: [[country, shop, buyPrice, sellPrice], ...] (where Torn shops sell/buy it)
+      const text = {}; // id -> [description, effect, requirement], kept apart so the catalog stays small
       for (const it of d.items || []) {
         const v = it.value || {};
         const shops = (v.shops || []).map(sh => [sh.country, sh.shop, sh.buy_price || 0, sh.sell_price || 0]);
         items[it.id] = [it.name, it.type, v.market_price || 0, it.circulation || 0, !!it.is_tradable, shops];
+        const t = [plain(it.description), plain(it.effect), plain(it.requirement)];
+        if (t.some(Boolean)) text[it.id] = t;
       }
       this.cache.set('items', { fetchedAt: Date.now(), items });
+      this.cache.set('itemText', { fetchedAt: Date.now(), text });
       this.history.recordMarketValues(items, Date.now());
       this.emitSoon();
     } catch (e) { /* the API banner explains errors; retried after 10 min */ }
@@ -208,16 +223,17 @@ class MarketFeature extends EventEmitter {
     this.points = this.points ? { ...this.points, fetchedAt: 0 } : null;
   }
 
-  // ---- Deal scanner: live listings for every tradable item of one type ('*' = all types) ----
+  // ---- Deal scanner: live listings for every tradable item of the chosen types ('*' or [] = all) ----
   // Items worth at least minValue only. Most valuable first, so the biggest deals show early.
   startScan(type, minValue = 0) {
     const c = this.catalog();
     if (!c) return { total: 0 };
+    const types = Array.isArray(type) ? type.map(String) : type === '*' ? [] : [String(type)];
     const ids = Object.entries(c.items)
-      .filter(([, it]) => (type === '*' || it[1] === type) && it[4] && it[2] > 0 && it[2] >= minValue)
+      .filter(([, it]) => (!types.length || types.includes(it[1])) && it[4] && it[2] > 0 && it[2] >= minValue)
       .sort((a, b) => b[1][2] - a[1][2])
       .map(([id]) => Number(id));
-    this.scan = { type, ids, queue: [...ids], startedAt: Date.now() };
+    this.scan = { type: types, ids, queue: [...ids], startedAt: Date.now() };
     this.emitSoon();
     return { total: ids.length };
   }
@@ -231,7 +247,9 @@ class MarketFeature extends EventEmitter {
   tick(now) {
     if (!this.api.hasKey()) return;
     const c = this.catalog();
-    if (!this.catalogInFlight && (!c || now - c.fetchedAt > CATALOG_MAX_AGE) && now - this.catalogTriedAt > 10 * 60 * 1000) this.fetchCatalog(now);
+    // A catalog cached before item descriptions were kept is fetched again once.
+    const stale = !c || now - c.fetchedAt > CATALOG_MAX_AGE || !this.cache.get('itemText');
+    if (!this.catalogInFlight && stale && now - this.catalogTriedAt > 10 * 60 * 1000) this.fetchCatalog(now);
 
     const every = Math.max(60, Number(this.store.get('market.watchInterval')) || 300) * 1000;
     const w = this.watch();

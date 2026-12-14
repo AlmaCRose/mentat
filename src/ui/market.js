@@ -481,7 +481,36 @@ function readDealForm(form) {
 }
 
 // ---- Deal finder ----
+// Item descriptions (Torn's item list), loaded the first time one is opened.
+const DEAL_INFO = { open: new Set(), text: null, ready: false, at: 0, busy: false };
+function loadItemText() {
+  const at = S.features.market ? S.features.market.catalogAt : 0;
+  if (DEAL_INFO.busy || (DEAL_INFO.text && DEAL_INFO.at === at)) return;
+  DEAL_INFO.busy = true;
+  Promise.resolve(cmd('market.itemText')).then(r => { DEAL_INFO.text = (r && r.text) || {}; DEAL_INFO.ready = !!(r && r.fetchedAt); DEAL_INFO.at = at; })
+    .catch(() => { DEAL_INFO.text = DEAL_INFO.text || {}; })
+    .finally(() => { DEAL_INFO.busy = false; renderMarket(); });
+}
+// The wiki's search jumps straight to a page titled like the item, else lists matches.
+const wikiUrl = id => `https://wiki.torn.com/wiki/Special:Search?search=${encodeURIComponent(itemName(id))}&go=Go`;
+function itemTextHtml(id) {
+  const wiki = link(wikiUrl(id), 'Wiki');
+  if (!DEAL_INFO.text) return `<span class="muted">Loading…</span> · ${wiki}`;
+  const [desc, effect, req] = DEAL_INFO.text[id] || [];
+  const parts = [desc && esc(desc), effect && `<b>Effect:</b> ${esc(effect)}`, req && `<b>Requires:</b> ${esc(req)}`].filter(Boolean);
+  return `${parts.length ? parts.join('<br>') : `<span class="muted">${DEAL_INFO.ready ? 'No description.' : 'Loading…'}</span>`}<div style="margin-top:3px">${wiki}</div>`;
+}
+
+// Categories picked for the list and the item market scan; [] = all. Older single pick: market.scanType.
+let DEAL_CAT_OPEN = false;
+function dealCats(types) {
+  let c = prefs.get('market.scanTypes', null);
+  if (!Array.isArray(c)) { const one = prefs.get('market.scanType', '*'); c = one && one !== '*' ? [one] : []; }
+  return (types ? c.filter(t => types[t]) : c).slice().sort();
+}
+
 function renderDeals(body) {
+  if (DEAL_INFO.open.size) loadItemText(); // again after the item list is refreshed
   const m = S.features.market;
   const types = {};
   for (const it of Object.values(CATALOG.items)) if (it[4] && it[2] > 0) types[it[1]] = (types[it[1]] || 0) + 1;
@@ -490,13 +519,14 @@ function renderDeals(body) {
   const minValue = prefs.get('market.scanMin', 0);
   const sortBy = prefs.get('market.dealSort', 'disc');
   const basis = prefs.get('market.valueBasis', 'typ');
-  const sel = prefs.get('market.scanType', scan ? scan.type : '*');
-  const typeLabel = t => (t === '*' ? 'All categories' : t);
+  const cats = dealCats(types);
+  const inCat = t => !cats.length || cats.includes(t);
+  const typeLabel = t => (t === '*' || (Array.isArray(t) && !t.length) ? 'All categories' : Array.isArray(t) ? t.join(', ') : t);
   // Requests the scan can realistically use: most of the per-minute budget, not all of it.
   const perMin = Math.max(5, Math.round((S.api.maxPerMinute || 40) * 0.8));
 
   // How many items a scan would cover with the current choices (shown before starting).
-  const count = Object.values(CATALOG.items).filter(it => it[4] && it[2] > 0 && it[2] >= minValue && (sel === '*' || it[1] === sel)).length;
+  const count = Object.values(CATALOG.items).filter(it => it[4] && it[2] > 0 && it[2] >= minValue && inCat(it[1])).length;
 
   const src = priceSource();
   const bz = S.features.bazaar || {};
@@ -504,7 +534,7 @@ function renderDeals(body) {
   const useBazaar = src !== 'market' && bz.enabled && !!BAZAAR.fetchedAt;
   const inScope = id => {
     const it = CATALOG.items[id];
-    return it && it[4] && it[2] > 0 && it[2] >= minValue && (sel === '*' || it[1] === sel);
+    return it && it[4] && it[2] > 0 && it[2] >= minValue && inCat(it[1]);
   };
 
   // Candidates: every in-scope item with a bazaar price (instant), plus scanned items.
@@ -534,20 +564,22 @@ function renderDeals(body) {
   const gainOf = r => (r.underGain !== null ? r.underGain : r.perUnit);
   rows.sort(sortBy === 'gain' ? (a, b) => gainOf(b) - gainOf(a) : (a, b) => b.disc - a.disc);
   const shown = rows.filter(r => r.disc * 100 >= minDisc);
-  const all = sel === '*';
+  const all = cats.length !== 1;
   const knownGain = shown.reduce((s, r) => s + (r.underGain || 0), 0);
   const byType = {};
   for (const r of shown) { const t = itemType(r.id); byType[t] = (byType[t] || 0) + 1; }
   const byWhere = { market: shown.filter(r => r.best.where === 'market').length, bazaar: shown.filter(r => r.best.where === 'bazaar').length };
   const done = scan ? scan.ids.length - scan.left : 0;
+  const cols = 8 + (all ? 1 : 0) + (src === 'both' ? 2 : 0);
   const needDetail = shown.filter(r => r.best.where === 'bazaar' && r.underGain === null).slice(0, 6).map(r => r.id);
 
   body.innerHTML = `${dealAlertsHtml(types)}
     <div class="toolbar">
-      <select data-mpref="scanType">
-        <option value="*" ${sel === '*' ? 'selected' : ''}>All categories (${Object.values(types).reduce((a, b) => a + b, 0)})</option>
-        ${Object.keys(types).sort().map(t => `<option value="${esc(t)}" ${t === sel ? 'selected' : ''}>${esc(t)} (${types[t]})</option>`).join('')}
-      </select>
+      <details class="cat-pick" ${DEAL_CAT_OPEN ? 'open' : ''}><summary>${esc(cats.length > 2 ? `${cats.length} categories` : typeLabel(cats))}</summary>
+        <div class="cat-list">
+          <label><input type="checkbox" data-mcat="*" ${cats.length ? '' : 'checked'}> All categories (${Object.values(types).reduce((a, b) => a + b, 0)})</label>
+          ${Object.keys(types).sort().map(t => `<label><input type="checkbox" data-mcat="${esc(t)}" ${cats.includes(t) ? 'checked' : ''}> ${esc(t)} (${types[t]})</label>`).join('')}
+        </div></details>
       <label title="Skip items worth less than this">Items worth at least $<input type="number" min="0" step="1000" style="width:100px" value="${minValue}" data-mpref="scanMin"></label>
       ${useMarket ? (scan && scan.left ? '<button data-mscan="stop">Stop item market scan</button>' : `<button class="primary" data-mscan="start">Scan item market (${count} items)</button><span class="muted small">≈ ${Math.max(1, Math.ceil(count / perMin))} min at ~${perMin} requests/min</span>`) : ''}
     </div>
@@ -575,7 +607,7 @@ function renderDeals(body) {
         <td class="num">${r.underQty !== null ? num(r.underQty) : '–'}</td>
         <td class="num">${r.underGain !== null ? money(r.underGain, true) : `${money(r.perUnit, true)}<div class="muted small">per unit</div>`}</td>
         <td class="num muted small">${fmtAgo(r.best.at)}</td>
-        <td class="row">${r.best.where === 'bazaar' && r.best.player ? link(bazaarUrl(r.best.player), 'Bazaar') : link(marketUrl(r.id), 'Market')}<button class="icon-btn" data-mdealfor="${r.id}" title="Make a deal alert for this item">&#128276;</button></td></tr>`).join('') || `<tr><td colspan="12" class="muted">No prices at ≥ ${minDisc}% under value${scan && scan.left ? ' yet' : ''}.</td></tr>`}
+        <td class="row">${r.best.where === 'bazaar' && r.best.player ? link(bazaarUrl(r.best.player), 'Bazaar') : link(marketUrl(r.id), 'Market')}<button class="icon-btn" data-mdealinfo="${r.id}" title="Description"${DEAL_INFO.open.has(r.id) ? ' style="color:var(--text)"' : ''}>&#9432;</button><button class="icon-btn" data-mdealfor="${r.id}" title="Make a deal alert for this item">&#128276;</button></td></tr>${DEAL_INFO.open.has(r.id) ? `<tr class="deal-info"><td colspan="${cols}">${itemTextHtml(r.id)}</td></tr>` : ''}`).join('') || `<tr><td colspan="12" class="muted">No prices at ≥ ${minDisc}% under value${scan && scan.left ? ' yet' : ''}.</td></tr>`}
     </table></div>
     <div class="note">"Gain" = (value − price) × quantity for every listing under value; "per unit" when only the cheapest price is known.</div>`
     : `<div class="empty">${src === 'market' ? 'Scan the item market for listings under value. Each item uses one Torn API request.' : 'Waiting for bazaar prices from Weav3r…'}</div>`}`;
@@ -653,7 +685,10 @@ function initMarket() {
     }
   });
   el.addEventListener('click', e => {
-    const t = e.target.closest('[data-msub],[data-mlive],[data-mrefresh],[data-mbzload],[data-mwatch],[data-mtrade],[data-mremove],[data-mshow],[data-mscan],[data-mtraderm],[data-mtradeclear],[data-mtradecopy],[data-mdealtoggle],[data-mdealedit],[data-mdealrm],[data-mdealcancel],[data-mdealclear],[data-mdealfor]');
+    const pick = e.target.closest('.cat-pick');
+    if (pick && e.target.closest('summary')) DEAL_CAT_OPEN = !pick.open;
+    else if (!pick && DEAL_CAT_OPEN) { DEAL_CAT_OPEN = false; const p = $('.cat-pick'); if (p) p.open = false; }
+    const t = e.target.closest('[data-msub],[data-mlive],[data-mrefresh],[data-mbzload],[data-mwatch],[data-mtrade],[data-mremove],[data-mshow],[data-mscan],[data-mtraderm],[data-mtradeclear],[data-mtradecopy],[data-mdealtoggle],[data-mdealedit],[data-mdealrm],[data-mdealcancel],[data-mdealclear],[data-mdealfor],[data-mdealinfo]');
     if (!t) return;
     const d = t.dataset;
     if (itemButton(t)) return;
@@ -666,6 +701,13 @@ function initMarket() {
     if (d.mdealrm) { if (confirm('Delete this deal alert?')) cmd('market.deal.remove', d.mdealrm); if (S.dealEditing === d.mdealrm) S.dealEditing = ''; return; }
     if (d.mdealcancel !== undefined) { S.dealEditing = ''; S.dealError = ''; S.dealDraft = { ...DEAL_BLANK }; renderMarket(); return; }
     if (d.mdealclear !== undefined) { cmd('market.deal.hitsClear'); return; }
+    if (d.mdealinfo) {
+      const id = Number(d.mdealinfo);
+      if (DEAL_INFO.open.has(id)) DEAL_INFO.open.delete(id); else DEAL_INFO.open.add(id);
+      if (DEAL_INFO.open.size) loadItemText();
+      renderMarket();
+      return;
+    }
     if (d.mdealfor) {
       // Prefill an alert for this item at (about) today's discount.
       const id = Number(d.mdealfor);
@@ -690,7 +732,7 @@ function initMarket() {
     else if (d.mbzload) { cmd('bazaar.listings', d.mbzload.split(',').map(Number)); t.textContent = 'Loading…'; t.disabled = true; }
     else if (d.mremove) cmd('market.watch.remove', Number(d.mremove));
     else if (d.mshow) { prefs.set('market.item', Number(d.mshow)); navOpen('market', 'lookup'); }
-    else if (d.mscan === 'start') cmd('market.scan.start', $('[data-mpref="scanType"]').value, prefs.get('market.scanMin', 0));
+    else if (d.mscan === 'start') cmd('market.scan.start', dealCats(), prefs.get('market.scanMin', 0));
     else if (d.mscan === 'stop') cmd('market.scan.stop');
     else if (d.mtraderm) { const rows = tradeRows(); rows.splice(Number(d.mtraderm), 1); prefs.set('market.trade', rows); renderMarket(); }
     else if (d.mtradeclear !== undefined) { prefs.set('market.trade', []); renderMarket(); }
@@ -706,6 +748,13 @@ function initMarket() {
     const t = e.target;
     const df = t.closest('[data-mdealform]');
     if (df) { readDealForm(df); if (t.name === 'scope') renderMarket(); return; }
+    if (t.dataset.mcat) {
+      const c = t.dataset.mcat === '*' ? [] : dealCats().filter(x => x !== t.dataset.mcat).concat(t.checked ? [t.dataset.mcat] : []);
+      prefs.set('market.scanTypes', c);
+      DEAL_CAT_OPEN = true;
+      renderMarket();
+      return;
+    }
     if (t.dataset.mdealon) { cmd('market.deal.update', t.dataset.mdealon, { on: t.checked }); return; }
     if (t.dataset.mbelow) cmd('market.watch.below', Number(t.dataset.mbelow), Number(t.value) || 0);
     else if (t.dataset.mpref) { prefs.set(`market.${t.dataset.mpref}`, t.type === 'number' ? Number(t.value) : t.value); renderMarket(); }

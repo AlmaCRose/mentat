@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Deal finder
 // @namespace    mentat.example.com
-// @version      1.0.4
+// @version      1.0.5
 // @description  Items listed under market value in bazaars and the item market, with alerts when any item, one item or a category hits your deal: % under value, a price, a gain, or the cheapest N% of recent prices. Same alerts as Mentat's Deal finder. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.5';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -245,7 +245,7 @@
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const cfg = Object.assign({ pos: null, panelPos: null, open: false, tab: 'deals', type: '*', minDisc: 10, minValue: 0, sort: 'disc', basis: 'typ', src: 'both', sound: true, vibrate: true, notify: true }, await store.get('cfg', {}));
+  const cfg = Object.assign({ pos: null, panelPos: null, open: false, tab: 'deals', type: '*', types: null, minDisc: 10, minValue: 0, sort: 'disc', basis: 'typ', src: 'both', sound: true, vibrate: true, notify: true }, await store.get('cfg', {}));
   const saveCfg = () => store.set('cfg', cfg);
 
   // ---- HTTP: Torn PDA's handler, the script manager's, or fetch ----
@@ -341,22 +341,36 @@
   }
 
   // ---- Item list (market values): Torn, once every 6 hours ----
-  // items: id -> [name, type, market value]
+  // items: id -> [name, type, market value]; itemText: id -> [description, effect, requirement]
   let catalog = await store.get('catalog', null);
+  let itemText = await store.get('itemText', null);
   let catalogBusy = false;
   async function catalogTick() {
-    if (catalogBusy || (catalog && Date.now() - catalog.at < 6 * 3600 * SEC)) return;
+    if (catalogBusy || (catalog && itemText && Date.now() - catalog.at < 6 * 3600 * SEC)) return;
     catalogBusy = true;
     try {
       const d = await torn('/v2/torn/items');
-      const items = {};
-      for (const it of d.items || []) if (it.is_tradable && it.value && it.value.market_price) items[it.id] = [it.name, it.type, it.value.market_price];
+      const items = {}, text = {};
+      for (const it of d.items || []) {
+        if (!it.is_tradable || !it.value || !it.value.market_price) continue;
+        items[it.id] = [it.name, it.type, it.value.market_price];
+        const t = [plain(it.description), plain(it.effect), plain(it.requirement)];
+        if (t.some(Boolean)) text[it.id] = t;
+      }
       catalog = { at: Date.now(), items };
+      itemText = text;
       await store.set('catalog', catalog);
+      await store.set('itemText', itemText);
       dirty = true;
     } catch (e) { /* tornError says why; tried again next tick */ }
     finally { catalogBusy = false; }
   }
+  // Torn's item text can carry HTML tags and entities.
+  const plain = v => String(v || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+  // The wiki's search jumps straight to a page titled like the item, else lists matches.
+  const wikiUrl = id => `https://wiki.torn.com/wiki/Special:Search?search=${encodeURIComponent(nameOf(id))}&go=Go`;
   const nameOf = id => (catalog && catalog.items[id] ? catalog.items[id][0] : `Item ${id}`);
   const mvOf = id => (catalog && catalog.items[id] ? catalog.items[id][2] : 0);
   const typeOf = id => (catalog && catalog.items[id] ? catalog.items[id][1] : '');
@@ -723,6 +737,13 @@
     .pill.ok { background: #233a1f; color: #a8e39a; } .pill.warn { background: #3f2f14; color: #ffcf8f; } .pill.info { background: #1d2c3d; color: #9cc9f5; }
     .big { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
     .det { margin-top: 6px; padding: 8px; border-radius: 8px; background: #16140f; font-size: 12.5px; color: #ded4c6; }
+    .det .desc { margin-bottom: 4px; line-height: 1.45; }
+    .cats > summary { list-style: none; cursor: pointer; padding: 5px 24px 5px 8px; border-radius: 8px; border: 1px solid #6b6052; background: #15130f; position: relative; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cats > summary::-webkit-details-marker { display: none; }
+    .cats > summary::after { content: '▾'; position: absolute; right: 8px; color: #c4b8a8; }
+    .cats .cat-list { margin-top: 4px; padding: 4px; border-radius: 8px; border: 1px solid #3a342c; background: #16140f; max-height: 260px; overflow-y: auto; }
+    .cats .cat-list label { display: flex; gap: 8px; padding: 5px 4px; }
+    .cats[open] { flex-basis: 100%; }
     .det table { width: 100%; border-collapse: collapse; margin: 4px 0; }
     .det td, .det th { text-align: left; padding: 2px 4px; border-bottom: 1px solid #2f2c27; font-weight: 400; }
     .det th { color: #e9cf9f; }
@@ -938,6 +959,9 @@
     if (catalog) for (const it of Object.values(catalog.items)) t[it[1]] = (t[it[1]] || 0) + 1;
     return t;
   };
+  // Categories picked; [] = all. Older single pick: cfg.type.
+  const pickedTypes = () => (Array.isArray(cfg.types) ? cfg.types : cfg.type && cfg.type !== '*' ? [cfg.type] : []);
+  let catsOpen = false;
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
   const wherePill = w => `<span class="pill ${w === 'bazaar' ? 'info' : ''}">${w === 'bazaar' ? 'bazaar' : 'market'}</span>`;
   const statusLine = () => [
@@ -949,12 +973,13 @@
 
   function dealsHtml() {
     const T = types();
+    const cats = pickedTypes().filter(t => T[t]).sort();
     const rows = [];
     if (catalog) {
       const ids = new Set([...(bz ? Object.keys(bz.items).map(Number) : []), ...live.keys()]);
       for (const id of ids) {
         const it = catalog.items[id];
-        if (!it || (cfg.type !== '*' && it[1] !== cfg.type) || (cfg.minValue && it[2] < cfg.minValue)) continue;
+        if (!it || (cats.length && !cats.includes(it[1])) || (cfg.minValue && it[2] < cfg.minValue)) continue;
         const [mv, vb] = valueOf(id, cfg.basis);
         const b = best(id, mv);
         if (!b || !mv) continue;
@@ -965,7 +990,8 @@
     }
     rows.sort(cfg.sort === 'gain' ? (a, b) => b.gain - a.gain : (a, b) => b.disc - a.disc);
     return `<div class="opts">
-        <select data-cfg="type">${opt('*', cfg.type, `All categories`)}${Object.keys(T).sort().map(t => opt(t, cfg.type, `${t} (${T[t]})`)).join('')}</select>
+        <details class="cats" ${catsOpen ? 'open' : ''}><summary>${esc(!cats.length ? 'All categories' : cats.length > 2 ? `${cats.length} categories` : cats.join(', '))}</summary>
+          <div class="cat-list"><label><input type="checkbox" data-cat="*" ${cats.length ? '' : 'checked'}> All</label>${Object.keys(T).sort().map(t => `<label><input type="checkbox" data-cat="${esc(t)}" ${cats.includes(t) ? 'checked' : ''}> ${esc(t)} (${T[t]})</label>`).join('')}</div></details>
         <label>at least <input type="number" min="0" max="100" data-cfg="minDisc" value="${cfg.minDisc}">% off</label>
         <label>worth $<input type="number" min="0" step="1000" data-cfg="minValue" value="${cfg.minValue || ''}" placeholder="any">+</label>
         <select data-cfg="sort">${opt('disc', cfg.sort, 'Biggest discount')}${opt('gain', cfg.sort, 'Biggest gain')}</select>
@@ -976,6 +1002,11 @@
         : `<p class="muted">${catalog && bz ? `Nothing at ${cfg.minDisc}% or more under value right now.` : 'Loading…'}</p>`}
       <p class="small">Bazaar prices can be minutes old.</p>`;
   }
+  function descHtml(id) {
+    const [desc, effect, req] = (itemText && itemText[id]) || [];
+    const parts = [desc && esc(desc), effect && `<b>Effect:</b> ${esc(effect)}`, req && `<b>Requires:</b> ${esc(req)}`].filter(Boolean);
+    return `<div class="desc">${parts.join('<br>')}${parts.length ? ' · ' : ''}<a href="${esc(wikiUrl(id))}" target="_blank" rel="noopener">Wiki</a></div>`;
+  }
   function itemRow(r) {
     const open = openItem === r.id;
     const l = live.get(r.id), bl = bzl.get(r.id);
@@ -985,6 +1016,7 @@
         <span class="small">${r.b.total !== null && r.b.total !== undefined ? `gain ${money(r.b.total)} total` : `+${money(r.mv - r.b.price)} a unit`}</span>
         ${r.b.bazaars ? `<span class="small">${r.b.bazaars} bazaars</span>` : ''}<span class="small">${ago(r.b.at)}</span></div>
       ${open ? `<div class="det">
+        ${descHtml(r.id)}
         <div class="join"><a class="btn sm primary" href="${esc(linkOf({ ...r.b, id: r.id }))}">${r.b.where === 'bazaar' && r.b.player ? 'Open the bazaar' : 'Open item market'}</a>
           <button class="btn sm" data-bz="${r.id}" ${bzlBusy.has(r.id) ? 'disabled' : ''}>${bzlBusy.has(r.id) ? 'Loading…' : 'Bazaars'}</button>
           <button class="btn sm" data-mk="${r.id}" ${liveBusy.has(r.id) ? 'disabled' : ''}>${liveBusy.has(r.id) ? 'Checking…' : 'Check item market'}</button>
@@ -1089,6 +1121,8 @@
     if (f('name')) draft.name = f('name').value;
   }
   panel.addEventListener('click', async e => {
+    const cs = e.target.closest('.cats > summary');
+    if (cs) { catsOpen = !cs.parentElement.open; return; }
     const tabBtn = e.target.closest('[data-tab]');
     if (tabBtn) { cfg.tab = tabBtn.dataset.tab; saveCfg(); return render(true); }
     const it = e.target.closest('[data-item]');
@@ -1158,6 +1192,10 @@
   panel.addEventListener('change', async e => {
     const t = e.target;
     if (t.dataset.f) { readForm(); if (t.dataset.f === 'scope') render(true); return; }
+    if (t.dataset.cat) {
+      const c = t.dataset.cat === '*' ? [] : pickedTypes().filter(x => x !== t.dataset.cat).concat(t.checked ? [t.dataset.cat] : []);
+      cfg.types = c; catsOpen = true; saveCfg(); dirty = true; return render(true);
+    }
     if (t.dataset.cfg) { cfg[t.dataset.cfg] = t.type === 'number' ? Number(t.value) || 0 : t.value; saveCfg(); dirty = true; return render(true); }
     if (t.dataset.cfgb) { cfg[t.dataset.cfgb] = t.checked; saveCfg(); return; }
     if (t.dataset.on) {
