@@ -37,6 +37,7 @@
     ol { padding-left: 22px; margin: 8px 0; }
     ol li { margin: 8px 0; }
     .path { color: var(--accent); font-weight: 600; }
+    .shot { display: block; width: 100%; max-width: 300px; height: auto; margin: 8px 0 4px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); }
     .url { display: flex; gap: 8px; margin: 10px 0 4px; }
     .url input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 13.5px ui-monospace, Consolas, monospace; }
     button { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--accent-2); color: #fff; font: 600 15px inherit; font-family: inherit; cursor: pointer; }
@@ -200,9 +201,20 @@
     <h3>Torn PDA</h3>
     <ol>
       <li>Make sure your <b>API key</b> is set in Torn PDA.</li>
-      <li>Open <span class="path">Settings → Advanced browser settings</span> and turn on <b>Enable custom user scripts</b>.</li>
-      <li>Tap <span class="path">Manage scripts</span>, press <b>+</b>, then <span class="path">Configure</span>, and paste the address into <b>Remote URL</b>.</li>
-      <li>Fetch the script, check its name, and save it. Open any Torn page: it signs you in with Torn PDA's key. Torn PDA keeps it up to date from that address.</li>
+      <li>Tap <b>☰</b> at the top left, then <b>Settings</b>.
+        <img class="shot" src="img/pda-1-menu.png" alt="The ☰ menu button at the top left of Torn PDA" loading="lazy">
+        <img class="shot" src="img/pda-2-settings.png" alt="Settings in Torn PDA's menu" loading="lazy"></li>
+      <li>Under <b>Browser</b>, tap <span class="path">Advanced browser settings</span>.
+        <img class="shot" src="img/pda-3-advanced.png" alt="Advanced browser settings" loading="lazy"></li>
+      <li>Under <b>User scripts</b>, turn on <b>Enable custom user scripts</b> (and <b>Notify for Script Updates</b>), then tap <span class="path">Manage scripts</span>.
+        <img class="shot" src="img/pda-4-userscripts.png" alt="Enable custom user scripts and Manage scripts" loading="lazy"></li>
+      <li>Press <b>+</b>.
+        <img class="shot" src="img/pda-5-add.png" alt="The + button in Manage scripts" loading="lazy"></li>
+      <li>In <b>Add new script</b>, tap <span class="path">Configure</span> next to Remote load/update.
+        <img class="shot" src="img/pda-6-configure.png" alt="Configure next to Remote load/update" loading="lazy"></li>
+      <li>Paste the address into <b>Remote URL</b>, tap <b>Fetch</b> (it says Success and shows the script's name), then <b>Load</b>, and save the script.
+        <img class="shot" src="img/pda-7-fetch-load.png" alt="Remote URL, Fetch and Load" loading="lazy"></li>
+      <li>Open any Torn page: it signs you in with Torn PDA's key. Torn PDA keeps it up to date from that address.</li>
     </ol>
   </div>
   <div class="card">
@@ -210,9 +222,20 @@
     <ol>
       <li>Install <a href="https://www.tampermonkey.net/">Tampermonkey</a> (or Violentmonkey; Greasemonkey on Firefox).</li>
       <li>Chrome and Edge only: open <span class="path">chrome://extensions</span> (Edge: <span class="path">edge://extensions</span>), click <b>Details</b> under Tampermonkey and turn on <b>Allow User Scripts</b>.</li>
-      <li>In Tampermonkey's <b>Dashboard</b>, go to <span class="path">Utilities</span>, paste the address under <b>Install from URL</b> and click <b>Install</b>. (In Violentmonkey or Greasemonkey, opening the address shows the install screen.)</li>
+      <li>Click the extensions icon (the puzzle piece) and then <b>Tampermonkey</b>, or its own icon if you pinned it.
+        <img class="shot" src="img/tm-1-extensions.png" alt="Tampermonkey in the browser's extensions menu" loading="lazy"></li>
+      <li>Click <b>Dashboard</b>.
+        <img class="shot" src="img/tm-2-dashboard.png" alt="Dashboard in Tampermonkey's menu" loading="lazy"></li>
+      <li>Open the <span class="path">Utilities</span> tab.
+        <img class="shot" src="img/tm-3-utilities.png" alt="The Utilities tab" loading="lazy"></li>
+      <li>Paste the address under <b>Import from URL</b> and click <b>Install</b>.
+        <img class="shot" src="img/tm-4-import.png" alt="Import from URL" loading="lazy"></li>
+      <li>On the script's page, click <b>Install</b> (it says <b>Reinstall</b> if you already have it).
+        <img class="shot" src="img/tm-5-install.png" alt="The script's Install button" loading="lazy">
+        (In Violentmonkey or Greasemonkey, opening the address shows the install screen.)</li>
       <li>Open a Torn page, tap the tool's button (or the Mentat button) and sign in with your Torn API key.</li>
     </ol>
+    <p class="muted">Tampermonkey says <i>"Limited runtime host permissions might break some Tampermonkey features"</i>? Script updates and the tools' requests can fail. In <span class="path">chrome://extensions</span> (Edge: <span class="path">edge://extensions</span>), click <b>Details</b> under Tampermonkey and set <b>Site access</b> to <b>On all sites</b>.</p>
   </div>
   <div class="card">
     <h3>iPad or iPhone (Safari)</h3>
