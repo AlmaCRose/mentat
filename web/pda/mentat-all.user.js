@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.29
+// @version      1.0.30
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -2855,7 +2855,7 @@ function mentatHub(tool) {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.1 ========
+// ======== Mentat Mugger 1.3.2 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2881,7 +2881,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.3.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.

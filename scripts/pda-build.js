@@ -34,6 +34,11 @@ function build({ check = false } = {}) {
     const file = path.join(PDA, `${name}.user.js`);
     const src = read(file);
     if (!HUB_RE.test(src)) throw new Error(`${name}.user.js has no // ==MentatHub== block`);
+    // The script's own update notice compares const VERSION with the server's @version: if they differ
+    // it says "Update available" forever while the script manager offers only "Reinstall" (Mugger 1.3.1).
+    const sv = /^\/\/ @version\s+([\d.]+)/m.exec(src);
+    const sc = /^ {2}const VERSION = '([\d.]+)';/m.exec(src);
+    if (!sv || !sc || sv[1] !== sc[1]) throw new Error(`${name}.user.js: @version (${sv ? sv[1] : 'none'}) and const VERSION (${sc ? sc[1] : 'none'}) must match`);
     let out = src.replace(HUB_RE, () => hub.endsWith('\n') ? hub : `${hub}\n`);
     for (const sh of SHARED) if (sharedRe(sh.name).test(out)) out = out.replace(sharedRe(sh.name), () => sharedBlock(sh));
     if (out !== src) {
