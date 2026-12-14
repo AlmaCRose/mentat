@@ -78,6 +78,7 @@ setInterval(avatarsTick, 1500);
 // A picture that won't load (removed, blocked): drop it quietly.
 document.addEventListener('error', e => {
   const t = e.target;
+  if (t && t.tagName === 'IMG' && t.matches('img.item-ic')) { t.style.visibility = 'hidden'; return; }
   if (t && t.tagName === 'IMG' && t.matches('img.av, img.ftag, img.fbanner')) {
     if (t.classList.contains('av')) { const s = document.createElement('span'); s.className = `${t.className} av-none av-broken`; t.replaceWith(s); } else t.remove();
   }
@@ -111,6 +112,8 @@ const tct = ms => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pa
 const fmtMin = m => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(Math.round(m % 60))}m` : `${Math.round(m)}m`);
 const marketUrl = id => `https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${id}`;
 // An item name that opens the item's market + bazaar prices in a pop-up.
+// Torn's item picture (100×50), shown at half size.
+const itemIcon = id => `<img class="item-ic" src="https://www.torn.com/images/items/${Number(id)}/large.png" alt="" loading="lazy">`;
 const itemLink = (id, text) => `<a data-item="${Number(id)}" title="Item market and bazaar prices">${text}</a>`;
 
 // Per-viewer UI preferences (sub-tab, filters). Never required for correctness.

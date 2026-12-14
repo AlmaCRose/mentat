@@ -600,7 +600,7 @@ function renderDeals(body) {
     ${all && shown.length ? `<div class="note" style="margin-top:0">Deals by category: ${Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t, n]) => `${esc(t)} ${n}`).join(' · ')}</div>` : ''}
     ${ids.size ? `<div class="table-wrap"><table class="data">
       <tr><th>Item</th>${all ? '<th>Type</th>' : ''}<th class="num">Cheapest</th><th class="num">Value</th><th class="num">Discount</th>${src === 'both' ? '<th class="num">Item market</th><th class="num">Bazaar</th>' : ''}<th class="num">Qty under value</th><th class="num">Gain</th><th class="num">Checked</th><th></th></tr>
-      ${shown.slice(0, 300).map(r => `<tr><td>${itemLink(r.id, esc(itemName(r.id)))}</td>${all ? `<td class="muted">${esc(itemType(r.id))}</td>` : ''}
+      ${shown.slice(0, 300).map(r => `<tr><td class="item-cell">${itemIcon(r.id)}${itemLink(r.id, esc(itemName(r.id)))}</td>${all ? `<td class="muted">${esc(itemType(r.id))}</td>` : ''}
         <td class="num"><b>${money(r.best.price)}</b> ${wherePill(r.best.where)}</td><td class="num">${money(r.mv)}${r.vb === 'mv' && basis !== 'mv' ? '<div class="muted small" title="Under 5 days of bazaar prices">Torn value</div>' : ''}</td>
         <td class="num pos"><b>${(r.disc * 100).toFixed(1)}% off</b></td>
         ${src === 'both' ? `<td class="num">${r.ml ? money(r.ml.price) : '–'}</td><td class="num">${r.bl ? money(r.bl.price) : '–'}${r.bazaars ? `<div class="muted small">${r.bazaars} bazaars</div>` : ''}</td>` : ''}

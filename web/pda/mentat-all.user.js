@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.27
+// @version      1.0.29
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -5175,7 +5175,7 @@ function mentatHub(tool) {
   if (onPeople) { decoratePeople(); myMugsTick(true); }
 })();
 
-// ======== Mentat Deal finder 1.0.5 ========
+// ======== Mentat Deal finder 1.0.6 ========
 // What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
 // market price is under Torn's market value, and your deal alerts. It only displays and links: it
 // never reads, changes or clicks anything on Torn's pages.
@@ -5199,7 +5199,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.5';
+  const VERSION = '1.0.6';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -5722,7 +5722,8 @@ function mentatHub(tool) {
     ul.list { list-style: none; margin: 0; padding: 0; }
     .list li { padding: 8px 0; border-bottom: 1px solid #2f2c27; }
     .list .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-    .list .nm { color: #f6f1e9; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .list .nm { color: #f6f1e9; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+    .list .nm .ic { width: 38px; height: 19px; object-fit: contain; margin-right: 8px; flex: none; }
     .list .sc { margin-left: auto; }
     .list .line { margin-top: 3px; font-size: 13px; display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; }
     .pill { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap; background: #3a352e; color: #f6f1e9; font-variant-numeric: tabular-nums; }
@@ -6002,7 +6003,7 @@ function mentatHub(tool) {
   function itemRow(r) {
     const open = openItem === r.id;
     const l = live.get(r.id), bl = bzl.get(r.id);
-    return `<li><div class="top"><a class="nm" data-item="${r.id}">${esc(nameOf(r.id))}</a><span class="small">${esc(typeOf(r.id))}</span>
+    return `<li><div class="top"><a class="nm" data-item="${r.id}"><img class="ic" src="https://www.torn.com/images/items/${r.id}/large.png" alt="" loading="lazy">${esc(nameOf(r.id))}</a><span class="small">${esc(typeOf(r.id))}</span>
         <span class="sc big ok">${(r.disc * 100).toFixed(1)}% off</span></div>
       <div class="line"><b>${money(r.b.price, true)}</b> ${wherePill(r.b.where)} <span class="small">${r.vb === 'typ' ? 'typical' : 'value'} ${money(r.mv)}</span>
         <span class="small">${r.b.total !== null && r.b.total !== undefined ? `gain ${money(r.b.total)} total` : `+${money(r.mv - r.b.price)} a unit`}</span>
@@ -6112,6 +6113,7 @@ function mentatHub(tool) {
     draft.urgent = !!(f('urgent') && f('urgent').checked);
     if (f('name')) draft.name = f('name').value;
   }
+  panel.addEventListener('error', e => { if (e.target && e.target.classList && e.target.classList.contains('ic')) e.target.style.visibility = 'hidden'; }, true);
   panel.addEventListener('click', async e => {
     const cs = e.target.closest('.cats > summary');
     if (cs) { catsOpen = !cs.parentElement.open; return; }
