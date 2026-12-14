@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.0
+// @version      1.0.1
 // @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to your faction's Mentat server it's the same cat on all your devices and can have playdates with faction mates' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -947,6 +947,12 @@ a.chip, button.chip { cursor: pointer; }
 .souv canvas { width: 30px; height: 30px; image-rendering: pixelated; display: block; margin: 0 auto 2px; background: #2d3039; border-radius: 6px; padding: 4px; }
 .souv .no canvas { opacity: .25; filter: grayscale(1); }
 .stats { color: #b3afa8; font-size: 10.5px; line-height: 1.55; margin-top: 8px; }
+details.how { margin-top: 8px; border-top: 1px solid #2d3039; padding-top: 6px; }
+details.how summary { cursor: pointer; font-size: 11px; color: #ebe8e3; list-style: none; }
+details.how summary::-webkit-details-marker { display: none; }
+details.how summary::before { content: '▸ '; color: #f2c94c; }
+details.how[open] summary::before { content: '▾ '; }
+details.how p { color: #b3afa8; font-size: 10.5px; line-height: 1.45; margin: 4px 0 0; }
 input { width: 100%; background: #15161a; color: #ebe8e3; border: 1px solid #3b3e48; border-radius: 6px; padding: 5px 6px; font-size: 12px; }
 .note { color: #8f8b85; font-size: 10px; line-height: 1.4; margin: 4px 0 8px; }
 .err { color: #ff9a9a; font-size: 11px; margin: 2px 0 6px; }
@@ -1503,6 +1509,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
 
   // ---- Wardrobe, album, settings ----
   let sheetTab = 'wardrobe';
+  const howOpen = {}; // which How-it-works notes are open (kept while the Album redraws)
   let resetArmed = 0;
   function openSheet(tab) { sheetTab = tab; sheet.classList.add('on'); lower.style.visibility = 'hidden'; renderSheet(true); }
   function closeSheet() { sheet.classList.remove('on'); if (!namebox.classList.contains('on')) lower.style.visibility = ''; }
@@ -1607,6 +1614,28 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         `Playdates ${C.playdates || 0} · Pals ${Object.keys(s.pals || {}).length}`,
       ]) st.appendChild(el('div', '', line));
       body.appendChild(st);
+      // How it works (the user's request, 2026-12-14), with this cat's own numbers.
+      const nextLv = s.level + 1, need = xpFor(nextLv);
+      const unlock = OUTFITS.filter(o => o.lv === nextLv).map(o => o.name).join(', ');
+      const later = OUTFITS.filter(o => o.lv && o.lv > s.level).sort((a, b) => a.lv - b.lv)[0];
+      const howTo = (id, title, lines) => {
+        const d = el('details', 'how');
+        d.open = !!howOpen[id];
+        d.addEventListener('toggle', () => { howOpen[id] = d.open; });
+        d.appendChild(el('summary', '', title));
+        for (const l of lines) d.appendChild(el('p', '', l));
+        body.appendChild(d);
+      };
+      howTo('lv', 'How to level up', [
+        `Next: Lv ${nextLv} at ${need.toLocaleString()} XP (${Math.max(0, Math.ceil(need - s.xp)).toLocaleString()} to go)${unlock ? ` · unlocks ${unlock}` : later ? ` · next unlock: ${later.name} at Lv ${later.lv}` : ''}.`,
+        'XP: feed 2 · brush 3 · medicine 3 · laser game 2 a hit, +1 · pet 1 (every 10 min) · first care of the day +5 · landing abroad 5 · new souvenir 10 · playdate 8.',
+        'Care that isn\'t needed (full, already clean) earns nothing.',
+        `Pilot cap: after 10 flights together (${Math.min(10, C.flights)} so far).`,
+      ]);
+      howTo('souv', 'How souvenirs work', [
+        `Land in a country with ${petName(s)} to collect its souvenir (the first visit only).`,
+        'Needs Torn status on (Settings) and a Torn page open while you\'re abroad.',
+      ]);
     } else {
       body.appendChild(el('div', 'slot', 'Name'));
       const nr = el('div', 'row');
