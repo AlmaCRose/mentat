@@ -164,7 +164,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.png': 'image/png',
   '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8',
 };
-const PAGE_CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.torn.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const PAGE_CSP = "default-src 'self'; img-src 'self' data: https://www.torn.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.torn.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const webCache = new Map(); // file -> { mtime, size, body, gz, etag }
 
 // /download: the newest installer (named in latest.yml). /downloads/<file>: the installer, its
