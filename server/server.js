@@ -107,7 +107,7 @@ function serveScriptMeta(req, res, name, publicUrl) {
   let body = m ? `${m[0]}\n` : '';
   if (publicUrl) body = body.split('https://mentat.example.com').join(publicUrl).split('mentat.example.com').join(new URL(publicUrl).host);
   const buf = Buffer.from(body);
-  res.writeHead(m ? 200 : 404, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(m ? 200 : 404, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff' });
   res.end(req.method === 'HEAD' ? undefined : buf);
 }
 // A userscript's @version, so it can say when there's an update (re-read when the file changes).
@@ -265,7 +265,11 @@ async function serveFile(req, res, pathname, publicUrl = '') {
   const headers = {
     'Content-Type': type, ETag: c.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     // Pages, scripts and the Torn PDA script are checked each time (they change); images last an hour.
-    'Cache-Control': /\.(png|ico)$/.test(ext) ? 'public, max-age=3600' : 'no-cache',
+    // Userscripts are never stored (the user's report, 2026-12-15: "Update available: 1.1.17" opened a
+    // cached 1.1.16, so the script manager offered only "Reinstall"): Cloudflare turns no-cache into a
+    // 4-hour browser cache (it overrides origin headers shorter than the zone's Browser Cache TTL), but
+    // it doesn't override no-store.
+    'Cache-Control': /\.(png|ico)$/.test(ext) ? 'public, max-age=3600' : /\.user\.js$/.test(rel) ? 'no-store' : 'no-cache',
     ...(ext === '.html' ? { 'Content-Security-Policy': PAGE_CSP, 'X-Frame-Options': 'DENY' } : {}),
     // The service worker may look after the whole web app.
     ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/app/' } : {}),
