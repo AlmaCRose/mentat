@@ -99,14 +99,29 @@ function renderLdOc(body) {
   // Collapsed when there's nothing to see: no flags and every slot filled (the user's rule). A row
   // someone opened or closed stays that way across refreshes.
   const isOpen = cr => (OC.open.has(cr.id) ? OC.open.get(cr.id) : cr.issues > 0 || cr.open > 0);
-  const crimeRow = cr => `<details class="oc-row${cr.issues ? ' oc-has' : ''}" data-oc-id="${cr.id}"${isOpen(cr) ? ' open' : ''}>
-    <summary><span class="oc-name"><b>${esc(cr.name)}</b> <span class="muted small">level ${cr.difficulty}</span></span>
-      <span class="oc-when small">${cr.status === 'Planning'
-        ? (cr.ready ? `<span class="neg">ready ${esc(fmtAgo(cr.readyAt))}</span>` : cr.readyAt ? `ready in ${countdown(cr.readyAt, 'now')} <span class="muted">· ${tct(cr.readyAt)} TCT</span>` : '')
-        : `<b>${cr.filled}/${cr.slots.length}</b> · ${cr.open} open <span class="muted">· expires in ${countdown(cr.expiredAt, 'now')}</span>`}</span>
-      <span class="oc-badges small">${cr.filled ? `<span class="muted">planned ${Math.round(cr.progress)}%</span>` : ''}${cr.late ? ` <span class="neg">${cr.lateBy ? `late ≥${ocDur(cr.lateBy)}` : 'may be late'}</span>` : ''}${cr.low ? ` <span class="neg">${cr.low} low</span>` : ''}${cr.missing ? ` <span class="neg">${cr.missing} missing item${cr.missing === 1 ? '' : 's'}</span>` : ''}${cr.ignored ? ' <span class="muted">success not checked</span>' : ` <span class="muted">min ${cr.need}%</span>`}</span></summary>
+  // Each OC is a box: a header (name, level, problem pills; timing; a bar for slots filled while
+  // recruiting, planning done while in progress) over its slots.
+  const crimeRow = cr => {
+    const prog = cr.status === 'Planning';
+    const bar = prog ? cr.progress : (cr.filled / Math.max(1, cr.slots.length)) * 100;
+    const pills = [
+      cr.late ? `<span class="pill bad">${cr.lateBy ? `late ≥${ocDur(cr.lateBy)}` : 'may be late'}</span>` : '',
+      cr.low ? `<span class="pill bad">${cr.low} low</span>` : '',
+      cr.missing ? `<span class="pill warn">${cr.missing} missing item${cr.missing === 1 ? '' : 's'}</span>` : '',
+      prog && cr.ready && !cr.late ? '<span class="pill warn">past ready</span>' : '',
+    ].join('');
+    return `<details class="oc-row${cr.issues ? ' oc-has' : ''}" data-oc-id="${cr.id}"${isOpen(cr) ? ' open' : ''}>
+    <summary>
+      <div class="oc-top"><span class="oc-chev" aria-hidden="true"></span><b class="oc-title">${esc(cr.name)}</b><span class="pill">Level ${cr.difficulty}</span><span class="oc-pills">${pills}</span></div>
+      <div class="oc-sub small"><span>${prog
+        ? (cr.ready ? `<span class="neg">ready ${esc(fmtAgo(cr.readyAt))}</span>` : cr.readyAt ? `ready in <b>${countdown(cr.readyAt, 'now')}</b> <span class="muted">· ${tct(cr.readyAt)} TCT</span>` : '')
+        : `<b>${cr.filled}/${cr.slots.length}</b> filled · <b>${cr.open}</b> open <span class="muted">· expires in ${countdown(cr.expiredAt, 'now')}</span>`}</span>
+        <span class="muted">${prog ? `planned ${Math.round(cr.progress)}% · ` : ''}${cr.ignored ? 'success not checked' : `min ${cr.need}%`}</span></div>
+      <div class="oc-bar"><i style="width:${Math.max(0, Math.min(100, bar)).toFixed(1)}%"></i></div>
+    </summary>
     <table class="data oc-slots"><tr><th>Role</th><th>Member</th><th class="num">Success</th><th>Item</th><th class="num">Planned</th></tr>
       ${cr.slots.map(s => slotRow(cr, s)).join('')}</table></details>`;
+  };
   const flagRow = f => `<tr>
     <td>${ocDot(f.member.last)}${link(profileUrl(f.member.id), esc(f.member.name))}${ocNow(f.member)}</td>
     <td>${f.kind === 'late' ? ocLateText(f) : f.kind === 'cpr' ? `<b class="neg">${f.cpr}%</b> <span class="muted">min ${f.need}%</span>` : `<b class="neg">Missing ${esc(itemName(f.itemId))}</b>${f.reusable ? '' : ' <span class="muted small">single use</span>'}`}</td>
@@ -178,10 +193,10 @@ function renderLdOc(body) {
     ${r.flags.length ? `<div class="table-wrap"><table class="data oc-flags"><tr><th>Member</th><th>Problem</th><th>OC</th><th>OC status</th></tr>${r.flags.map(flagRow).join('')}</table></div>` : `<div class="muted">${OC.view ? 'Nobody below the minimum or missing an item.' : ''}</div>`}
     ${shuffleHtml}
     <div class="oc-lists">
-      <div><h3>Recruiting <span class="muted small">${r.recruiting.length}</span></h3>
-        ${r.recruiting.length ? r.recruiting.map(crimeRow).join('') : '<div class="muted">None.</div>'}</div>
-      <div><h3>In progress <span class="muted small">${r.inProgress.length}</span></h3>
-        ${r.inProgress.length ? r.inProgress.map(crimeRow).join('') : '<div class="muted">None.</div>'}</div>
+      <section class="oc-col rec"><div class="oc-col-head"><h3>Recruiting</h3><span class="pill info">${r.recruiting.length}</span>${c.open ? `<span class="muted small">${c.open} open slot${c.open === 1 ? '' : 's'}</span>` : ''}</div>
+        ${r.recruiting.length ? r.recruiting.map(crimeRow).join('') : '<div class="muted">None.</div>'}</section>
+      <section class="oc-col prog"><div class="oc-col-head"><h3>In progress</h3><span class="pill ok">${r.inProgress.length}</span>${c.late ? `<span class="neg small">${c.late} will fire late</span>` : ''}</div>
+        ${r.inProgress.length ? r.inProgress.map(crimeRow).join('') : '<div class="muted">None.</div>'}</section>
     </div>
     <h3>Not in an OC <span class="muted small">${c.notInOc}</span></h3>
     ${r.notInOc.length ? `<div class="table-wrap"><table class="data oc-free"><tr><th>Member</th><th>Last action</th><th>Last OC</th><th class="num">Days in faction</th><th></th></tr>${r.notInOc.map(m => freeRow(m, false)).join('')}</table></div>` : `<div class="muted">${OC.view ? 'Everyone is in an OC.' : ''}</div>`}

@@ -1063,13 +1063,27 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 
 /* Leadership → OC manager (ui/ocmanager.js) */
 .oc-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.oc-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 0 14px; align-items: start; }
-.oc-row { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); margin-bottom: 5px; }
-.oc-row.oc-has { border-left: 3px solid var(--red); }
-.oc-row > summary { cursor: pointer; display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(150px, 1.3fr) auto; gap: 4px 10px; align-items: baseline; padding: 6px 10px; }
+.oc-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 12px 14px; align-items: start; margin-top: 14px; }
+/* Each list is a panel in its own colour (recruiting blue, in progress green); each OC a raised box. */
+.oc-col { --c: var(--blue); border: 1px solid var(--line); border-top: 3px solid var(--c); border-radius: 8px; background: color-mix(in srgb, var(--c) 6%, var(--bg)); padding: 0 10px 4px; }
+.oc-col.prog { --c: var(--green); }
+.oc-col-head { display: flex; align-items: center; gap: 8px; padding: 9px 2px 8px; }
+.oc-col-head h3 { margin: 0; color: color-mix(in srgb, var(--c) 55%, var(--text)); }
+.oc-row { background: var(--bg-2); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px; margin-bottom: 8px; box-shadow: 0 1px 4px var(--shadow); overflow: hidden; }
+.oc-row.oc-has { border-left-color: var(--red); }
+.oc-row > summary { list-style: none; cursor: pointer; display: block; padding: 8px 10px 7px; background: var(--bg-3); }
+.oc-row > summary::-webkit-details-marker { display: none; }
+.oc-row > summary:hover { background: color-mix(in srgb, var(--text) 5%, var(--bg-3)); }
 .oc-row[open] > summary { border-bottom: 1px solid var(--line); }
-.oc-row > table, .oc-row > div { margin: 0 8px; width: calc(100% - 16px); }
-.oc-badges { text-align: right; white-space: nowrap; }
+.oc-chev { display: inline-block; width: 0; height: 0; border-style: solid; border-width: 5px 0 5px 7px; border-color: transparent transparent transparent var(--muted); transition: transform .12s; margin-right: 2px; }
+.oc-row[open] .oc-chev { transform: rotate(90deg); }
+.oc-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.oc-title { font-size: 14px; }
+.oc-pills { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.oc-sub { display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-top: 4px; padding-left: 16px; }
+.oc-bar { height: 4px; border-radius: 2px; background: var(--bg-4); margin: 7px 0 0 16px; overflow: hidden; }
+.oc-bar i { display: block; height: 100%; background: var(--c); }
+.oc-row > table { margin: 4px 8px 6px; width: calc(100% - 16px); }
 .oc-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 6px; margin-bottom: 4px; }
 .oc-plan { border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 6px; padding: 6px 10px; background: var(--bg-2); }
 .oc-plan ul { margin: 4px 0 0; padding-left: 18px; }
