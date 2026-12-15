@@ -824,11 +824,14 @@ async function run(file) {
   const ocRole = who => leaderRole(who) || (who.pid && oc.isManager(who.pid) ? 'ocmanager' : '');
   const payoutUrl = (req, id) => `${reportBase(req)}/payout/${id}-${warpage.sign(reportSecret, `payout-${id}`)}`;
   const canManageSubleads = who => ['admin', 'lead'].includes(roleOf(who));
-  // The faction's members, for chain leads adding people to the queue: the server's own member
-  // list (/v2/faction/members), plus anyone in the faction who has signed in to Mentat.
+  // The faction's members, for chain leads adding people to the queue and admins picking OC managers:
+  // the server's own member list (/v2/faction/members, read in wars), the roster check's list (every
+  // 30 min, kept by syncNames), the OC manager's read, plus anyone in the faction who has signed in.
+  let rosterSeen = [];
   const factionRoster = () => {
     const out = new Map();
     for (const m of (war.state.ours && war.state.ours.members) || []) out.set(m.id, { id: m.id, name: m.name, last: m.last || '', state: m.state || '' });
+    for (const m of [...rosterSeen, ...((oc.live && oc.live.members) || [])]) if (!out.has(m.id)) out.set(m.id, { id: m.id, name: m.name, last: '', state: '' });
     const fid = members.factionId();
     for (const [id, m] of Object.entries(members.data.members || {})) {
       if (fid && m.factionId === fid && m.name && !out.has(Number(id))) out.set(Number(id), { id: Number(id), name: m.name, last: '', state: '' });
@@ -846,6 +849,7 @@ async function run(file) {
     const now = new Map();
     for (const m of list || []) if (m && m.id && m.name) now.set(Number(m.id), String(m.name));
     if (!now.size) return;
+    if (now.size >= 2) rosterSeen = [...now].map(([id, name]) => ({ id, name }));
     members.noteMembers(list);
     const nameOf = pid => now.get(Number(pid)) || '';
     let n = 0;
