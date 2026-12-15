@@ -1,5 +1,5 @@
 'use strict';
-/* global $, panel, esc, cmd, prefs, fmtAgo, link, profileUrl, countdown, navView, tct, loadCatalog, itemName, ocAnalyze, ocHistory, ocShuffle */
+/* global $, panel, esc, cmd, prefs, fmtAgo, link, profileUrl, countdown, navView, tct, loadCatalog, itemName, itemLink, itemIcon, ocAnalyze, ocHistory, ocShuffle */
 /* exported renderLdOc, initLdOc */
 // Leadership → OC manager (the user's request, 2026-12-15): the faction's organized crimes, who's in
 // each slot, and flags: success chance below the threshold, a missing item, members not in an OC.
@@ -93,7 +93,7 @@ function renderLdOc(body) {
       <td>${esc(s.pos)}</td>
       <td>${s.user ? `${m ? ocDot(m.last) : ''}${link(profileUrl(s.user.id), esc((m && m.name) || s.user.name))}${ocNow(m)}` : '<span class="muted">open</span>'}</td>
       <td class="num">${s.user && s.cpr !== null ? (cr.ignored ? `<span class="muted">${s.cpr}%</span>` : `<b class="${s.low ? 'neg' : ''}">${s.cpr}%</b>`) : ''}</td>
-      <td>${s.item ? `<span class="${s.user && !s.item.have ? 'neg' : s.item.have && s.user ? 'pos' : 'muted'}">${s.user ? (s.item.have ? '✓' : '✗') : ''} ${esc(itemName(s.item.id))}</span>${s.item.reusable ? '' : ' <span class="muted small">single use</span>'}` : ''}</td>
+      <td>${s.item ? `<span class="${s.user && !s.item.have ? 'neg' : s.item.have && s.user ? 'pos' : 'muted'}">${s.user ? (s.item.have ? '✓' : '✗') : ''}</span> ${itemIcon(s.item.id)}${itemLink(s.item.id, esc(itemName(s.item.id)))}${s.item.reusable ? '' : ' <span class="muted small">single use</span>'}` : ''}</td>
       <td class="num">${s.user ? `${Math.round(s.user.progress)}%` : ''}</td></tr>`;
   };
   // Collapsed when there's nothing to see: no flags and every slot filled (the user's rule). A row
@@ -124,7 +124,7 @@ function renderLdOc(body) {
   };
   const flagRow = f => `<tr>
     <td>${ocDot(f.member.last)}${link(profileUrl(f.member.id), esc(f.member.name))}${ocNow(f.member)}</td>
-    <td>${f.kind === 'late' ? ocLateText(f) : f.kind === 'cpr' ? `<b class="neg">${f.cpr}%</b> <span class="muted">min ${f.need}%</span>` : `<b class="neg">Missing ${esc(itemName(f.itemId))}</b>${f.reusable ? '' : ' <span class="muted small">single use</span>'}`}</td>
+    <td>${f.kind === 'late' ? ocLateText(f) : f.kind === 'cpr' ? `<b class="neg">${f.cpr}%</b> <span class="muted">min ${f.need}%</span>` : `<b class="neg">Missing</b> ${itemIcon(f.itemId)}${itemLink(f.itemId, `<b>${esc(itemName(f.itemId))}</b>`)}${f.reusable ? '' : ' <span class="muted small">single use</span>'}`}</td>
     <td>${esc(f.crime.name)} <span class="muted small">· ${esc(f.slot.pos)}</span></td>
     <td class="small">${f.crime.status === 'Planning' ? (f.crime.readyAt ? (f.crime.readyAt <= Date.now() ? '<span class="neg">ready</span>' : `ready in ${countdown(f.crime.readyAt, 'now')}`) : 'in progress') : 'recruiting'}</td></tr>`;
   const freeRow = (m, excused) => `<tr>
@@ -138,7 +138,7 @@ function renderLdOc(body) {
   const shuffleHtml = !sh ? '' : sh.plans.length ? `
     <h3>Suggestions <span class="muted small">fills ${sh.filled} OC${sh.filled === 1 ? '' : 's'}</span></h3>
     <div class="oc-plans">${sh.plans.map(p => `<div class="oc-plan"><b>${esc(p.oc.name)}</b> <span class="muted small">level ${p.oc.difficulty} · ${p.oc.open} open</span>
-      <ul>${p.moves.map(m => `<li>${who(m.id, m.name)} → <b>${esc(m.to)}</b>${m.from ? ` <span class="muted">from ${esc(m.from.oc.name)} (${esc(m.from.pos)}${m.from.progress ? `, ${Math.round(m.from.progress)}% planned` : ''})</span>` : ' <span class="muted">not in an OC</span>'}${m.item ? ` <span class="muted">· needs ${esc(itemName(m.item.id))}</span>` : ''}</li>`).join('')}</ul></div>`).join('')}</div>
+      <ul>${p.moves.map(m => `<li>${who(m.id, m.name)} → <b>${esc(m.to)}</b>${m.from ? ` <span class="muted">from ${esc(m.from.oc.name)} (${esc(m.from.pos)}${m.from.progress ? `, ${Math.round(m.from.progress)}% planned` : ''})</span>` : ' <span class="muted">not in an OC</span>'}${m.item ? ` <span class="muted">· needs</span> ${itemLink(m.item.id, esc(itemName(m.item.id)))}` : ''}</li>`).join('')}</ul></div>`).join('')}</div>
     ${sh.emptied.length ? `<div class="muted small">Leaves empty: ${sh.emptied.map(x => esc(x.name)).join(', ')}.</div>` : ''}
     ${sh.unknown.length ? `<div class="muted small">No OC history, level unknown: ${sh.unknown.map(m => who(m.id, m.name)).join(', ')}.</div>` : ''}
     <div class="muted small" style="margin-bottom:6px">Only at or below each member's highest OC level so far. Success in a new role shows once they join.</div>`
