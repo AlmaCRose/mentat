@@ -17,6 +17,7 @@
 
 const path = require('path');
 const { Store } = require('../src/main/store');
+const { parseTrip, COUNTRY_BY_NAME } = require('../src/main/features/war');
 
 const FRESH = 60e3;
 const HISTORY_EVERY = 60 * 60e3;
@@ -24,6 +25,39 @@ const HISTORY_DAYS = 60; // read back this far the first time
 const KEEP_DAYS = 90;
 const PAST_V = 2;
 const CATALOG_EVERY = 86400e3;
+// When someone away can be back in Torn (the user, 2026-12-15: a level 1 OC didn't fire because a
+// member was in China; flag OCs that will fire late). Hospital and jail: Torn's own release time.
+// Abroad: one private island airstrip flight home (the user's basis). Flying: the flight's length
+// by plane (light aircraft = airstrip, private jet = WLT, airliner = Business..Standard; flight
+// minutes from the Torn wiki, in travel.js), from the take-off the server saw (members read a
+// minute or less apart) or, unseen, from any time up to now; a travel book can cut it by a
+// quarter; flying out adds the airstrip flight home. earliest/latest are ms times.
+const PLANE_METHODS = { light_aircraft: [1], private_jet: [2], airliner: [3, 0] };
+const SEEN_GAP = 10 * 60e3;
+function awayOf(m, trip, now) {
+  if (['Hospital', 'Jail', 'Federal'].includes(m.state)) return m.until > now ? { kind: m.state.toLowerCase(), earliest: m.until, latest: m.until } : null;
+  if (m.state === 'Abroad') {
+    const c = COUNTRY_BY_NAME.get(String(m.description || '').replace(/^In\s+/i, '').trim().toLowerCase());
+    if (!c) return { kind: 'abroad', country: '', earliest: now, latest: null };
+    const t = now + c.times[1] * 60e3;
+    return { kind: 'abroad', country: c.name, earliest: t, latest: t };
+  }
+  if (m.state === 'Traveling') {
+    const p = parseTrip(m.description);
+    if (!p || !p.country) return { kind: 'flying', country: '', earliest: now, latest: null };
+    const ts = (PLANE_METHODS[m.plane] || [0, 1, 2, 3]).map(i => p.country.times[i] * 60e3);
+    const lo = Math.min(...ts) * 0.75 * 0.97, hi = Math.max(...ts) * 1.03;
+    const seen = trip && trip.departLo;
+    let land0 = seen ? trip.departLo + lo : now;
+    let land1 = (seen ? trip.departHi : now) + hi;
+    land0 = Math.max(land0, now);
+    land1 = Math.max(land1, land0);
+    const home = p.back ? 0 : p.country.times[1] * 60e3;
+    return { kind: p.back ? 'flyingBack' : 'flyingOut', country: p.country.name, earliest: land0 + home, latest: land1 + home, seen: !!seen };
+  }
+  return null;
+}
+
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 const pct = v => { v = Math.round(Number(v)); return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : null; };
@@ -52,7 +86,7 @@ function compactMember(m) {
   const la = m.last_action || {};
   return {
     id: m.id, name: m.name || `#${m.id}`, position: m.position || '', level: m.level || 0, days: m.days_in_faction || 0,
-    inOc: !!m.is_in_oc, state: st.state || '', description: st.description || '', until: (st.until || 0) * 1000,
+    inOc: !!m.is_in_oc, state: st.state || '', description: st.description || '', until: (st.until || 0) * 1000, plane: st.plane_image_type || '',
     last: la.status || 'Offline', lastAt: (la.timestamp || 0) * 1000,
   };
 }
@@ -76,6 +110,8 @@ class OrganizedCrimes {
       catalogAt: 0,
     }, { debounceMs: 2000 });
     this.live = null;               // { crimes, members, at, error, denied }
+    this.seen = new Map();          // pid -> { state, at }: the last status read (take-off times)
+    this.trips = new Map();         // pid -> { desc, departLo, departHi }
     this.liveBusy = null;
     this.historyBusy = false;
   }
@@ -129,6 +165,23 @@ class OrganizedCrimes {
     return all;
   }
 
+  // Members' statuses, from any read of our members (this module's, or the war feature's): when someone
+  // took off, if a read just before saw them on the ground.
+  noteStatus(list, now = Date.now()) {
+    for (const m of list || []) {
+      if (!m || !m.id) continue;
+      const prev = this.seen.get(m.id);
+      if (m.state === 'Traveling') {
+        const t = this.trips.get(m.id);
+        if (!t || t.desc !== m.description) {
+          const sawGround = prev && prev.state !== 'Traveling' && now - prev.at < SEEN_GAP;
+          this.trips.set(m.id, { desc: m.description, departLo: sawGround ? prev.at : 0, departHi: now });
+        }
+      } else this.trips.delete(m.id);
+      this.seen.set(m.id, { state: m.state, at: now });
+    }
+  }
+
   // ---- Reading Torn ----
   async readLive(now = Date.now()) {
     const crimes = [];
@@ -149,6 +202,7 @@ class OrganizedCrimes {
     try {
       const d = await this.api.request(`/v2/faction/members?striptags=true&timestamp=${Math.floor(now / 1000)}`, { soft: [6, 7, 16], priority: 4 });
       members = (d.members || []).map(compactMember);
+      this.noteStatus(members, now);
     } catch (e) {
       if (!error) error = e.message || 'Torn API error';
     }
@@ -242,7 +296,7 @@ class OrganizedCrimes {
     return {
       at: live.at, denied: !!live.denied, error: live.error || '',
       crimes: live.crimes,
-      members: live.members.map(m => ({ ...m, lastOc: lastOc[m.id] || null })),
+      members: live.members.map(m => ({ ...m, lastOc: lastOc[m.id] || null, away: awayOf(m, this.trips.get(m.id), now) })),
       settings: this.settings(),
       catalog: this.db.data.catalog || [],
       excused: this.db.data.excused || {},
@@ -261,4 +315,4 @@ class OrganizedCrimes {
   flush() { this.db.flush(); }
 }
 
-module.exports = { OrganizedCrimes, compactCrime, compactMember };
+module.exports = { OrganizedCrimes, compactCrime, compactMember, awayOf };

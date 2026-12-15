@@ -6,6 +6,10 @@
 //              except in OCs of the levels set to be ignored (settings.ignoreLevels)
 //   item       a joined member's slot needs an item they don't have (item_requirement.is_available false)
 //   not in OC  a member Torn doesn't count as in an OC (is_in_oc) who isn't in any open or planning slot
+//   late       an in-progress OC whose member can't be back in Torn by the time it's ready (the user,
+//              2026-12-15: OCs don't fire while a member is abroad, in jail or in hospital): sure =
+//              their earliest return (server/oc.js awayOf: release time, or airstrip flight home) is
+//              after it; maybe = only their latest return is. Every level (ignoreLevels is for success).
 
 // The minimum success chance for an OC by name.
 const ocNeed = (settings, name) => {
@@ -23,7 +27,8 @@ function ocAnalyze(v, now = Date.now()) {
   const crimes = ((v && v.crimes) || []).filter(c => c.status === 'Recruiting' || c.status === 'Planning').map(c => {
     const need = ocNeed(settings, c.name);
     const ignored = (settings.ignoreLevels || []).includes(c.difficulty);
-    let low = 0, missing = 0, filled = 0, progress = 0;
+    let low = 0, missing = 0, filled = 0, progress = 0, late = 0, lateBy = 0;
+    const fireAt = Math.max(c.readyAt || 0, now);
     const slots = c.slots.map(s => {
       const out = { ...s, low: false, missing: false };
       if (s.user) {
@@ -40,15 +45,24 @@ function ocAnalyze(v, now = Date.now()) {
           out.missing = true; missing++;
           flags.push({ kind: 'item', member: m, crime: c, slot: s, itemId: s.item.id, reusable: s.item.reusable });
         }
+        const a = m.away;
+        if (c.status === 'Planning' && c.readyAt && a) {
+          const sure = a.earliest > fireAt + 60e3;
+          if (sure || (a.latest && a.latest > fireAt + 60e3)) {
+            out.late = sure ? 'sure' : 'maybe'; late++;
+            if (sure) lateBy = Math.max(lateBy, a.earliest - c.readyAt);
+            flags.push({ kind: 'late', member: m, crime: c, slot: s, away: a, sure, by: (sure ? a.earliest : a.latest) - c.readyAt });
+          }
+        }
       }
       return out;
     });
     const open = slots.length - filled;
     return {
-      ...c, slots, need, ignored, low, missing, filled, open,
+      ...c, slots, need, ignored, low, missing, late, lateBy, filled, open,
       progress: filled ? progress / filled : 0,
       ready: c.status === 'Planning' && c.readyAt && c.readyAt <= now,
-      issues: low + missing,
+      issues: low + missing + late,
     };
   });
   // Two lists (the user, 2026-12-15): recruiting by open slots (fewest first), in progress by time
@@ -57,8 +71,9 @@ function ocAnalyze(v, now = Date.now()) {
     .sort((a, b) => a.open - b.open || (a.expiredAt || Infinity) - (b.expiredAt || Infinity) || b.difficulty - a.difficulty);
   const inProgress = crimes.filter(c => c.status === 'Planning')
     .sort((a, b) => (a.readyAt || Infinity) - (b.readyAt || Infinity) || b.difficulty - a.difficulty);
-  // Low chance first (lowest first), then missing items.
-  flags.sort((a, b) => (a.kind === 'cpr' ? 0 : 1) - (b.kind === 'cpr' ? 0 : 1) || (a.kind === 'cpr' ? (a.cpr - a.need) - (b.cpr - b.need) : 0) || String(a.member.name).localeCompare(String(b.member.name)));
+  // Late first (sure before maybe, then the soonest OC), then low chance (lowest first), then missing items.
+  const rank = f => (f.kind === 'late' ? (f.sure ? 0 : 1) : f.kind === 'cpr' ? 2 : 3);
+  flags.sort((a, b) => rank(a) - rank(b) || (a.kind === 'late' ? a.crime.readyAt - b.crime.readyAt : 0) || (a.kind === 'cpr' ? (a.cpr - a.need) - (b.cpr - b.need) : 0) || String(a.member.name).localeCompare(String(b.member.name)));
   const free = members.filter(m => !m.inOc && !inCrime.has(m.id));
   // Longest without an OC first; never seen in one before anyone with a date.
   const freeSort = (a, b) => ((a.lastOc && a.lastOc.at) || 0) - ((b.lastOc && b.lastOc.at) || 0) || a.name.localeCompare(b.name);
@@ -74,6 +89,7 @@ function ocAnalyze(v, now = Date.now()) {
       inOc: members.filter(m => m.inOc || inCrime.has(m.id)).length,
       low: flags.filter(f => f.kind === 'cpr').length,
       missing: flags.filter(f => f.kind === 'item').length,
+      late: new Set(flags.filter(f => f.kind === 'late').map(f => f.crime.id)).size,
       notInOc: notInOc.length,
       excused: excusedList.length,
     },

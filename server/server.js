@@ -853,7 +853,7 @@ async function run(file) {
     if (n) log(`Names: ${n} stored name${n === 1 ? '' : 's'} updated to current Torn names.`);
   };
   members.onMembers = syncNames;
-  war.on('members', (fid, list) => { if (war.state.own && fid === war.state.own.id) syncNames(list); });
+  war.on('members', (fid, list, at) => { if (war.state.own && fid === war.state.own.id) { syncNames(list); try { oc.noteStatus(list, at || Date.now()); } catch (e) { /* next read */ } } });
   if (!push.enabled) log('Phone alerts are off: no push secret (credential push_secret).');
 
   // ---- Torn API calls per player ----

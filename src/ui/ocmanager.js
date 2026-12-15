@@ -43,6 +43,20 @@ function ocWork() {
   OC.result = ocAnalyze(OC.view, Date.now());
 }
 
+// A TCT time, with the date when it isn't today.
+const ocT = ms => `${tct(ms)}${new Date(ms).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) ? ` ${ocDay(ms)}` : ''}`;
+// Where someone is ("in China", "in hospital", "flying to China") and the late text for a flag.
+function ocAwayWhere(a) {
+  return a.kind === 'abroad' ? `in ${a.country || 'another country'}` : a.kind === 'hospital' ? 'in hospital' : a.kind === 'jail' ? 'in jail' : a.kind === 'federal' ? 'in federal jail'
+    : a.kind === 'flyingOut' ? `flying to ${a.country || 'another country'}` : a.kind === 'flyingBack' ? `flying back from ${a.country || 'abroad'}` : 'flying';
+}
+function ocLateText(f) {
+  const a = f.away;
+  const back = ['hospital', 'jail', 'federal'].includes(a.kind) ? `out ${ocT(a.earliest)} TCT` : f.sure ? `back ${ocT(a.earliest)} TCT at the earliest` : `back by ${ocT(a.latest)} TCT`;
+  const ready = f.crime.readyAt <= Date.now() ? 'OC ready now' : `OC ready ${ocT(f.crime.readyAt)}`;
+  return `<b class="neg">${f.sure ? `Late ≥${ocDur(f.by)}` : 'May be late'}</b> <span class="muted">${esc(ocAwayWhere(a))} · ${back}${a.kind === 'abroad' ? ' (airstrip)' : ''} · ${ready}</span>`;
+}
+
 function ocRender() {
   const body = $('#ld-body');
   if (body && navView('leadership') === 'oc' && !OC.editing && !OC.dirty) renderLdOc(body);
@@ -75,7 +89,7 @@ function renderLdOc(body) {
   const tile = (k, val, sub, cls = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${val}</div><div class="small muted">${sub}</div></div>`;
   const slotRow = (cr, s) => {
     const m = s.user ? memberOf(s.user.id) : null;
-    return `<tr class="${s.low || s.missing ? 'oc-bad' : ''}">
+    return `<tr class="${s.low || s.missing || s.late ? 'oc-bad' : ''}">
       <td>${esc(s.pos)}</td>
       <td>${s.user ? `${m ? ocDot(m.last) : ''}${link(profileUrl(s.user.id), esc((m && m.name) || s.user.name))}${ocNow(m)}` : '<span class="muted">open</span>'}</td>
       <td class="num">${s.user && s.cpr !== null ? (cr.ignored ? `<span class="muted">${s.cpr}%</span>` : `<b class="${s.low ? 'neg' : ''}">${s.cpr}%</b>`) : ''}</td>
@@ -90,12 +104,12 @@ function renderLdOc(body) {
       <span class="oc-when small">${cr.status === 'Planning'
         ? (cr.ready ? `<span class="neg">ready ${esc(fmtAgo(cr.readyAt))}</span>` : cr.readyAt ? `ready in ${countdown(cr.readyAt, 'now')} <span class="muted">· ${tct(cr.readyAt)} TCT</span>` : '')
         : `<b>${cr.filled}/${cr.slots.length}</b> · ${cr.open} open <span class="muted">· expires in ${countdown(cr.expiredAt, 'now')}</span>`}</span>
-      <span class="oc-badges small">${cr.filled ? `<span class="muted">planned ${Math.round(cr.progress)}%</span>` : ''}${cr.low ? ` <span class="neg">${cr.low} low</span>` : ''}${cr.missing ? ` <span class="neg">${cr.missing} missing item${cr.missing === 1 ? '' : 's'}</span>` : ''}${cr.ignored ? ' <span class="muted">success not checked</span>' : ` <span class="muted">min ${cr.need}%</span>`}</span></summary>
+      <span class="oc-badges small">${cr.filled ? `<span class="muted">planned ${Math.round(cr.progress)}%</span>` : ''}${cr.late ? ` <span class="neg">${cr.lateBy ? `late ≥${ocDur(cr.lateBy)}` : 'may be late'}</span>` : ''}${cr.low ? ` <span class="neg">${cr.low} low</span>` : ''}${cr.missing ? ` <span class="neg">${cr.missing} missing item${cr.missing === 1 ? '' : 's'}</span>` : ''}${cr.ignored ? ' <span class="muted">success not checked</span>' : ` <span class="muted">min ${cr.need}%</span>`}</span></summary>
     <table class="data oc-slots"><tr><th>Role</th><th>Member</th><th class="num">Success</th><th>Item</th><th class="num">Planned</th></tr>
       ${cr.slots.map(s => slotRow(cr, s)).join('')}</table></details>`;
   const flagRow = f => `<tr>
     <td>${ocDot(f.member.last)}${link(profileUrl(f.member.id), esc(f.member.name))}${ocNow(f.member)}</td>
-    <td>${f.kind === 'cpr' ? `<b class="neg">${f.cpr}%</b> <span class="muted">min ${f.need}%</span>` : `<b class="neg">Missing ${esc(itemName(f.itemId))}</b>${f.reusable ? '' : ' <span class="muted small">single use</span>'}`}</td>
+    <td>${f.kind === 'late' ? ocLateText(f) : f.kind === 'cpr' ? `<b class="neg">${f.cpr}%</b> <span class="muted">min ${f.need}%</span>` : `<b class="neg">Missing ${esc(itemName(f.itemId))}</b>${f.reusable ? '' : ' <span class="muted small">single use</span>'}`}</td>
     <td>${esc(f.crime.name)} <span class="muted small">· ${esc(f.slot.pos)}</span></td>
     <td class="small">${f.crime.status === 'Planning' ? (f.crime.readyAt ? (f.crime.readyAt <= Date.now() ? '<span class="neg">ready</span>' : `ready in ${countdown(f.crime.readyAt, 'now')}`) : 'in progress') : 'recruiting'}</td></tr>`;
   const freeRow = (m, excused) => `<tr>
@@ -148,7 +162,7 @@ function renderLdOc(body) {
     ${v.error ? `<div class="note" style="border-color:var(--orange)">Torn: ${esc(v.error)}</div>` : ''}
     <div class="grid4 oc-tiles" style="margin-bottom:8px">
       ${tile('Recruiting', c.recruiting, c.open ? `${c.open} open slots` : 'no open slots')}
-      ${tile('In progress', c.planning, r.inProgress.some(x => x.ready) ? `<span class="neg">${r.inProgress.filter(x => x.ready).length} past ready</span>` : 'OCs')}
+      ${tile('In progress', c.planning, c.late ? `<span class="neg">${c.late} will fire late</span>` : r.inProgress.some(x => x.ready) ? `<span class="neg">${r.inProgress.filter(x => x.ready).length} past ready</span>` : 'OCs')}
       ${tile('In an OC', `${c.inOc} / ${c.members}`, 'members')}
       ${tile('Low success', c.low, 'below the minimum', c.low ? 'neg' : 'pos')}
       ${tile('Missing items', c.missing, 'joined without the item', c.missing ? 'neg' : 'pos')}
@@ -187,6 +201,8 @@ function ocDiscordText() {
   const r = OC.result;
   if (!r) return '';
   const lines = [`**OC check** · ${ocDay(Date.now())} ${tct(Date.now())} TCT`];
+  const late = r.flags.filter(f => f.kind === 'late');
+  if (late.length) lines.push('', '**OCs firing late**', ...late.map(f => `- ${f.member.name}: ${ocAwayWhere(f.away)}, ${['hospital', 'jail', 'federal'].includes(f.away.kind) ? 'out' : 'back'} ${f.sure ? '' : 'by '}${ocT(f.sure ? f.away.earliest : f.away.latest)} TCT · ${f.crime.name} ${f.crime.readyAt <= Date.now() ? 'is ready now' : `ready ${ocT(f.crime.readyAt)}`}${f.sure ? ` (≥${ocDur(f.by)} late)` : ' (may be late)'}`));
   const low = r.flags.filter(f => f.kind === 'cpr');
   const items = r.flags.filter(f => f.kind === 'item');
   if (low.length) lines.push('', '**Low success**', ...low.map(f => `- ${f.member.name}: ${f.cpr}% (min ${f.need}%) · ${f.crime.name}, ${f.slot.pos}`));
