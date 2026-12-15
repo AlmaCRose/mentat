@@ -9,13 +9,14 @@ const path = require('path');
 
 const PDA = path.join(__dirname, '..', 'web', 'pda');
 // Mentat bubbles is shelved (2026-12-04, shelved/bubbles): Torn PDA already shows most of it.
-const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing'];
+const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-oc'];
 const ALL = 'mentat-all';
 const HUB_RE = /^ *\/\/ ==MentatHub==[\s\S]*?^ *\/\/ ==\/MentatHub==\n/m;
 const HEAD_RE = /^\/\/ ==UserScript==\n[\s\S]*?^\/\/ ==\/UserScript==\n/m;
 // Shared code from the app copied into a script between marker lines (the Racing script's racing maths,
 // src/ui/racing-math.js, so the box on Torn's racing page says what the app says).
-const SHARED = [{ name: 'RacingMath', file: path.join(__dirname, '..', 'src', 'ui', 'racing-math.js') }];
+// The OC manager script's flags and suggestions: src/ui/oc-math.js, the app's own.
+const SHARED = [{ name: 'RacingMath', file: path.join(__dirname, '..', 'src', 'ui', 'racing-math.js') }, { name: 'OcMath', file: path.join(__dirname, '..', 'src', 'ui', 'oc-math.js') }];
 const sharedRe = name => new RegExp(`^ *\\/\\/ ==${name}==[^\\n]*\\n[\\s\\S]*?^ *\\/\\/ ==\\/${name}==\\n`, 'm');
 function sharedBlock({ name, file }) {
   const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/^'use strict';\n/, '');

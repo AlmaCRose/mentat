@@ -273,6 +273,10 @@ class OrganizedCrimes {
       const d = await this.api.request('/v2/torn/organizedcrimes', { soft: [6, 7, 16], priority: 8 });
       const list = (d.organizedcrimes || []).map(c => [str(c.name, 60), Number(c.difficulty) || 0]).filter(c => c[0]);
       if (list.length) this.db.set('catalog', list);
+      // The items OC slots need, by id (slots[].required_item {id, name}): names for the OC userscript.
+      const items = {};
+      for (const c of d.organizedcrimes || []) for (const s of c.slots || []) if (s.required_item && s.required_item.id) items[s.required_item.id] = str(s.required_item.name, 60);
+      if (Object.keys(items).length) this.db.set('items', items);
     } catch (e) {
       if (e.kind !== 'soft') this.log('OC list error:', e.message);
     }
@@ -282,7 +286,7 @@ class OrganizedCrimes {
     // Hourly; at once for a store from before the full history (pastV), but not more than every 10 minutes.
     const since = now - (this.db.data.historyAt || 0);
     if (since >= HISTORY_EVERY || (this.db.data.pastV !== PAST_V && since >= 10 * 60e3)) this.readHistory(now).catch(() => {});
-    if (now - (this.db.data.catalogAt || 0) >= CATALOG_EVERY) this.readCatalog(now).catch(() => {});
+    if (now - (this.db.data.catalogAt || 0) >= CATALOG_EVERY || (!this.db.data.items && now - (this.db.data.catalogAt || 0) >= 10 * 60e3)) this.readCatalog(now).catch(() => {});
   }
 
   // What the OC manager page shows (fresh = read Torn again now).
@@ -299,6 +303,7 @@ class OrganizedCrimes {
       members: live.members.map(m => ({ ...m, lastOc: lastOc[m.id] || null, away: awayOf(m, this.trips.get(m.id), now) })),
       settings: this.settings(),
       catalog: this.db.data.catalog || [],
+      items: this.db.data.items || {},
       excused: this.db.data.excused || {},
       historySince: this.db.data.historyFrom || 0,
       historyAt: this.db.data.historyAt || 0,

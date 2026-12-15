@@ -79,6 +79,7 @@
     <a href="#mugger">Mugger</a>
     <a href="#deals">Deal finder</a>
     <a href="#racing">Racing</a>
+    <a href="#oc">OC manager</a>
     <a href="#all">All in one</a>
     <a href="#pages">Dump finds</a>
     <a href="#install">Install</a>
@@ -172,9 +173,25 @@
     <div class="copied" id="c-racing" role="status"></div>
   </div>
 
+  <div class="card" id="oc">
+    <div class="tool-head">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zm0 6h7v10H4zm9 0h7v4h-7zm0 6h7v4h-7z"/></svg></span>
+      <div class="what"><h3>OC manager</h3><p>The faction's OCs at a glance, on Torn's faction Crimes page. For leadership and OC managers.</p></div>
+    </div>
+    <div class="chips"><span class="chip ok">Torn PDA</span><span class="chip ok">Desktop browsers</span><span class="chip ok">Safari</span><span class="chip">Any key to sign in</span></div>
+    <ul>
+      <li><b>Firing late:</b> OCs held up by a member abroad, flying, in jail or in hospital past the ready time.</li>
+      <li><b>Needs attention:</b> members below the success minimum or missing their slot's item.</li>
+      <li><b>Suggestions:</b> who to move where so more OCs fill, and who isn't in an OC.</li>
+      <li>The same as Leadership → OC manager in the Mentat app. No Torn API calls: the Mentat server reads the OCs.</li>
+    </ul>
+    <div class="url"><input id="u-oc" readonly value="https://mentat.example.com/pda/mentat-oc.user.js" aria-label="OC manager script address"><button type="button" data-copy="u-oc" data-note="c-oc" data-done="Copied.">Copy</button></div>
+    <div class="copied" id="c-oc" role="status"></div>
+  </div>
+
   <h2 id="all">All in one</h2>
   <div class="card">
-    <p>All four tools in one script. Switch off what you don't use with the Mentat button. New tools are added to it.</p>
+    <p>Every tool in one script. Switch off what you don't use with the Mentat button. New tools are added to it.</p>
     <div class="url"><input id="u-all" readonly value="https://mentat.example.com/pda/mentat-all.user.js" aria-label="Mentat (all tools) script address"><button type="button" data-copy="u-all" data-note="c-all" data-done="Copied.">Copy</button></div>
     <div class="copied" id="c-all" role="status"></div>
     <p class="muted">Install this or the single scripts. With both, each tool still runs once.</p>

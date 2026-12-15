@@ -94,8 +94,8 @@ const WEB_DIR = path.join(__dirname, '..', 'web');
 const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-core.js, host.js, …)
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
-// history cut-offs and the scripts' versions.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts|pets\/(state|me|invite|answer|end|save))$/;
+// history cut-offs and the scripts' versions. OC manager (mentat-oc): leadership access, the OCs, their history.
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts|pets\/(state|me|invite|answer|end|save)|lead\/(access|oc|oc\/history))$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -1333,7 +1333,7 @@ async function run(file) {
     // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).
     if (route === 'scripts' && req.method === 'GET') {
       const out = {};
-      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-all', 'toulouse-a-gotchi']) out[n] = scriptVersion(n);
+      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-oc', 'mentat-all', 'toulouse-a-gotchi']) out[n] = scriptVersion(n);
       return send(req, res, 200, out);
     }
 
