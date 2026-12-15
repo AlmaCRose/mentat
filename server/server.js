@@ -54,6 +54,7 @@ const { Members, tornWithKey } = require('./members');
 const { Claims } = require('./claims');
 const { HitQueue } = require('./hitqueue');
 const { Leadership, payoutPage } = require('./leadership');
+const { OrganizedCrimes } = require('./oc');
 const { FactionCalendar } = require('./calendar');
 const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
@@ -528,6 +529,9 @@ async function run(file) {
   };
   // Leadership tools (server/leadership.js): who counts as leadership, presets and published payouts.
   const lead = new Leadership({ dataDir: cfg.dataDir });
+  // OC manager (server/oc.js): the faction's organized crimes, read with the server's key, for
+  // leadership and the players an admin made OC managers.
+  const oc = new OrganizedCrimes({ api, dataDir: cfg.dataDir, log });
   // Faction calendar events and RSVPs (server/calendar.js); leadership edits, everyone reads and RSVPs.
   const cal = new FactionCalendar({ dataDir: cfg.dataDir });
   // Toulouse-A-Gotchi (web/pda/toulouse-a-gotchi.user.js): playdates between signed-in players' cats,
@@ -815,6 +819,9 @@ async function run(file) {
   // Faction leadership, for the leadership-only tools (the user's request, 2026-12-04): admins, and
   // members whose faction position an admin ticked in the app (Leadership → Access).
   const leaderRole = who => (isAdminWho(who) ? 'admin' : who.pid && lead.isLeaderPosition(positionOf(who.pid)) ? 'leader' : '');
+  // OC managers (the user's request, 2026-12-15): players an admin picked by name. They get the
+  // Leadership tab with only the OC manager in it; leadership has it as well.
+  const ocRole = who => leaderRole(who) || (who.pid && oc.isManager(who.pid) ? 'ocmanager' : '');
   const payoutUrl = (req, id) => `${reportBase(req)}/payout/${id}-${warpage.sign(reportSecret, `payout-${id}`)}`;
   const canManageSubleads = who => ['admin', 'lead'].includes(roleOf(who));
   // The faction's members, for chain leads adding people to the queue: the server's own member
@@ -842,7 +849,7 @@ async function run(file) {
     members.noteMembers(list);
     const nameOf = pid => now.get(Number(pid)) || '';
     let n = 0;
-    for (const s of [queue, claims, energy, cal, wt, lead, medDeals, mugs]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
+    for (const s of [queue, claims, energy, cal, wt, lead, oc, medDeals, mugs]) { try { n += s.syncNames(nameOf) || 0; } catch (e) { log('Name sync error:', e.message); } }
     if (n) log(`Names: ${n} stored name${n === 1 ? '' : 's'} updated to current Torn names.`);
   };
   members.onMembers = syncNames;
@@ -951,7 +958,7 @@ async function run(file) {
 
   // Off-site copies: flush everything to disk first so the copy is current.
   const flushAll = () => {
-    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db, lead.db, cal.db, wt.db, pets.db, pets.saves]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
+    for (const st of [history.store, history.baz, travel.history, war.db, research.db, scout.db, muggerDb.db, lead.db, cal.db, wt.db, pets.db, pets.saves, oc.db]) { try { if (st.timer) st.flush(); } catch (e) { /* next time */ } }
     try { activity.flush(); archive.flush(); } catch (e) { /* next time */ }
     queue.flush();
     energy.flush();
@@ -986,6 +993,7 @@ async function run(file) {
     } catch (e) { log('War energy error:', e.message); }
     try { const rw = war.ranked(); if (rw) medDeals.forWar(rw.id); } catch (e) { log('Med deals error:', e.message); }
     try { avatars.tick(now); } catch (e) { log('Pictures error:', e.message); }
+    if (account) { try { oc.tick(now); } catch (e) { log('OC manager error:', e.message); } }
     if (C.war) { try { autoReport(now); } catch (e) { log('War report error:', e.stack || e.message); } }
     try { cloud.tick(now); } catch (e) { log('Cloud backup error:', e.message); }
     members.tick(now).catch(e => log('Members check error:', e.message));
@@ -1231,20 +1239,45 @@ async function run(file) {
     // ---- Leadership tools (server/leadership.js) ----
     // Anyone signed in may ask whether they're leadership; everything else under lead/ needs it.
     if (route === 'lead/access' && req.method === 'GET') {
-      const role = leaderRole(who);
+      const role = ocRole(who);
       const admin = role === 'admin';
+      const leader = role === 'admin' || role === 'leader';
       return send(req, res, 200, {
         allowed: !!role, role, admin, position: who.pid ? positionOf(who.pid) : '',
-        leaderPositions: role ? lead.positions() : [],
+        leaderPositions: leader ? lead.positions() : [],
         factionPositions: admin && war.state.ours ? [...new Set(war.state.ours.members.map(m => m.position).filter(Boolean))].sort() : null,
-        tools: ['payouts', 'tracker'],
+        ocManagers: leader ? oc.managers() : [],
+        roster: admin ? factionRoster().map(m => ({ id: m.id, name: m.name })) : null,
+        tools: leader ? ['payouts', 'tracker', 'oc', 'access'] : role ? ['oc'] : [],
       });
     }
     if (route.startsWith('lead/')) {
-      const role = leaderRole(who);
-      if (!role) return send(req, res, 403, { error: 'Leadership tools are for faction leadership only.' });
+      const role = route.startsWith('lead/oc') ? ocRole(who) : leaderRole(who);
+      if (!role) return send(req, res, 403, { error: route.startsWith('lead/oc') ? 'The OC manager is for leadership and OC managers only.' : 'Leadership tools are for faction leadership only.' });
       const by = (who.me && who.me.name) || (account && isOwnerPid(account.id) ? account.name : '') || (who.pid ? `#${who.pid}` : 'owner');
       try {
+        // OC manager (server/oc.js).
+        if (route === 'lead/oc' && req.method === 'GET') {
+          return send(req, res, 200, await oc.view({ fresh: url.searchParams.get('fresh') === '1' }));
+        }
+        if (route === 'lead/oc/history' && req.method === 'GET') return send(req, res, 200, oc.history());
+        if (req.method === 'POST' && ['lead/oc/settings', 'lead/oc/excuse', 'lead/oc/manager-add', 'lead/oc/manager-remove'].includes(route)) {
+          const body = await readBody(req);
+          if (route === 'lead/oc/settings') { const st = oc.setSettings(body); log(`OC thresholds changed by ${by}.`); return send(req, res, 200, { settings: st }); }
+          if (route === 'lead/oc/excuse') return send(req, res, 200, { excused: oc.excuse(body.id, !!body.excused, body.note, by) });
+          if (role !== 'admin') return send(req, res, 403, { error: 'Only Mentat admins can choose OC managers.' });
+          if (route === 'lead/oc/manager-add') {
+            const id = Number(body.id) || 0;
+            const name = nameOf(id) || (factionRoster().find(m => m.id === id) || {}).name || '';
+            if (!name) return send(req, res, 400, { error: "That player isn't in the faction." });
+            const list = oc.addManager(id, name, by);
+            log(`${name} made an OC manager by ${by}.`);
+            return send(req, res, 200, { managers: list });
+          }
+          const list = oc.removeManager(body.id);
+          log(`OC manager #${Number(body.id) || 0} removed by ${by}.`);
+          return send(req, res, 200, { managers: list });
+        }
         if (route === 'lead/positions' && req.method === 'POST') {
           if (role !== 'admin') return send(req, res, 403, { error: 'Only Mentat admins can choose the leadership positions.' });
           const body = await readBody(req);

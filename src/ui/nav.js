@@ -19,13 +19,16 @@ const NAV_SUBS = {
   racing: { pref: 'racing.sub', views: [['garage', 'Garage'], ['tracks', 'Tracks'], ['build', 'Build sheet'], ['races', 'My races']] },
   market: { pref: 'market.sub', views: [['lookup', 'Item lookup'], ['watch', 'Watchlist'], ['deals', 'Deal finder'], ['trade', 'Trade calculator']] },
   // Leadership tools (more to come): only for faction leadership, see NAV_GATES.
-  leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Chain Details'], ['access', 'Access']] },
+  leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Chain Details'], ['oc', 'OC manager'], ['access', 'Access']] },
 };
 // Tabs only some people see: Leadership is for faction leadership, as the Mentat server decides
 // (features/leadership.js). Everyone else doesn't get the tab at all.
 const NAV_GATES = { leadership: () => !!(S.features.leadership && S.features.leadership.access && S.features.leadership.access.allowed) };
-const navGateOk = id => { const g = NAV_GATES[String(id).split(':')[0]]; return !g || g(); };
-const navGateSig = () => Object.keys(NAV_GATES).map(k => (NAV_GATES[k]() ? 1 : 0)).join('');
+// Sub-tabs only some of them see: OC managers get only the OC manager (the server lists each one's tools).
+const NAV_SUB_GATES = { leadership: v => { const a = S.features.leadership && S.features.leadership.access; return !!(a && (a.tools || ['payouts', 'tracker', 'access']).includes(v)); } };
+const navSubGateOk = (p, v) => !NAV_SUB_GATES[p] || NAV_SUB_GATES[p](v);
+const navGateOk = id => { const [p, v] = String(id).split(':'); const g = NAV_GATES[p]; return (!g || g()) && (!v || navSubGateOk(p, v)); };
+const navGateSig = () => [...Object.keys(NAV_GATES).map(k => (NAV_GATES[k]() ? 1 : 0)), ...Object.keys(NAV_SUB_GATES).map(p => NAV_SUBS[p].views.map(([v]) => (navSubGateOk(p, v) ? 1 : 0)).join(''))].join('');
 
 const NAV_KNOWN = new Set(NAV_PANELS.map(p => p[0]));
 for (const [p, d] of Object.entries(NAV_SUBS)) for (const [v] of d.views) NAV_KNOWN.add(`${p}:${v}`);
@@ -83,7 +86,7 @@ function navModel() {
   const n = navNormalize(raw);
   const hidden = new Set(n.hidden);
   const subs = {};
-  for (const p of Object.keys(NAV_SUBS)) subs[p] = n.sub[p].filter(v => !hidden.has(`${p}:${v}`));
+  for (const p of Object.keys(NAV_SUBS)) subs[p] = n.sub[p].filter(v => !hidden.has(`${p}:${v}`) && navSubGateOk(p, v));
   // A tab whose sub-tabs are all hidden or lifted out has nothing left to show.
   const main = n.order.filter(id => !hidden.has(id) && navGateOk(id) && (id.includes(':') || !NAV_SUBS[id] || subs[id].length));
   navCache = { raw: key, model: { ...n, hiddenSet: hidden, subs, main } };

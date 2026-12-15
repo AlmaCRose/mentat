@@ -53,6 +53,8 @@ class LeadershipFeature extends EventEmitter {
 
   // ---- Access ----
   allowed() { return !!(this.access && this.access.allowed); }
+  // OC managers get only the OC manager; leadership gets every tool.
+  has(tool) { return this.allowed() && (this.access.tools || []).includes(tool); }
 
   async refreshAccess(force = false) {
     if (this.accessBusy || (!force && Date.now() - this.accessAt < ACCESS_EVERY)) return this.access;
@@ -62,7 +64,7 @@ class LeadershipFeature extends EventEmitter {
     try {
       const a = await this.srv('GET', 'lead/access');
       this.setAccess(a && typeof a === 'object' ? a : null);
-      if (this.allowed()) this.loadServer().catch(() => {});
+      if (this.has('payouts')) this.loadServer().catch(() => {});
     } catch (e) {
       // An older server (no leadership routes) or no connection: no access.
       this.setAccess(/needs an update/.test(e.message) ? { allowed: false, outdated: true } : this.access);
@@ -78,8 +80,34 @@ class LeadershipFeature extends EventEmitter {
     if (JSON.stringify(a) !== before) this.emitSoon();
   }
 
-  need() {
-    if (!this.allowed()) throw new Error('Leadership tools are for faction leadership only.');
+  need(tool = 'payouts') {
+    if (!this.has(tool)) throw new Error(tool === 'oc' ? 'The OC manager is for leadership and OC managers only.' : 'Leadership tools are for faction leadership only.');
+  }
+
+  // ---- OC manager (server/oc.js reads the OCs with the server's key) ----
+  async ocView(fresh = false) {
+    this.need('oc');
+    return this.srv('GET', `lead/oc${fresh ? '?fresh=1' : ''}`);
+  }
+  async ocHistory() {
+    this.need('oc');
+    return this.srv('GET', 'lead/oc/history');
+  }
+  async ocSettings(settings) {
+    this.need('oc');
+    return this.srv('POST', 'lead/oc/settings', settings);
+  }
+  async ocExcuse(id, excused, note = '') {
+    this.need('oc');
+    return this.srv('POST', 'lead/oc/excuse', { id: Number(id), excused: !!excused, note: String(note || '').slice(0, 80) });
+  }
+  // Admins only (the server checks): add or remove an OC manager.
+  async ocManager(id, add) {
+    this.need('oc');
+    const r = await this.srv('POST', add ? 'lead/oc/manager-add' : 'lead/oc/manager-remove', { id: Number(id) });
+    this.accessAt = 0;
+    await this.refreshAccess(true);
+    return r;
   }
 
   async setPositions(positions) {
@@ -397,8 +425,8 @@ class LeadershipFeature extends EventEmitter {
   }
 
   snapshot() {
-    const wars = this.allowed() ? Object.values(this.db.data.wars).map(w => ({ id: w.id, start: w.start, end: w.end, fetchedAt: w.fetchedAt, enemy: w.enemy.name, attacksOk: w.attacksOk })) : [];
-    return { access: this.access, loading: this.loading, error: this.error, loaded: wars, server: this.allowed() ? this.server : null };
+    const wars = this.has('payouts') ? Object.values(this.db.data.wars).map(w => ({ id: w.id, start: w.start, end: w.end, fetchedAt: w.fetchedAt, enemy: w.enemy.name, attacksOk: w.attacksOk })) : [];
+    return { access: this.access, loading: this.loading, error: this.error, loaded: wars, server: this.has('payouts') ? this.server : null };
   }
 
   flush() { this.db.flush(); }

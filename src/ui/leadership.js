@@ -1,6 +1,6 @@
 'use strict';
 /* global S, $, panel, esc, num, cmd, money, prefs, fmtAgo, link, profileUrl, navSubnav, navView, renderNav, loadCatalog, itemMV,
-   PAY_METRICS, PAY_KEYS, payDefaults, payClean, payCalc, payRewardValue, renderLdTracker, initLdTracker */
+   PAY_METRICS, PAY_KEYS, payDefaults, payClean, payCalc, payRewardValue, renderLdTracker, initLdTracker, renderLdOc, initLdOc */
 /* exported renderLeadership, initLeadership */
 // Leadership tab (the user's request, 2026-12-04): tools only faction leadership sees. The Mentat
 // server decides who that is (admins, plus the faction positions ticked under Access); the tab is
@@ -24,13 +24,14 @@ function renderLeadership() {
   if (!el || !el.classList.contains('active')) return;
   const a = ldAccess();
   if (!a || !a.allowed) {
-    el.innerHTML = `<div class="empty">${a && a.outdated ? 'Your Mentat server needs an update for leadership tools.' : 'Leadership tools are for faction leadership: Mentat admins and the faction positions an admin chose. Sign in to your faction\'s Mentat server (Settings → Data source).'}</div>`;
+    el.innerHTML = `<div class="empty">${a && a.outdated ? 'Your Mentat server needs an update for leadership tools.' : 'Leadership tools are for faction leadership (Mentat admins and the faction positions an admin chose) and OC managers. Sign in to your faction\'s Mentat server (Settings → Data source).'}</div>`;
     return;
   }
   const sub = navView('leadership');
   el.innerHTML = `${navSubnav('leadership', 'ldsub')}<div id="ld-body"></div>`;
   if (sub === 'access') renderLdAccess($('#ld-body'));
   else if (sub === 'tracker') renderLdTracker($('#ld-body'));
+  else if (sub === 'oc') renderLdOc($('#ld-body'));
   else renderLdPayouts($('#ld-body'));
 }
 
@@ -47,6 +48,22 @@ function renderLdAccess(body) {
       <div class="row" style="margin-top:8px"><button class="primary" data-ld-act="savePos">Save positions</button><span class="muted small" id="ld-pos-msg"></span></div>`
       : '<p class="muted">Your faction\'s positions show here once the Mentat server has read the faction\'s members.</p>'}`
       : `<p>Leadership positions: ${(a.leaderPositions || []).length ? a.leaderPositions.map(esc).join(', ') : 'none (admins only)'}. Only Mentat admins can change them.</p>`}
+  </div>
+  ${ldOcManagersCard(a)}`;
+}
+
+// OC managers (the user's request, 2026-12-15): players an admin picks by name. They see the
+// Leadership tab with only the OC manager in it.
+function ldOcManagersCard(a) {
+  const list = a.ocManagers || [];
+  const have = new Set(list.map(m => m.id));
+  const roster = (a.roster || []).filter(m => !have.has(m.id));
+  return `<div class="card" style="max-width:720px;margin-top:10px">
+    <h3 style="margin-top:0">OC managers</h3>
+    <p class="muted small">They see the OC manager only.</p>
+    ${list.length ? `<div class="ld-pos">${list.map(m => `<span class="row">${link(profileUrl(m.id), esc(m.name || `#${m.id}`))}${a.admin ? ` <button class="small" data-ld-ocm="${m.id}" data-add="0" title="Remove">✕</button>` : ''}</span>`).join('')}</div>` : '<p class="muted">None yet.</p>'}
+    ${a.admin ? (roster.length ? `<div class="row" style="margin-top:8px"><select data-ld-ocm-pick><option value="">Add a member…</option>${roster.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button data-ld-ocm-add>Add</button><span class="neg small" id="ld-ocm-msg"></span></div>`
+      : '<p class="muted small">Your faction\'s members show here once the Mentat server has read them.</p>') : '<p class="muted small">Only Mentat admins can change them.</p>'}
   </div>`;
 }
 
@@ -335,6 +352,7 @@ function initLeadership() {
   const el = panel('leadership');
   if (!el) return;
   initLdTracker(el);
+  initLdOc(el);
   el.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.ldf && t.type !== 'checkbox' && t.type !== 'radio' && t.tagName !== 'SELECT' && t.dataset.ldf !== 'cutoff') { ldSet(t.dataset.ldf, t); ldChanged(); }
@@ -373,6 +391,14 @@ function initLeadership() {
     }
   });
   el.addEventListener('click', async e => {
+    const ocm = e.target.closest('[data-ld-ocm], [data-ld-ocm-add]');
+    if (ocm) {
+      const id = ocm.dataset.ldOcm || (el.querySelector('[data-ld-ocm-pick]') || {}).value;
+      if (!Number(id)) return;
+      ocm.disabled = true;
+      try { await cmd('oc.manager', Number(id), ocm.dataset.ldOcm === undefined); renderLeadership(); } catch (err) { const m = $('#ld-ocm-msg'); if (m) m.textContent = String(err.message || err).replace(/^Error( invoking remote method '[^']+')?: (Error: )?/, ''); ocm.disabled = false; }
+      return;
+    }
     const sub = e.target.closest('[data-ldsub]');
     if (sub) { prefs.set('lead.sub', sub.dataset.ldsub); renderLeadership(); return; }
     const mode = e.target.closest('[data-ld-mode]');

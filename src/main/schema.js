@@ -112,7 +112,7 @@ const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'ta
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
   mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
-  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:access': 'Access',
+  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:oc': 'OC manager', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',

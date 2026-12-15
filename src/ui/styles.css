@@ -1061,6 +1061,27 @@ table.mug-table td.mug-act button { padding: 2px 8px; font-size: 12px; margin-le
 .ld-pos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
 .ld-table td.num { white-space: nowrap; }
 
+/* Leadership → OC manager (ui/ocmanager.js) */
+.oc-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.oc-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 0 14px; align-items: start; }
+.oc-row { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); margin-bottom: 5px; }
+.oc-row.oc-has { border-left: 3px solid var(--red); }
+.oc-row > summary { cursor: pointer; display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(150px, 1.3fr) auto; gap: 4px 10px; align-items: baseline; padding: 6px 10px; }
+.oc-row[open] > summary { border-bottom: 1px solid var(--line); }
+.oc-row > table, .oc-row > div { margin: 0 8px; width: calc(100% - 16px); }
+.oc-badges { text-align: right; white-space: nowrap; }
+.oc-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 6px; margin-bottom: 4px; }
+.oc-plan { border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 6px; padding: 6px 10px; background: var(--bg-2); }
+.oc-plan ul { margin: 4px 0 0; padding-left: 18px; }
+.oc-hist td.num { white-space: nowrap; }
+.oc-slots { margin-top: 6px; }
+.oc-slots td.num, .oc-flags td, .oc-free td.num { white-space: nowrap; }
+.oc-slots tr.oc-bad td { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.oc-set { margin-bottom: 8px; }
+.oc-set summary { cursor: pointer; }
+.oc-per { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px; }
+.oc-per label { justify-content: space-between; }
+
 /* Calendar tab (ui/calendar.js) */
 .cal-top .cal-month { min-width: 150px; text-align: center; font-size: 15px; }
 .cal-filters { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 10px; }
