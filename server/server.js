@@ -269,7 +269,9 @@ async function serveFile(req, res, pathname, publicUrl = '') {
     // cached 1.1.16, so the script manager offered only "Reinstall"): Cloudflare turns no-cache into a
     // 4-hour browser cache (it overrides origin headers shorter than the zone's Browser Cache TTL), but
     // it doesn't override no-store.
-    'Cache-Control': /\.(png|ico)$/.test(ext) ? 'public, max-age=3600' : /\.user\.js$/.test(rel) ? 'no-store' : 'no-cache',
+    // The web app's service worker too (browsers skip their cache for it anyway; older ones may not).
+    // Its other files need nothing: the page links them by fingerprint (appIndexHtml), new file, new address.
+    'Cache-Control': /\.(png|ico)$/.test(ext) ? 'public, max-age=3600' : /\.user\.js$/.test(rel) || rel === '/sw.js' ? 'no-store' : 'no-cache',
     ...(ext === '.html' ? { 'Content-Security-Policy': PAGE_CSP, 'X-Frame-Options': 'DENY' } : {}),
     // The service worker may look after the whole web app.
     ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/app/' } : {}),
