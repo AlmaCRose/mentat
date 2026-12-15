@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Deal finder
 // @namespace    mentat.example.com
-// @version      1.0.6
+// @version      1.0.7
 // @description  Items listed under market value in bazaars and the item market, with alerts when any item, one item or a category hits your deal: % under value, a price, a gain, or the cheapest N% of recent prices. Same alerts as Mentat's Deal finder. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -45,7 +45,7 @@
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.6';
+  const VERSION = '1.0.7';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -220,6 +220,27 @@
       send('hello');
     }
   }
+  // One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+  // the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+  // of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+  // tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+  // script its key anyway. In a single script it just remembers that script's key.
+  const mentatKey = {
+    async get() {
+      try {
+        if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+        if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+      } catch (e) { /* no script storage: not shared */ }
+      return '';
+    },
+    async set(k) {
+      try {
+        if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+        else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+      } catch (e) { /* no script storage: not shared */ }
+    },
+    clear() { return this.set(''); },
+  };
   // ==/MentatHub==
   // The Mentat hub (the shared Mentat button): this tool's on/off switch, shared with the other Mentat scripts.
   const HUB = mentatHub({ id: 'deals', name: 'Deal finder', version: VERSION, guide: GUIDE, panel: true, order: 4 });
@@ -294,7 +315,7 @@
       await store.set('me', me);
       await store.set('refusedAt', 0);
       // Browsers keep the key on this device: market values and item market prices come with it (only ever sent to api.torn.com).
-      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); await mentatKey.set(key); }
       return true;
     }
     if (r.status === 403) await store.set('refusedAt', Date.now());
@@ -306,14 +327,14 @@
     session = ''; me = null;
     await store.set('session', '');
     await store.set('me', null);
-    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); }
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); await mentatKey.clear(); }
     render(true);
   }
   // Signed out on the server (expired, or signed out elsewhere): sign in again with Torn PDA's key.
   async function signedOut() {
     session = '';
     await store.set('session', '');
-    if (pdaKey) await signIn(pdaKey);
+    { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); }
   }
 
   // ---- Torn API with your key: at most 20 calls a minute from this script ----
@@ -331,7 +352,7 @@
     const d = await r.json();
     if (d && d.error) {
       const code = d.error.code;
-      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); tornError = 'Torn rejected your API key: sign out and in again.'; }
+      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); tornError = 'Torn rejected your API key: sign out and in again.'; }
       if (code === 5) { tornPausedUntil = Date.now() + MIN; tornError = 'Torn says too many requests: pausing a minute.'; }
       if ([8, 9, 14].includes(code)) { tornPausedUntil = Date.now() + 5 * MIN; tornError = `Torn says: ${d.error.error}. Pausing 5 minutes.`; }
       throw Object.assign(new Error(d.error.error || 'Torn error'), { kind: 'torn', code });
@@ -1264,7 +1285,7 @@
   }
   // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
   if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
-  if (!session && pdaKey) await signIn(pdaKey);
+  if (!session) { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } // Torn PDA's key, or the all-in-one's shared one
   start();
   if (cfg.open) togglePanel(true); else render();
 })();

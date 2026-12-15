@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat OC manager
 // @namespace    mentat.example.com
-// @version      1.0.1
+// @version      1.0.2
 // @description  On Torn's faction Crimes page: flagged OCs (firing late, low success, missing items), suggestions to move people so more OCs fill, and who isn't in an OC. The same as Mentat's OC manager. For leadership and OC managers on the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -27,15 +27,16 @@
 // Data: everything comes from the faction's Mentat server, which reads the OCs with its own key
 // (GET lead/oc once a minute while the panel shows, lead/oc/history every 10 minutes). Only leadership
 // and the OC managers an admin picked get it; for anyone else it stays quiet. No Torn API calls.
-// Your key: Torn PDA's signs you in to Mentat; in a browser the one you enter, sent once to sign in and
-// not kept. The Mentat session is kept on this device until you sign out.
+// Your key: Torn PDA's signs you in to Mentat; in a browser the one you enter, sent only to sign in. In
+// "Mentat (all tools)" it's kept in the script's storage so the other tools sign in with it too (and this
+// one with theirs); signing out clears it. The Mentat session is kept on this device until you sign out.
 
 (async () => {
   'use strict';
   if (window.top !== window.self || window.__mentatOc) return;
   window.__mentatOc = true;
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#oc`;
   const OC_URL = 'https://www.torn.com/factions.php?step=your&type=1#/tab=crimes';
@@ -211,6 +212,27 @@
       send('hello');
     }
   }
+  // One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+  // the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+  // of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+  // tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+  // script its key anyway. In a single script it just remembers that script's key.
+  const mentatKey = {
+    async get() {
+      try {
+        if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+        if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+      } catch (e) { /* no script storage: not shared */ }
+      return '';
+    },
+    async set(k) {
+      try {
+        if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+        else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+      } catch (e) { /* no script storage: not shared */ }
+    },
+    clear() { return this.set(''); },
+  };
   // ==/MentatHub==
 
   // ==OcMath== (copied in from src/ui/oc-math.js by scripts/pda-build.js; edit it there)
@@ -485,7 +507,7 @@
     signError = '';
     let r;
     try { r = await server('POST', 'login', { key, device: isPda ? 'Torn PDA OC manager' : 'OC manager (browser)' }); } catch (x) { signError = `Couldn't reach the Mentat server (${(x && x.message) || 'network'}).`; return false; }
-    if (r.status === 200 && r.json && r.json.session) { session = r.json.session; await store.set('session', session); return true; }
+    if (r.status === 200 && r.json && r.json.session) { session = r.json.session; await store.set('session', session); if (!pdaKey) await mentatKey.set(key); return true; }
     signError = (r.json && r.json.error) || "Couldn't sign in. Try again.";
     return false;
   }
@@ -493,6 +515,7 @@
     if (session) server('POST', 'logout', {}).catch(() => {});
     session = ''; access = null; view = null; hist = null;
     await store.set('session', '');
+    if (!pdaKey) await mentatKey.clear();
     draw();
   }
 
@@ -504,10 +527,13 @@
   root.innerHTML = `<style>:host{all:initial}*{box-sizing:border-box}
     .c{position:fixed;right:10px;bottom:10px;width:400px;max-width:calc(100vw - 20px);max-height:calc(100vh - 80px);display:flex;flex-direction:column;background:#1e1c19;color:#f6f1e9;border:1px solid #b07a22;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);font:13px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;pointer-events:auto}
     .c[hidden]{display:none}
-    .h{display:flex;align-items:center;gap:6px;padding:7px 10px;cursor:pointer;user-select:none;-webkit-user-select:none;border-bottom:1px solid #3a332b}
+    .h{display:flex;align-items:center;gap:6px;padding:7px 10px;cursor:move;user-select:none;-webkit-user-select:none;touch-action:none;border-bottom:1px solid #3a332b}
     .c.min .h{border-bottom:0}
     .h b{flex:1;color:#e9cf9f;font-size:13.5px}
-    .b{padding:6px 10px 10px;overflow-y:auto}.c.min .b{display:none}
+    .b{padding:6px 10px 10px;overflow-y:auto;flex:1;min-height:0;scrollbar-color:#5a5145 transparent;scrollbar-width:thin}
+    .b::-webkit-scrollbar{width:8px}.b::-webkit-scrollbar-thumb{background:#5a5145;border-radius:4px}.b::-webkit-scrollbar-track{background:transparent}.c.min .b{display:none}
+    .rz{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 0 55%,#8a7a62 55% 62%,transparent 62% 72%,#8a7a62 72% 79%,transparent 79%);border-bottom-right-radius:10px}
+    .c.min .rz{display:none}
     .pl{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;font-weight:600;white-space:nowrap;background:#3a332b;color:#e6dccd}
     .pl.bad{background:#4a1f1c;color:#ff9b93}.pl.warn{background:#4a3517;color:#ffc77a}.pl.ok{background:#1f3a1f;color:#8fe08a}.pl.info{background:#16263a;color:#8cc4ff}
     h4{margin:10px 0 4px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#cbb593;display:flex;gap:6px;align-items:center}
@@ -523,14 +549,63 @@
     button.p{border-color:#c99a4a;background:#9a6a1f;color:#fff}
     .ft{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}.ft .m{flex:1}
     @media (max-width:520px){.c{right:6px;left:6px;bottom:6px;width:auto;max-width:none;max-height:65vh}}
-  </style><div class="c" hidden><div class="h" data-min><b>OC manager · Mentat</b><span class="hp"></span></div><div class="b"></div></div>`;
+  </style><div class="c" hidden><div class="h" data-min><b>OC manager · Mentat</b><span class="hp"></span></div><div class="b"></div><div class="rz" title="Drag to resize" aria-hidden="true"></div></div>`;
   const card = root.querySelector('.c');
   const headPills = root.querySelector('.hp');
   const body = root.querySelector('.b');
   const MINKEY = 'mentat.oc.min';
-  function setMin(on) { card.classList.toggle('min', on); try { localStorage.setItem(MINKEY, on ? '1' : ''); } catch (e) { /* storage off */ } }
+  function setMin(on) { card.classList.toggle('min', on); try { localStorage.setItem(MINKEY, on ? '1' : ''); } catch (e) { /* storage off */ } fit(); }
+  // Moved and resized (the user's request, 2026-12-15): drag the header to move, the corner grip to
+  // resize, with a mouse or a finger; a tap on the header still shrinks it. Kept in torn.com's
+  // localStorage ('mentat.oc.box': left, top, width, height in px); kept on screen when the window changes.
+  const BOXKEY = 'mentat.oc.box';
+  let box = null;
+  try { box = JSON.parse(localStorage.getItem(BOXKEY) || 'null'); } catch (e) { box = null; }
+  const saveBox = () => { try { localStorage.setItem(BOXKEY, JSON.stringify(box)); } catch (e) { /* storage off */ } };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function fit() {
+    if (!box) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    box.w = clamp(box.w || 400, 260, Math.max(260, vw - 8));
+    box.x = clamp(box.x, 0, Math.max(0, vw - Math.min(box.w, vw)));
+    box.y = clamp(box.y, 0, Math.max(0, vh - 40));
+    Object.assign(card.style, { left: `${box.x}px`, top: `${box.y}px`, right: 'auto', bottom: 'auto', width: `${box.w}px`, maxWidth: 'none' });
+    const min = card.classList.contains('min');
+    card.style.height = !min && box.h ? `${clamp(box.h, 140, vh - box.y - 4)}px` : '';
+    card.style.maxHeight = `${vh - box.y - 4}px`;
+  }
+  // The window as it stands now, in px (it starts anchored bottom-right by CSS).
+  let draggedAt = 0;
+  const here = () => { const r = card.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: box && box.h ? box.h : 0 }; };
+  function dragger(el, onMove) {
+    let st = null;
+    el.addEventListener('pointerdown', ev => {
+      if (ev.button > 0 || ev.target.closest('button,a,input')) return;
+      st = { x: ev.clientX, y: ev.clientY, moved: false, b: here(), r: card.getBoundingClientRect() };
+      try { el.setPointerCapture(ev.pointerId); } catch (x) { /* older browsers */ }
+    });
+    el.addEventListener('pointermove', ev => {
+      if (!st) return;
+      const dx = ev.clientX - st.x, dy = ev.clientY - st.y;
+      if (!st.moved && Math.hypot(dx, dy) < 6) return;
+      st.moved = true;
+      ev.preventDefault();
+      onMove(st, dx, dy);
+    });
+    // A drag ends in a click on the header too: that one doesn't shrink it.
+    const end = () => { if (!st) return; const s0 = st; st = null; if (s0.moved) { saveBox(); draggedAt = Date.now(); } };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', () => { if (st && st.moved) saveBox(); st = null; });
+  }
   try { card.classList.toggle('min', localStorage.getItem(MINKEY) === '1'); } catch (e) { /* storage off */ }
   document.documentElement.appendChild(host);
+  // Other Mentat panels share its layer; touching this one brings it to the front (last on the page).
+  const raise = () => { if (document.documentElement.lastElementChild !== host) document.documentElement.appendChild(host); };
+  card.addEventListener('pointerdown', raise, true);
+  dragger(root.querySelector('.h'), (st, dx, dy) => { box = { ...st.b, x: st.b.x + dx, y: st.b.y + dy }; fit(); });
+  dragger(root.querySelector('.rz'), (st, dx, dy) => { box = { ...st.b, w: st.r.width + dx, h: st.r.height + dy }; fit(); });
+  window.addEventListener('resize', fit);
+  fit();
   const show = () => { card.hidden = !(onCrimes() || wanted) || (access && !access.allowed && IN_ALL); };
   HUB.onOff = () => { host.remove(); clearInterval(timer); };
 
@@ -567,7 +642,7 @@
     if (!session) {
       body.innerHTML = pdaKey
         ? `<div class="m">${signError ? `<span class="bad-t">${e(signError)}</span>` : 'Signing in to Mentat…'}</div>`
-        : `<div class="m">Sign in to your faction's Mentat server with your Torn API key. It's sent once to sign in and not kept.</div>
+        : `<div class="m">Sign in to your faction's Mentat server with your Torn API key.</div>
            <div class="f"><input data-key type="password" autocomplete="off" placeholder="API key"><button class="p" data-sign>Sign in</button></div>${signError ? `<div class="bad-t">${e(signError)}</div>` : ''}`;
       return;
     }
@@ -604,7 +679,12 @@
   }
 
   card.addEventListener('click', async ev => {
-    if (ev.target.closest('[data-min]')) { setMin(!card.classList.contains('min')); if (!card.classList.contains('min')) tick(false); return; }
+    if (ev.target.closest('[data-min]') && !ev.target.closest('button,a,input')) {
+      if (Date.now() - draggedAt < 400) return;
+      setMin(!card.classList.contains('min'));
+      if (!card.classList.contains('min')) tick(false);
+      return;
+    }
     if (ev.target.closest('[data-refresh]')) { tick(true); return; }
     if (ev.target.closest('[data-out]')) { signOut(); return; }
     if (ev.target.closest('[data-sign]')) {
@@ -618,7 +698,8 @@
   async function tick(force) {
     show();
     if (busy || card.hidden || document.hidden || UNSERVED) return draw();
-    if (!session) { if (pdaKey && !signError) { busy = true; await signIn(pdaKey); busy = false; } if (!session) return draw(); }
+    if (!session && !signError) { const k = pdaKey || await mentatKey.get(); if (k) { busy = true; await signIn(k); busy = false; } }
+    if (!session) return draw();
     if (!force && Date.now() - at < MIN) return draw();
     busy = true;
     try {

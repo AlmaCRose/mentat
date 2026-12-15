@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Racing
 // @namespace    mentat.example.com
-// @version      1.0.2
+// @version      1.0.3
 // @description  On Torn's racing page: the race you're in and the car to bring, from the community's racing guide and your own garage. Says when to swap cars before the start. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -37,7 +37,7 @@
   if (window.top !== window.self || window.__mentatRacing) return;
   window.__mentatRacing = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#racing`;
   const RACING_URL = 'https://www.torn.com/page.php?sid=racing';
@@ -208,6 +208,27 @@
       send('hello');
     }
   }
+  // One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+  // the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+  // of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+  // tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+  // script its key anyway. In a single script it just remembers that script's key.
+  const mentatKey = {
+    async get() {
+      try {
+        if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+        if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+      } catch (e) { /* no script storage: not shared */ }
+      return '';
+    },
+    async set(k) {
+      try {
+        if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+        else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+      } catch (e) { /* no script storage: not shared */ }
+    },
+    clear() { return this.set(''); },
+  };
   // ==/MentatHub==
 
   // ==RacingMath== (copied in from src/ui/racing-math.js by scripts/pda-build.js; edit it there)
@@ -547,7 +568,7 @@
       } catch (e) { /* keep going in memory */ }
     },
   };
-  let key = pdaKey || await store.get('key', '');
+  let key = pdaKey || await store.get('key', '') || await mentatKey.get(); // or the all-in-one's shared key
 
   // ---- Torn API with your key ----
   let pausedUntil = 0;
@@ -558,7 +579,7 @@
     const d = await r.json();
     if (d && d.error) {
       const code = d.error.code;
-      if (code === 2 && !pdaKey) { key = ''; await store.set('key', ''); throw new Error('nokey'); }
+      if (code === 2 && !pdaKey) { key = ''; await store.set('key', ''); mentatKey.clear(); throw new Error('nokey'); }
       if (code === 5) pausedUntil = Date.now() + MIN;
       if ([8, 9, 14].includes(code)) pausedUntil = Date.now() + 5 * MIN;
       const e = new Error(`Torn says: ${d.error.error}`);
@@ -588,7 +609,7 @@
     if (e.target.closest('[data-save]')) {
       const v = (root.querySelector('[data-key]').value || '').trim();
       if (!/^[A-Za-z0-9]{16}$/.test(v)) { err = 'That isn\'t a Torn API key (16 letters and digits).'; draw(); return; }
-      key = v; await store.set('key', v); err = ''; tick(true);
+      key = v; await store.set('key', v); await mentatKey.set(v); err = ''; tick(true);
     }
   });
 

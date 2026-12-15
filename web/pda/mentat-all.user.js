@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.31
+// @version      1.0.32
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -190,9 +190,30 @@ function mentatHub(tool) {
     send('hello');
   }
 }
+// One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+// the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+// of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+// tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+// script its key anyway. In a single script it just remembers that script's key.
+const mentatKey = {
+  async get() {
+    try {
+      if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+      if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+    } catch (e) { /* no script storage: not shared */ }
+    return '';
+  },
+  async set(k) {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+      else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+    } catch (e) { /* no script storage: not shared */ }
+  },
+  clear() { return this.set(''); },
+};
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.16 ========
+// ======== Mentat war board 1.1.17 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -217,7 +238,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.16';
+  const VERSION = '1.1.17';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -317,7 +338,7 @@ function mentatHub(tool) {
       await store.set('refusedAt', 0);
       // Browsers: keep the key you signed in with on this device (the user's request, 2026-11-23),
       // so Live, energy sharing and your stats need no second key. Only ever sent to api.torn.com.
-      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); await mentatKey.set(key); }
       return true;
     }
     if (r.status === 403) await store.set('refusedAt', Date.now());
@@ -331,7 +352,7 @@ function mentatHub(tool) {
     board = null;
     await store.set('session', '');
     await store.set('me', null);
-    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); } // sign out also forgets the key
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); await mentatKey.clear(); } // sign out also forgets the key
     render();
   }
 
@@ -573,7 +594,7 @@ function mentatHub(tool) {
         if (d && d.error) {
           const code = d.error.code;
           tError = `Torn says: ${d.error.error || 'error'}.`;
-          if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); tError = 'Torn rejected your API key: enter it again in Settings (⚙).'; }
+          if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); tError = 'Torn rejected your API key: enter it again in Settings (⚙).'; }
           if (code === 6) { tStatus[next.id] = { state: 'Unknown', desc: 'Not found on Torn', until: 0, at: Date.now() }; tError = ''; }
           else { tPausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; break; } // 5: too many requests
         } else {
@@ -932,7 +953,7 @@ function mentatHub(tool) {
     const atk = !panel.hidden && cfg.tab === 'queue' && cfg.atkOpen !== false ? `&atk=${board && board.attacks ? board.attacks.rev : 0}` : ''; // live attacks: only while they're on show
     try { r = await server('GET', `war/board?${open ? `members=${have}${ours}${atk}${fight}` : 'lite=1'}`, null, session); } catch (e) { netError = "Can't reach the Mentat server."; render(); return; }
     if (r.status === 401 && EMBED) { board = null; netError = (r.json && r.json.error) || 'Sign in to your Mentat server first.'; render(); return; } // the app's sign-in
-    if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; if (pdaKey) await signIn(pdaKey); render(); return; }
+    if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } render(); return; }
     if (r.status !== 200 || !r.json) { netError = (r.json && r.json.error) || `Mentat server error ${r.status}`; render(); return; }
     take(r.json);
   }
@@ -1232,7 +1253,7 @@ function mentatHub(tool) {
       if (d && d.error) {
         const code = d.error.code;
         liveError = `Torn says: ${d.error.error || 'error'}.`;
-        if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); liveError = 'Torn rejected that key: enter it again to use Live.'; }
+        if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); liveError = 'Torn rejected that key: enter it again to use Live.'; }
         livePausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; // 5: too many requests
       } else {
         if (kind === 'ours' && !board.ours) board.ours = { fetchedAt: 0, counts: null };
@@ -2850,12 +2871,12 @@ function mentatHub(tool) {
 
   // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
   if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
-  if (!session && pdaKey) await signIn(pdaKey);
+  if (!session) { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } // Torn PDA's key, or the all-in-one's shared one
   if (session) { start(); lastLoad = Date.now(); load(); }
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.2 ========
+// ======== Mentat Mugger 1.3.3 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2881,7 +2902,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.2';
+  const VERSION = '1.3.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -2973,7 +2994,7 @@ function mentatHub(tool) {
       await store.set('me', me);
       await store.set('refusedAt', 0);
       // Browsers keep the key on this device: Mugger looks players up with it (only ever sent to api.torn.com).
-      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); await mentatKey.set(key); }
       return true;
     }
     if (r.status === 403) await store.set('refusedAt', Date.now());
@@ -2985,7 +3006,7 @@ function mentatHub(tool) {
     session = ''; me = null; traders = null;
     await store.set('session', '');
     await store.set('me', null);
-    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); }
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); await mentatKey.clear(); }
     render(true);
   }
 
@@ -3004,7 +3025,7 @@ function mentatHub(tool) {
     const d = await r.json();
     if (d && d.error) {
       const code = d.error.code;
-      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); tornError = 'Torn rejected your API key: sign out and in again.'; }
+      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); tornError = 'Torn rejected your API key: sign out and in again.'; }
       if (code === 5) { tornPausedUntil = Date.now() + MIN; tornError = 'Torn says too many requests: pausing a minute.'; }
       if ([8, 9, 14].includes(code)) { tornPausedUntil = Date.now() + 5 * MIN; tornError = `Torn says: ${d.error.error}. Pausing 5 minutes.`; }
       throw Object.assign(new Error(d.error.error || 'Torn error'), { kind: [6, 7, 16].includes(code) ? 'soft' : 'torn', code });
@@ -5168,14 +5189,14 @@ function mentatHub(tool) {
   }
   // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
   if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
-  if (!session && pdaKey) await signIn(pdaKey);
+  if (!session) { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } // Torn PDA's key, or the all-in-one's shared one
   start();
   if (cfg.open) togglePanel(true); else render();
   if (scanId) { renderScan(); scanProfile(); }
   if (onPeople) { decoratePeople(); myMugsTick(true); }
 })();
 
-// ======== Mentat Deal finder 1.0.6 ========
+// ======== Mentat Deal finder 1.0.7 ========
 // What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
 // market price is under Torn's market value, and your deal alerts. It only displays and links: it
 // never reads, changes or clicks anything on Torn's pages.
@@ -5199,7 +5220,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.6';
+  const VERSION = '1.0.7';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -5286,7 +5307,7 @@ function mentatHub(tool) {
       await store.set('me', me);
       await store.set('refusedAt', 0);
       // Browsers keep the key on this device: market values and item market prices come with it (only ever sent to api.torn.com).
-      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); await mentatKey.set(key); }
       return true;
     }
     if (r.status === 403) await store.set('refusedAt', Date.now());
@@ -5298,14 +5319,14 @@ function mentatHub(tool) {
     session = ''; me = null;
     await store.set('session', '');
     await store.set('me', null);
-    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); }
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); await mentatKey.clear(); }
     render(true);
   }
   // Signed out on the server (expired, or signed out elsewhere): sign in again with Torn PDA's key.
   async function signedOut() {
     session = '';
     await store.set('session', '');
-    if (pdaKey) await signIn(pdaKey);
+    { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); }
   }
 
   // ---- Torn API with your key: at most 20 calls a minute from this script ----
@@ -5323,7 +5344,7 @@ function mentatHub(tool) {
     const d = await r.json();
     if (d && d.error) {
       const code = d.error.code;
-      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); tornError = 'Torn rejected your API key: sign out and in again.'; }
+      if (code === 2 && !pdaKey) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); tornError = 'Torn rejected your API key: sign out and in again.'; }
       if (code === 5) { tornPausedUntil = Date.now() + MIN; tornError = 'Torn says too many requests: pausing a minute.'; }
       if ([8, 9, 14].includes(code)) { tornPausedUntil = Date.now() + 5 * MIN; tornError = `Torn says: ${d.error.error}. Pausing 5 minutes.`; }
       throw Object.assign(new Error(d.error.error || 'Torn error'), { kind: 'torn', code });
@@ -6256,12 +6277,12 @@ function mentatHub(tool) {
   }
   // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
   if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
-  if (!session && pdaKey) await signIn(pdaKey);
+  if (!session) { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } // Torn PDA's key, or the all-in-one's shared one
   start();
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Racing 1.0.2 ========
+// ======== Mentat Racing 1.0.3 ========
 // What it does (the user's request, 2026-12-12): on Torn's racing page (page.php?sid=racing) only, a
 // small box in the corner shows the race you're in (track, laps, when it starts), your car in it and
 // the car to bring: Class A with upgrades, the best full build for the track if you have that car;
@@ -6283,7 +6304,7 @@ function mentatHub(tool) {
   if (window.top !== window.self || window.__mentatRacing) return;
   window.__mentatRacing = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#racing`;
   const RACING_URL = 'https://www.torn.com/page.php?sid=racing';
@@ -6631,7 +6652,7 @@ function mentatHub(tool) {
       } catch (e) { /* keep going in memory */ }
     },
   };
-  let key = pdaKey || await store.get('key', '');
+  let key = pdaKey || await store.get('key', '') || await mentatKey.get(); // or the all-in-one's shared key
 
   // ---- Torn API with your key ----
   let pausedUntil = 0;
@@ -6642,7 +6663,7 @@ function mentatHub(tool) {
     const d = await r.json();
     if (d && d.error) {
       const code = d.error.code;
-      if (code === 2 && !pdaKey) { key = ''; await store.set('key', ''); throw new Error('nokey'); }
+      if (code === 2 && !pdaKey) { key = ''; await store.set('key', ''); mentatKey.clear(); throw new Error('nokey'); }
       if (code === 5) pausedUntil = Date.now() + MIN;
       if ([8, 9, 14].includes(code)) pausedUntil = Date.now() + 5 * MIN;
       const e = new Error(`Torn says: ${d.error.error}`);
@@ -6672,7 +6693,7 @@ function mentatHub(tool) {
     if (e.target.closest('[data-save]')) {
       const v = (root.querySelector('[data-key]').value || '').trim();
       if (!/^[A-Za-z0-9]{16}$/.test(v)) { err = 'That isn\'t a Torn API key (16 letters and digits).'; draw(); return; }
-      key = v; await store.set('key', v); err = ''; tick(true);
+      key = v; await store.set('key', v); await mentatKey.set(v); err = ''; tick(true);
     }
   });
 
@@ -6743,7 +6764,7 @@ function mentatHub(tool) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(false); });
 })();
 
-// ======== Mentat OC manager 1.0.1 ========
+// ======== Mentat OC manager 1.0.2 ========
 // What it does (the user's request, 2026-12-15): on Torn's faction Crimes page (factions.php, #/tab=crimes)
 // a panel shows what Mentat's Leadership → OC manager shows: OCs that will fire late (a member abroad,
 // flying, in jail or in hospital past the ready time), members below the success minimum or missing
@@ -6753,15 +6774,16 @@ function mentatHub(tool) {
 // Data: everything comes from the faction's Mentat server, which reads the OCs with its own key
 // (GET lead/oc once a minute while the panel shows, lead/oc/history every 10 minutes). Only leadership
 // and the OC managers an admin picked get it; for anyone else it stays quiet. No Torn API calls.
-// Your key: Torn PDA's signs you in to Mentat; in a browser the one you enter, sent once to sign in and
-// not kept. The Mentat session is kept on this device until you sign out.
+// Your key: Torn PDA's signs you in to Mentat; in a browser the one you enter, sent only to sign in. In
+// "Mentat (all tools)" it's kept in the script's storage so the other tools sign in with it too (and this
+// one with theirs); signing out clears it. The Mentat session is kept on this device until you sign out.
 
 (async () => {
   'use strict';
   if (window.top !== window.self || window.__mentatOc) return;
   window.__mentatOc = true;
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#oc`;
   const OC_URL = 'https://www.torn.com/factions.php?step=your&type=1#/tab=crimes';
@@ -7049,7 +7071,7 @@ function mentatHub(tool) {
     signError = '';
     let r;
     try { r = await server('POST', 'login', { key, device: isPda ? 'Torn PDA OC manager' : 'OC manager (browser)' }); } catch (x) { signError = `Couldn't reach the Mentat server (${(x && x.message) || 'network'}).`; return false; }
-    if (r.status === 200 && r.json && r.json.session) { session = r.json.session; await store.set('session', session); return true; }
+    if (r.status === 200 && r.json && r.json.session) { session = r.json.session; await store.set('session', session); if (!pdaKey) await mentatKey.set(key); return true; }
     signError = (r.json && r.json.error) || "Couldn't sign in. Try again.";
     return false;
   }
@@ -7057,6 +7079,7 @@ function mentatHub(tool) {
     if (session) server('POST', 'logout', {}).catch(() => {});
     session = ''; access = null; view = null; hist = null;
     await store.set('session', '');
+    if (!pdaKey) await mentatKey.clear();
     draw();
   }
 
@@ -7068,10 +7091,13 @@ function mentatHub(tool) {
   root.innerHTML = `<style>:host{all:initial}*{box-sizing:border-box}
     .c{position:fixed;right:10px;bottom:10px;width:400px;max-width:calc(100vw - 20px);max-height:calc(100vh - 80px);display:flex;flex-direction:column;background:#1e1c19;color:#f6f1e9;border:1px solid #b07a22;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);font:13px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;pointer-events:auto}
     .c[hidden]{display:none}
-    .h{display:flex;align-items:center;gap:6px;padding:7px 10px;cursor:pointer;user-select:none;-webkit-user-select:none;border-bottom:1px solid #3a332b}
+    .h{display:flex;align-items:center;gap:6px;padding:7px 10px;cursor:move;user-select:none;-webkit-user-select:none;touch-action:none;border-bottom:1px solid #3a332b}
     .c.min .h{border-bottom:0}
     .h b{flex:1;color:#e9cf9f;font-size:13.5px}
-    .b{padding:6px 10px 10px;overflow-y:auto}.c.min .b{display:none}
+    .b{padding:6px 10px 10px;overflow-y:auto;flex:1;min-height:0;scrollbar-color:#5a5145 transparent;scrollbar-width:thin}
+    .b::-webkit-scrollbar{width:8px}.b::-webkit-scrollbar-thumb{background:#5a5145;border-radius:4px}.b::-webkit-scrollbar-track{background:transparent}.c.min .b{display:none}
+    .rz{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 0 55%,#8a7a62 55% 62%,transparent 62% 72%,#8a7a62 72% 79%,transparent 79%);border-bottom-right-radius:10px}
+    .c.min .rz{display:none}
     .pl{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;font-weight:600;white-space:nowrap;background:#3a332b;color:#e6dccd}
     .pl.bad{background:#4a1f1c;color:#ff9b93}.pl.warn{background:#4a3517;color:#ffc77a}.pl.ok{background:#1f3a1f;color:#8fe08a}.pl.info{background:#16263a;color:#8cc4ff}
     h4{margin:10px 0 4px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#cbb593;display:flex;gap:6px;align-items:center}
@@ -7087,14 +7113,63 @@ function mentatHub(tool) {
     button.p{border-color:#c99a4a;background:#9a6a1f;color:#fff}
     .ft{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}.ft .m{flex:1}
     @media (max-width:520px){.c{right:6px;left:6px;bottom:6px;width:auto;max-width:none;max-height:65vh}}
-  </style><div class="c" hidden><div class="h" data-min><b>OC manager · Mentat</b><span class="hp"></span></div><div class="b"></div></div>`;
+  </style><div class="c" hidden><div class="h" data-min><b>OC manager · Mentat</b><span class="hp"></span></div><div class="b"></div><div class="rz" title="Drag to resize" aria-hidden="true"></div></div>`;
   const card = root.querySelector('.c');
   const headPills = root.querySelector('.hp');
   const body = root.querySelector('.b');
   const MINKEY = 'mentat.oc.min';
-  function setMin(on) { card.classList.toggle('min', on); try { localStorage.setItem(MINKEY, on ? '1' : ''); } catch (e) { /* storage off */ } }
+  function setMin(on) { card.classList.toggle('min', on); try { localStorage.setItem(MINKEY, on ? '1' : ''); } catch (e) { /* storage off */ } fit(); }
+  // Moved and resized (the user's request, 2026-12-15): drag the header to move, the corner grip to
+  // resize, with a mouse or a finger; a tap on the header still shrinks it. Kept in torn.com's
+  // localStorage ('mentat.oc.box': left, top, width, height in px); kept on screen when the window changes.
+  const BOXKEY = 'mentat.oc.box';
+  let box = null;
+  try { box = JSON.parse(localStorage.getItem(BOXKEY) || 'null'); } catch (e) { box = null; }
+  const saveBox = () => { try { localStorage.setItem(BOXKEY, JSON.stringify(box)); } catch (e) { /* storage off */ } };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function fit() {
+    if (!box) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    box.w = clamp(box.w || 400, 260, Math.max(260, vw - 8));
+    box.x = clamp(box.x, 0, Math.max(0, vw - Math.min(box.w, vw)));
+    box.y = clamp(box.y, 0, Math.max(0, vh - 40));
+    Object.assign(card.style, { left: `${box.x}px`, top: `${box.y}px`, right: 'auto', bottom: 'auto', width: `${box.w}px`, maxWidth: 'none' });
+    const min = card.classList.contains('min');
+    card.style.height = !min && box.h ? `${clamp(box.h, 140, vh - box.y - 4)}px` : '';
+    card.style.maxHeight = `${vh - box.y - 4}px`;
+  }
+  // The window as it stands now, in px (it starts anchored bottom-right by CSS).
+  let draggedAt = 0;
+  const here = () => { const r = card.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: box && box.h ? box.h : 0 }; };
+  function dragger(el, onMove) {
+    let st = null;
+    el.addEventListener('pointerdown', ev => {
+      if (ev.button > 0 || ev.target.closest('button,a,input')) return;
+      st = { x: ev.clientX, y: ev.clientY, moved: false, b: here(), r: card.getBoundingClientRect() };
+      try { el.setPointerCapture(ev.pointerId); } catch (x) { /* older browsers */ }
+    });
+    el.addEventListener('pointermove', ev => {
+      if (!st) return;
+      const dx = ev.clientX - st.x, dy = ev.clientY - st.y;
+      if (!st.moved && Math.hypot(dx, dy) < 6) return;
+      st.moved = true;
+      ev.preventDefault();
+      onMove(st, dx, dy);
+    });
+    // A drag ends in a click on the header too: that one doesn't shrink it.
+    const end = () => { if (!st) return; const s0 = st; st = null; if (s0.moved) { saveBox(); draggedAt = Date.now(); } };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', () => { if (st && st.moved) saveBox(); st = null; });
+  }
   try { card.classList.toggle('min', localStorage.getItem(MINKEY) === '1'); } catch (e) { /* storage off */ }
   document.documentElement.appendChild(host);
+  // Other Mentat panels share its layer; touching this one brings it to the front (last on the page).
+  const raise = () => { if (document.documentElement.lastElementChild !== host) document.documentElement.appendChild(host); };
+  card.addEventListener('pointerdown', raise, true);
+  dragger(root.querySelector('.h'), (st, dx, dy) => { box = { ...st.b, x: st.b.x + dx, y: st.b.y + dy }; fit(); });
+  dragger(root.querySelector('.rz'), (st, dx, dy) => { box = { ...st.b, w: st.r.width + dx, h: st.r.height + dy }; fit(); });
+  window.addEventListener('resize', fit);
+  fit();
   const show = () => { card.hidden = !(onCrimes() || wanted) || (access && !access.allowed && IN_ALL); };
   HUB.onOff = () => { host.remove(); clearInterval(timer); };
 
@@ -7131,7 +7206,7 @@ function mentatHub(tool) {
     if (!session) {
       body.innerHTML = pdaKey
         ? `<div class="m">${signError ? `<span class="bad-t">${e(signError)}</span>` : 'Signing in to Mentat…'}</div>`
-        : `<div class="m">Sign in to your faction's Mentat server with your Torn API key. It's sent once to sign in and not kept.</div>
+        : `<div class="m">Sign in to your faction's Mentat server with your Torn API key.</div>
            <div class="f"><input data-key type="password" autocomplete="off" placeholder="API key"><button class="p" data-sign>Sign in</button></div>${signError ? `<div class="bad-t">${e(signError)}</div>` : ''}`;
       return;
     }
@@ -7168,7 +7243,12 @@ function mentatHub(tool) {
   }
 
   card.addEventListener('click', async ev => {
-    if (ev.target.closest('[data-min]')) { setMin(!card.classList.contains('min')); if (!card.classList.contains('min')) tick(false); return; }
+    if (ev.target.closest('[data-min]') && !ev.target.closest('button,a,input')) {
+      if (Date.now() - draggedAt < 400) return;
+      setMin(!card.classList.contains('min'));
+      if (!card.classList.contains('min')) tick(false);
+      return;
+    }
     if (ev.target.closest('[data-refresh]')) { tick(true); return; }
     if (ev.target.closest('[data-out]')) { signOut(); return; }
     if (ev.target.closest('[data-sign]')) {
@@ -7182,7 +7262,8 @@ function mentatHub(tool) {
   async function tick(force) {
     show();
     if (busy || card.hidden || document.hidden || UNSERVED) return draw();
-    if (!session) { if (pdaKey && !signError) { busy = true; await signIn(pdaKey); busy = false; } if (!session) return draw(); }
+    if (!session && !signError) { const k = pdaKey || await mentatKey.get(); if (k) { busy = true; await signIn(k); busy = false; } }
+    if (!session) return draw();
     if (!force && Date.now() - at < MIN) return draw();
     busy = true;
     try {

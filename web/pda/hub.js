@@ -159,4 +159,25 @@
       send('hello');
     }
   }
+  // One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+  // the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+  // of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+  // tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+  // script its key anyway. In a single script it just remembers that script's key.
+  const mentatKey = {
+    async get() {
+      try {
+        if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+        if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+      } catch (e) { /* no script storage: not shared */ }
+      return '';
+    },
+    async set(k) {
+      try {
+        if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+        else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+      } catch (e) { /* no script storage: not shared */ }
+    },
+    clear() { return this.set(''); },
+  };
   // ==/MentatHub==

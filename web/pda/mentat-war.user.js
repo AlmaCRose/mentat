@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.16
+// @version      1.1.17
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.16';
+  const VERSION = '1.1.17';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -229,6 +229,27 @@
       send('hello');
     }
   }
+  // One API key for every tool in "Mentat (all tools)" (the user's request, 2026-12-15): in a browser,
+  // the key you sign in with in any tool is kept in the script manager's storage (shared by the parts
+  // of one script, never torn.com's localStorage, which Torn's own scripts can read), and every other
+  // tool signs in with it. Signing out (or Torn rejecting the key) clears it. Torn PDA gives every
+  // script its key anyway. In a single script it just remembers that script's key.
+  const mentatKey = {
+    async get() {
+      try {
+        if (typeof GM_getValue === 'function') return GM_getValue('mentat.key', '') || '';
+        if (typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function') return (await GM.getValue('mentat.key', '')) || '';
+      } catch (e) { /* no script storage: not shared */ }
+      return '';
+    },
+    async set(k) {
+      try {
+        if (typeof GM_setValue === 'function') GM_setValue('mentat.key', k || '');
+        else if (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') await GM.setValue('mentat.key', k || '');
+      } catch (e) { /* no script storage: not shared */ }
+    },
+    clear() { return this.set(''); },
+  };
   // ==/MentatHub==
   // The Mentat hub (the shared Mentat button): this tool's on/off switch, shared with the other Mentat scripts.
   // Not inside Mentat's own War board tab.
@@ -309,7 +330,7 @@
       await store.set('refusedAt', 0);
       // Browsers: keep the key you signed in with on this device (the user's request, 2026-11-23),
       // so Live, energy sharing and your stats need no second key. Only ever sent to api.torn.com.
-      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); }
+      if (!pdaKey) { liveKey = key; await store.set('liveKey', key); await mentatKey.set(key); }
       return true;
     }
     if (r.status === 403) await store.set('refusedAt', Date.now());
@@ -323,7 +344,7 @@
     board = null;
     await store.set('session', '');
     await store.set('me', null);
-    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); } // sign out also forgets the key
+    if (!pdaKey) { liveKey = ''; await store.set('liveKey', ''); await mentatKey.clear(); } // sign out also forgets the key
     render();
   }
 
@@ -565,7 +586,7 @@
         if (d && d.error) {
           const code = d.error.code;
           tError = `Torn says: ${d.error.error || 'error'}.`;
-          if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); tError = 'Torn rejected your API key: enter it again in Settings (⚙).'; }
+          if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); tError = 'Torn rejected your API key: enter it again in Settings (⚙).'; }
           if (code === 6) { tStatus[next.id] = { state: 'Unknown', desc: 'Not found on Torn', until: 0, at: Date.now() }; tError = ''; }
           else { tPausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; break; } // 5: too many requests
         } else {
@@ -924,7 +945,7 @@
     const atk = !panel.hidden && cfg.tab === 'queue' && cfg.atkOpen !== false ? `&atk=${board && board.attacks ? board.attacks.rev : 0}` : ''; // live attacks: only while they're on show
     try { r = await server('GET', `war/board?${open ? `members=${have}${ours}${atk}${fight}` : 'lite=1'}`, null, session); } catch (e) { netError = "Can't reach the Mentat server."; render(); return; }
     if (r.status === 401 && EMBED) { board = null; netError = (r.json && r.json.error) || 'Sign in to your Mentat server first.'; render(); return; } // the app's sign-in
-    if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; if (pdaKey) await signIn(pdaKey); render(); return; }
+    if (r.status === 401) { session = ''; await store.set('session', ''); netError = ''; { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } render(); return; }
     if (r.status !== 200 || !r.json) { netError = (r.json && r.json.error) || `Mentat server error ${r.status}`; render(); return; }
     take(r.json);
   }
@@ -1224,7 +1245,7 @@
       if (d && d.error) {
         const code = d.error.code;
         liveError = `Torn says: ${d.error.error || 'error'}.`;
-        if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); liveError = 'Torn rejected that key: enter it again to use Live.'; }
+        if (code === 2 && !pdaKey && !EMBED) { liveKey = ''; await store.set('liveKey', ''); mentatKey.clear(); liveError = 'Torn rejected that key: enter it again to use Live.'; }
         livePausedUntil = Date.now() + (code === 5 ? 60 : 15) * SEC; // 5: too many requests
       } else {
         if (kind === 'ours' && !board.ours) board.ours = { fetchedAt: 0, counts: null };
@@ -2842,7 +2863,7 @@
 
   // Someone the server turned away isn't asked again for 12 hours (the button stays hidden).
   if (!session && Date.now() - (await store.get('refusedAt', 0)) < 12 * 3600 * SEC) { host.remove(); return; }
-  if (!session && pdaKey) await signIn(pdaKey);
+  if (!session) { const k = pdaKey || await mentatKey.get(); if (k) await signIn(k); } // Torn PDA's key, or the all-in-one's shared one
   if (session) { start(); lastLoad = Date.now(); load(); }
   if (cfg.open) togglePanel(true); else render();
 })();
