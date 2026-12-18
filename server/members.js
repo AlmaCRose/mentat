@@ -10,6 +10,12 @@
 // default the server key's own player). Every 30 minutes the faction's member list is checked
 // with the server's key (one request); anyone who has left and isn't allowed some other way is
 // signed out everywhere. Nothing is removed if that check fails.
+//
+// Toulouse-A-Gotchi (the user's request, 2026-12-18: no faction lock for the cat): a sign-in made
+// from the cat (scope 'pets') by anyone else gets a cat-only session. It opens the pets/ routes and
+// nothing else (server.js checks), and such players are kept apart in data.guests, out of the
+// member list. A member who signed in from the cat and later leaves keeps the cat: that session
+// turns cat-only instead of ending.
 
 const fs = require('fs');
 const path = require('path');
@@ -45,7 +51,7 @@ class Members {
     this.log = log;
     this.torn = torn;
     this.owner = null; // { id, name, factionId, factionName } of the server's key
-    this.data = { members: {}, sessions: {}, allow: {}, roster: { at: 0, ids: [] }, removed: {} };
+    this.data = { members: {}, sessions: {}, allow: {}, roster: { at: 0, ids: [] }, removed: {}, guests: {} };
     try { this.data = { ...this.data, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) }; } catch (e) { /* first run */ }
     this.attempts = new Map(); // ip -> [times]
     this.allAttempts = [];
@@ -92,7 +98,8 @@ class Members {
   }
 
   // -> { session, me } or throws { status, code, message }.
-  async login(key, { ip = '', device = '' } = {}) {
+  // scope 'pets': from Toulouse-A-Gotchi, where anyone may sign in (cat-only if not a member).
+  async login(key, { ip = '', device = '', scope = '' } = {}) {
     const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
     if (this.limited(ip)) throw fail(429, 'too_many', 'Too many sign-in attempts. Wait a few minutes and try again.');
     key = String(key || '').replace(/[^A-Za-z0-9]/g, '');
@@ -112,6 +119,8 @@ class Members {
     const fid = Number(f.faction_id) || 0;
     const ok = fid === this.factionId() || this.isAllowed(pid) || this.isAdmin(pid);
     if (!pid) throw fail(400, 'torn_error', "Torn didn't say whose key this is.");
+    const pets = scope === 'pets';
+    if (!ok && pets) return this.guestLogin(pid, profile, { device });
     if (!ok) {
       this.log(`Sign-in refused: ${profile.name} [${pid}] is not in the faction${fid ? ` (in ${f.faction_name} [${fid}])` : ''}.`);
       throw fail(403, 'not_member', `Mentat on this server is for members of ${this.factionName() || 'its faction'}. If you should have access, ask an officer to add you.`);
@@ -123,12 +132,48 @@ class Members {
     delete this.data.removed[pid];
     // A new session; the oldest go once someone has too many devices.
     const session = crypto.randomBytes(32).toString('base64url');
-    this.data.sessions[sha(session)] = { pid, created: now, lastSeen: now, device: String(device || '').slice(0, 80) };
-    const mine = Object.entries(this.data.sessions).filter(([, s]) => s.pid === pid).sort((a, b) => a[1].lastSeen - b[1].lastSeen);
-    while (mine.length > MAX_SESSIONS_PER_MEMBER) delete this.data.sessions[mine.shift()[0]];
+    this.data.sessions[sha(session)] = { pid, created: now, lastSeen: now, device: String(device || '').slice(0, 80), ...(pets ? { via: 'pets' } : {}) };
+    this.trimSessions(pid);
     this.save();
     this.log(`Signed in: ${profile.name} [${pid}] (${this.role(pid)}${device ? `, ${String(device).slice(0, 40)}` : ''}).`);
     return { session, me: this.me(pid) };
+  }
+
+  // The oldest sessions go once someone has too many devices.
+  trimSessions(pid) {
+    const mine = Object.entries(this.data.sessions).filter(([, s]) => s.pid === pid).sort((a, b) => a[1].lastSeen - b[1].lastSeen);
+    while (mine.length > MAX_SESSIONS_PER_MEMBER) delete this.data.sessions[mine.shift()[0]];
+  }
+
+  // A cat-only session for a player outside the faction.
+  guestLogin(pid, profile, { device = '' } = {}) {
+    const now = Date.now();
+    const f = profile.faction || {};
+    const g = this.data.guests[pid] || { firstSeen: now };
+    Object.assign(g, { name: profile.name, level: profile.level, factionId: Number(f.faction_id) || 0, factionName: f.faction_name || '', lastLogin: now, lastSeen: now });
+    this.data.guests[pid] = g;
+    const session = crypto.randomBytes(32).toString('base64url');
+    this.data.sessions[sha(session)] = { pid, created: now, lastSeen: now, device: String(device || '').slice(0, 80), pets: true };
+    this.trimSessions(pid);
+    this.save();
+    this.log(`Signed in (Toulouse-A-Gotchi only): ${profile.name} [${pid}]${g.factionId ? ` of ${g.factionName} [${g.factionId}]` : ''}.`);
+    return { session, me: this.guestMe(pid) };
+  }
+
+  guestMe(pid) {
+    const g = this.data.guests[pid] || this.data.members[pid] || {};
+    return { id: Number(pid), name: g.name || '', factionId: g.factionId || 0, factionName: g.factionName || '', role: 'pets' };
+  }
+
+  // Players whose cats show as "Faction" in the cat's Friends tab. Members: the faction's roster.
+  // Cat-only players: everyone known here in their own faction (as of their last sign-in).
+  factionMates(pid, pets) {
+    if (!pets) return this.data.roster.ids || [];
+    const fid = (this.data.guests[pid] || {}).factionId;
+    if (!fid) return [];
+    const ids = [];
+    for (const [id, g] of Object.entries(this.data.guests)) if (g.factionId === fid) ids.push(Number(id));
+    return ids;
   }
 
   me(pid) {
@@ -150,11 +195,11 @@ class Members {
     if (now - s.lastSeen > SESSION_DAYS * 86400e3) { delete this.data.sessions[h]; this.touch(); return null; }
     if (now - s.lastSeen > 60e3) {
       s.lastSeen = now;
-      const m = this.data.members[s.pid];
+      const m = s.pets ? this.data.guests[s.pid] : this.data.members[s.pid];
       if (m) m.lastSeen = now;
       this.touch();
     }
-    return { pid: s.pid, hash: h };
+    return { pid: s.pid, hash: h, pets: !!s.pets };
   }
 
   logout(token) {
@@ -162,9 +207,25 @@ class Members {
     if (this.data.sessions[h]) { delete this.data.sessions[h]; this.save(); }
   }
 
-  revoke(pid, why) {
+  // keepPets: sessions made from the cat stay, cat-only (someone who left the faction keeps the cat).
+  revoke(pid, why, { keepPets = false } = {}) {
     let n = 0;
-    for (const [h, s] of Object.entries(this.data.sessions)) if (s.pid === Number(pid)) { delete this.data.sessions[h]; n++; }
+    pid = Number(pid);
+    for (const [h, s] of Object.entries(this.data.sessions)) {
+      if (s.pid !== pid) continue;
+      if (keepPets && (s.pets || s.via === 'pets')) {
+        if (!s.pets) {
+          s.pets = true;
+          const m = this.data.members[pid] || {};
+          const g = this.data.guests[pid] || { firstSeen: Date.now() };
+          // Their new faction isn't known until they sign in again.
+          Object.assign(g, { name: m.name || g.name || '', level: m.level || g.level || 0, factionId: 0, factionName: '', lastSeen: s.lastSeen });
+          this.data.guests[pid] = g;
+        }
+        continue;
+      }
+      delete this.data.sessions[h]; n++;
+    }
     if (this.onRevoke) this.onRevoke(Number(pid), why); // e.g. phone alerts: their stored key goes too
     if (n) this.log(`Signed out ${(this.data.members[pid] || {}).name || pid} [${pid}] on ${n} device${n === 1 ? '' : 's'}: ${why}.`);
     return n;
@@ -199,9 +260,10 @@ class Members {
       this.data.roster = { at: now, ids };
       const inFaction = new Set(ids);
       let changed = false;
-      for (const pid of new Set(Object.values(this.data.sessions).map(s => s.pid))) {
+      for (const pid of new Set(Object.values(this.data.sessions).filter(s => !s.pets).map(s => s.pid))) {
         if (inFaction.has(pid) || this.isAllowed(pid) || this.isAdmin(pid)) continue;
-        if (this.revoke(pid, 'no longer in the faction')) { this.data.removed[pid] = now; changed = true; }
+        if (this.revoke(pid, 'no longer in the faction', { keepPets: true })) { this.data.removed[pid] = now; changed = true; }
+        changed = true; // a cat session may have turned cat-only
       }
       for (const pid of ids) { const m = this.data.members[pid]; if (m && m.factionId !== this.factionId()) { m.factionId = this.factionId(); changed = true; } }
       if (this.noteMembers(d.members)) changed = true;
@@ -219,7 +281,7 @@ class Members {
   list() {
     const now = Date.now();
     const sessions = {};
-    for (const s of Object.values(this.data.sessions)) (sessions[s.pid] ||= []).push({ device: s.device, lastSeen: s.lastSeen, created: s.created });
+    for (const s of Object.values(this.data.sessions)) if (!s.pets) (sessions[s.pid] ||= []).push({ device: s.device, lastSeen: s.lastSeen, created: s.created });
     const roster = new Set(this.data.roster.ids);
     const ids = new Set([...Object.keys(this.data.members), ...Object.keys(this.data.allow)].map(Number));
     return {
@@ -258,7 +320,7 @@ class Members {
     const roster = new Set(this.data.roster.ids);
     const m = this.data.members[pid] || {};
     const inFaction = roster.size ? roster.has(pid) : m.factionId === this.factionId();
-    if (!inFaction && !this.isAdmin(pid)) this.revoke(pid, 'removed from the allow-list');
+    if (!inFaction && !this.isAdmin(pid)) this.revoke(pid, 'removed from the allow-list', { keepPets: true });
     this.save();
     this.log(`Allow-list: removed [${pid}].`);
     return this.list();

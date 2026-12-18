@@ -1110,11 +1110,12 @@ async function run(file) {
     const route = url.pathname.slice(at + 8);
     if (route === 'health') return send(req, res, 200, { ok: true, app: 'torn-desktop-server', login: true, faction: { id: members.factionId(), name: members.factionName() } });
 
-    // Sign in with your own Torn API key (members of the faction and the allow-list).
+    // Sign in with your own Torn API key (members of the faction and the allow-list; from
+    // Toulouse-A-Gotchi anyone, cat-only: members.js).
     if (route === 'login' && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        const r = await members.login(body.key, { ip: ipOf(req), device: body.device });
+        const r = await members.login(body.key, { ip: ipOf(req), device: body.device, scope: body.scope === 'pets' ? 'pets' : '' });
         return send(req, res, 200, r);
       } catch (e) {
         if (!e.code) log('Sign-in error:', e.message);
@@ -1129,7 +1130,7 @@ async function run(file) {
     if (given && tokenMatches(given, cfg.token)) who = { owner: true, admin: true, pid: account ? account.id : 0 };
     else if (given) {
       const s = members.check(given);
-      if (s) who = { pid: s.pid, admin: members.isAdmin(s.pid) };
+      if (s) who = s.pets ? { pid: s.pid, admin: false, pets: true } : { pid: s.pid, admin: members.isAdmin(s.pid) };
     }
     if (!who) {
       const now = Date.now();
@@ -1141,7 +1142,11 @@ async function run(file) {
       if (mine.length > 30) return send(req, res, 429, { error: 'Too many failed attempts; try again later' });
       return send(req, res, 401, { error: given ? 'Signed out: sign in again with your API key.' : 'Sign in first.', code: 'signed_out' });
     }
-    who.me = who.pid ? { ...members.me(who.pid), role: who.owner ? 'owner' : members.role(who.pid) } : { role: 'owner' };
+    // A cat-only session (Toulouse-A-Gotchi, anyone): the pets/ routes, who am I, sign out. Nothing else.
+    if (who.pets && !(route.startsWith('pets/') || route === 'me' || route === 'logout')) {
+      return send(req, res, 403, { error: 'This sign-in is for Toulouse-A-Gotchi only.', code: 'pets_only' });
+    }
+    who.me = who.pets ? members.guestMe(who.pid) : who.pid ? { ...members.me(who.pid), role: who.owner ? 'owner' : members.role(who.pid) } : { role: 'owner' };
 
     if (route === 'me' && req.method === 'GET') return send(req, res, 200, who.me);
     if (route === 'logout' && req.method === 'POST') {
@@ -1199,12 +1204,13 @@ async function run(file) {
     const whoPid = who.pid || (who.owner && account ? Number(account.id) : 0);
     const whoName = (who.me && who.me.name) || (account && (!who.pid || isOwnerPid(who.pid)) ? account.name : '') || (who.pid ? `#${who.pid}` : 'owner');
 
-    // ---- Toulouse-A-Gotchi (server/pets.js): playdates and the cloud save, for anyone signed in ----
+    // ---- Toulouse-A-Gotchi (server/pets.js): playdates and the cloud save, for anyone signed in
+    // (members, and cat-only sessions from players outside the faction) ----
     if (route.startsWith('pets/')) {
       if (!whoPid) return send(req, res, 400, { error: 'Sign in with your API key.' });
       if (pets.limited(whoPid)) return send(req, res, 429, { error: 'Too many requests. Wait a minute.' });
       try {
-        if (route === 'pets/state' && req.method === 'GET') return send(req, res, 200, pets.state(whoPid, { rosterIds: members.data.roster.ids || [] }));
+        if (route === 'pets/state' && req.method === 'GET') return send(req, res, 200, pets.state(whoPid, { rosterIds: members.factionMates(whoPid, !!who.pets) }));
         if (route === 'pets/save' && req.method === 'GET') return send(req, res, 200, pets.getSave(whoPid));
         if (req.method === 'POST' && ['pets/me', 'pets/invite', 'pets/answer', 'pets/end', 'pets/save'].includes(route)) {
           const body = await readBody(req);

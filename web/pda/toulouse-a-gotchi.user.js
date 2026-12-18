@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.4
-// @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to your faction's Mentat server it's the same cat on all your devices and can have playdates with faction mates' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
+// @version      1.0.5
+// @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to the Mentat server (any Torn player) it's the same cat on all your devices and can have playdates with other players' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
 // @noframes
@@ -29,8 +29,8 @@
 // Data: your key goes only to api.torn.com, to read your own status, bars and travel
 // (/user/?selections=basic,bars,travel,timestamp), at most once a minute and only while a Torn page
 // is open and showing.
-// Your faction's Mentat server (this script is served from it; mentat.example.com is filled in
-// then), only once you sign in to playdates in the Friends tab: your key goes to it once so it can
+// The Mentat server (this script is served from it; mentat.example.com is filled in then; any Torn
+// player can sign in from the cat, not only the faction's members), only once you sign in to playdates in the Friends tab: your key goes to it once so it can
 // ask Torn who you are (it isn't kept there); after that a session token. It keeps your cat's save
 // (so every device you sign in on has the same cat), how your cat looks, and your invites and
 // playdates, and is asked about once a minute while a Torn page is showing. The update check reads
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.5';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -658,7 +658,7 @@
   // ---- Updates ----
   // Script managers update by themselves from @updateURL; this notice is for everyone else (Torn
   // PDA, Safari Userscripts) and as a nudge. Reads only the script's header, every 6 hours at most.
-  // Your faction's Mentat server, filled in when the server serves this script. A copy from
+  // The Mentat server, filled in when the server serves this script. A copy from
   // anywhere else still has the placeholder: no update check, playdates or cloud save.
   const SERVER = 'https://mentat.example.com';
   const SERVER_OK = DEV ? !!DEV.server : !SERVER.endsWith('.example' + '.com');
@@ -711,7 +711,9 @@
     } catch (e) { updErr = "Couldn't reach the update address."; } finally { updBusy = false; render(); }
   }
 
-  // ---- Playdates and the cloud save (your faction's Mentat server, server/pets.js) ----
+  // ---- Playdates and the cloud save (the Mentat server, server/pets.js) ----
+  // Anyone may sign in from here (scope 'pets', the user's request 2026-12-18): outside the
+  // server's faction that's a cat-only session.
   let pdSession = await store.get('pd.session', '');
   const PD = { state: null, err: '', msg: '', busy: false, skew: 0, choice: null };
   // rev: the server revision this device's save is based on (-1: never synced here). pushed: the
@@ -739,7 +741,7 @@
     if (r.status === 401 && route !== 'login' && pdSession) await pdSignedOut('Signed out: sign in again.');
     return r;
   }
-  const errOf = (r, what) => (r.json && r.json.error) || (r.status ? `${what} (${r.status}).` : "Couldn't reach your faction's server.");
+  const errOf = (r, what) => (r.json && r.json.error) || (r.status ? `${what} (${r.status}).` : "Couldn't reach the server.");
   async function pdSignedOut(msg) {
     pdSession = ''; await store.set('pd.session', '');
     PD.state = null; PD.choice = null; PD.err = msg || '';
@@ -749,7 +751,7 @@
   async function pdLogin() {
     if (!key) { PD.err = 'Add your Torn API key in Settings first.'; return renderSheet(true); }
     PD.busy = true; PD.err = ''; renderSheet(true);
-    const r = await api('POST', 'login', { key, device: `Toulouse-A-Gotchi ${VERSION}` });
+    const r = await api('POST', 'login', { key, device: `Toulouse-A-Gotchi ${VERSION}`, scope: 'pets' });
     PD.busy = false;
     if (r.status === 200 && r.json && r.json.session) {
       pdSession = r.json.session;
@@ -790,7 +792,7 @@
       if (!st) {
         await pushCard();
         const r = await api('GET', 'pets/state');
-        if (r.status !== 200 || !r.json) { if (pdSession) PD.err = errOf(r, 'Your faction\'s server said no'); return; }
+        if (r.status !== 200 || !r.json) { if (pdSession) PD.err = errOf(r, 'The server said no'); return; }
         st = Object.assign(r.json, { localAt: now() });
         await store.set('pd.state', { at: now(), data: st });
       }
@@ -914,7 +916,11 @@
     const n = String(name || '').trim().replace(/\.$/, '').toLowerCase();
     return COUNTRIES.find(c => c.toLowerCase() === n) || COUNTRY_ALIAS[n] || '';
   };
-  let ui = Object.assign({ open: true, pos: null, torn: true, shell: 'lilac', chainShout: true, chainScream: true }, await store.get('ui', {}));
+  let ui = Object.assign({ open: true, pos: null, torn: true, shell: 'lilac', chainShout: true, chainScream: true, chainEvery: 30 }, await store.get('ui', {}));
+  // How often the chain is read with your own key during a chain, in seconds (Settings; the user's
+  // request, 2026-12-18). Not used while Mentat's War board shares a fresh chain (mChain).
+  const CHAIN_EVERY = [[10, '10 s'], [15, '15 s'], [30, '30 s'], [60, '1 min']];
+  const chainEvery = () => (CHAIN_EVERY.some(([v]) => v === ui.chainEvery) ? ui.chainEvery : 30);
   const saveUi = () => store.set('ui', ui);
   let key = pdaKey || await store.get('key', '');
   let tornErr = '';
@@ -954,7 +960,7 @@
   async function pollTorn(force = false) {
     if (!ui.torn || !key || tornBusy || document.hidden || now() < pausedUntil) return;
     const cached = await store.get('torn', null);
-    if (!force && cached && cached.key === key.slice(-4) && now() - cached.at < (cached.data && cached.data.chain && !mChainFresh() ? 25 : 55) * SEC) { takeTorn(cached.data); return; }
+    if (!force && cached && cached.key === key.slice(-4) && now() - cached.at < (cached.data && cached.data.chain && !mChainFresh() ? chainEvery() - 3 : 55) * SEC) { takeTorn(cached.data); return; }
     tornBusy = true;
     try {
       let lvl = Math.min(cached && cached.lvl || 0, SELS.length - 1), d;
@@ -1785,7 +1791,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(); });
     namebox.append(pc, el('b', '', 'Name your new cat'), inp, button('Done', done));
-    // A new device: bring your saved cat from your faction's server instead.
+    // A new device: bring your saved cat from the server instead.
     if (SERVER_OK && !pdSession) {
       const note = el('div', 'note');
       const link = el('button', 'linkbtn', 'Already have a cat? Sign in');
@@ -2001,6 +2007,11 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       cb3.addEventListener('change', () => { ui.chainScream = cb3.checked; saveUi(); if (!cb3.checked) screamUntil = 0; });
       lab3.append(cb3, document.createTextNode('Chain scream face'));
       body.appendChild(lab3);
+      body.appendChild(el('div', 'note', 'Check chain every'));
+      const ce = el('div', 'row');
+      for (const [v, label] of CHAIN_EVERY) ce.appendChild(mini(label, () => { ui.chainEvery = v; saveUi(); renderSheet(true); }, chainEvery() === v ? 'go' : ''));
+      body.appendChild(ce);
+      body.appendChild(el('div', 'note', "Mentat's War board chain is used instead when it's open."));
       if (pdaKey) body.appendChild(el('div', 'note', "Using Torn PDA's API key."));
       else {
         const inp = el('input'); inp.type = 'password'; inp.placeholder = key ? 'Key saved (paste to replace)' : 'Your Torn API key'; inp.autocomplete = 'off';
@@ -2055,11 +2066,11 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   function renderFriends(body) {
     const st = PD.state;
     if (!SERVER_OK) {
-      body.append(el('div', 'slot', 'Playdates'), el('div', 'note', "Playdates and the cloud save use your faction's Mentat server. Install this script from your faction's Mentat page to use them."));
+      body.append(el('div', 'slot', 'Playdates'), el('div', 'note', "Playdates and the cloud save use the Mentat server. Install this script from the Mentat page to use them."));
       return;
     }
     if (!pdSession) {
-      body.append(el('div', 'slot', 'Playdates & cloud save'), el('div', 'note', `Sign in to your faction's Mentat server to keep ${petName(S)} on all your devices and invite faction mates' cats over to play.`));
+      body.append(el('div', 'slot', 'Playdates & cloud save'), el('div', 'note', `Sign in to keep ${petName(S)} on all your devices and invite other players' cats over to play.`));
       const r = el('div', 'row');
       const b = button(PD.busy ? 'Signing in…' : 'Sign in', pdLogin, 'go');
       b.disabled = PD.busy;
@@ -2117,7 +2128,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     r.append(inp, ib);
     body.appendChild(r);
     body.appendChild(el('div', 'slot', 'Cloud save'));
-    body.appendChild(el('div', 'note', `${petName(S)} is saved on your faction's server${st.me && st.me.owner ? ` for ${st.me.owner}` : ''}, so every device you sign in on has the same cat.`));
+    body.appendChild(el('div', 'note', `${petName(S)} is saved on the server${st.me && st.me.owner ? ` for ${st.me.owner}` : ''}, so every device you sign in on has the same cat.`));
     const r2 = el('div', 'row');
     r2.append(button('Sign out', pdLogout));
     body.appendChild(r2);
@@ -2250,7 +2261,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       lastCommit = t;
       commit(s => { s.seenAt = now(); }, { edit: false });
     }
-    if (visible && t - lastPoll > 10 * SEC) { lastPoll = t; pollTorn(); } // every 30 s during a chain, else every minute (the cache decides)
+    if (visible && t - lastPoll > 5 * SEC) { lastPoll = t; pollTorn(); } // during a chain as set in Settings, else every minute (the cache decides)
     if (visible && t - lastUpd > 10 * MIN) { lastUpd = t; checkUpdate(); }
     // Playdates and the cloud save: once a minute, every 20 s while Friends is open.
     if (visible && SERVER_OK && pdSession && t - lastPd > (sheet.classList.contains('on') && sheetTab === 'friends' ? 20 * SEC : MIN)) { lastPd = t; pdPoll(); }
