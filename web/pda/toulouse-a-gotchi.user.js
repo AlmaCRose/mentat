@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.1
+// @version      1.0.2
 // @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to your faction's Mentat server it's the same cat on all your devices and can have playdates with faction mates' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -77,7 +77,7 @@
 
   // ==Art== (pixel art: one character per pixel, '.' is see-through; colours in PAL)
   const PAL = {
-    k: '#2b2630', g: '#a7acb8', G: '#c6cad3', d: '#737985', w: '#f8f6f1', W: '#dcd7cd', p: '#f2a6b6', n: '#e27590',
+    i: '#ffffff', k: '#2b2630', g: '#a7acb8', G: '#c6cad3', d: '#737985', w: '#f8f6f1', W: '#dcd7cd', p: '#f2a6b6', n: '#e27590',
     e: '#7fd26f', E: '#1d2a1d', r: '#d9434b', R: '#9c2a33', y: '#f2c94c', Y: '#c99a1e', b: '#5b8def', B: '#2f5fb8',
     o: '#ee8a4a', O: '#b75f26', t: '#8a5a32', T: '#5a3a20', s: '#a9def5', v: '#a6d99c', c: '#dfe6ee', m: '#6cbf5c',
     M: '#3f8a3a', l: '#b98be0', x: '#1b1b20', z: '#ffffff', q: '#9aa0aa', Q: '#5d636e',
@@ -182,6 +182,7 @@
     sad: { l: ['...kk', 'kkk..', '.kkk.', 'kwEek', 'keEek', 'keeek', '.kkk.'] },
     heart: { l: ['.....', '.....', '.r.r.', 'rrrrr', 'rrrrr', '.rrr.', '..r..'] },
     squint: { l: ['.....', '.....', 'k....', '.kk..', '...kk', '.kk..', 'k....'] },
+    yell: { l: ['k....', '.kk..', '...kk', '.....', 'kkkkk', '.kEk.', '.....'] },
   };
   // Mouths: 6 wide, from row 13 at x 13 (the nose is in the head).
   const MOUTHS = {
@@ -194,6 +195,7 @@
     yawn: ['.kkkk.', 'kppppk', 'kppppk', '.kkkk.'],
     tongue: ['..kk..', '.kkkk.', '..pp..', '..pp..'],
     o: ['..kk..', '......', '..kk..', '.k..k.', '..kk..'],
+    scream: ['k.kk.k', 'kkkkkk', 'kRRRRk', 'kRppRk', 'kRppRk', '.kkkk.'],
   };
   // Outfits, in cat coordinates. Slot: hat, neck or face. lv: the level that unlocks it; flights:
   // the flights together that unlock it.
@@ -267,6 +269,24 @@
     cream: { name: 'Cream', g: '#ecd2a6', G: '#f7e5c6', d: '#cda46c', eyes: 'blue' },
     silver: { name: 'Silver', g: '#d3d6dc', G: '#eceef1', d: '#5f646e', eyes: 'green', stripes: true },
   };
+  // During a chain (the user's request, 2026-12-18): the tail comes up from behind him and coils
+  // twice round the flag's pole, the pole showing between the coils. A 3-pixel brush along a path,
+  // the outline added; drawn at cat x 26, y 10 (cat coordinates 26–37 × 10–28).
+  const TAIL_FLAG = (() => {
+    const X0 = 26, Y0 = 10, W = 12, H = 19;
+    const g = Array.from({ length: H }, () => Array(W).fill('.'));
+    const dot = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const gx = x + dx - X0, gy = y + dy - Y0; if (gx >= 0 && gx < W && gy >= 0 && gy < H) g[gy][gx] = 'g'; } };
+    const path = [[28, 26], [29, 22], [29, 18], [30, 14], [31, 11], [33, 11], [35, 12], [35, 16], [34, 17], [32, 17], [30, 18]];
+    for (let i = 1; i < path.length; i++) {
+      const [ax, ay] = path[i - 1], [bx, by] = path[i];
+      const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+      for (let s = 0; s <= n; s++) dot(Math.round(ax + (bx - ax) * s / n), Math.round(ay + (by - ay) * s / n));
+    }
+    const inside = (x, y) => y >= 0 && y < H && x >= 0 && x < W && g[y][x] !== '.';
+    const o = g.map((row, y) => row.map((c, x) => (c !== '.' && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) ? 'k' : c)));
+    for (const [x, y] of [[30, 18], [31, 18], [31, 17]]) if (o[y - Y0] && o[y - Y0][x - X0] === 'g') o[y - Y0][x - X0] = 'd'; // tip
+    return o.map(r => r.join(''));
+  })();
   // Tabby versions of the sprites: some fur pixels turned to stripes (only where there's fur).
   const striped = (rows, y0, on) => rows.map((r, i) => r.replace(/g/g, (ch, x) => (on(x, i + y0) ? 'd' : 'g')));
   const sides = (x, a, b) => (x >= a && x <= b) || (x >= 31 - b && x <= 31 - a);
@@ -275,8 +295,68 @@
     body: striped(BODY, 18, (x, y) => ((y === 19 || y === 21 || y === 23) && sides(x, 6, 9)) || ((y === 25 || y === 27) && sides(x, 5, 7)) || (y === 18 && sides(x, 9, 10))),
     loaf: striped(LOAF, 18, (x, y) => (y % 2 === 0 && y >= 20 && y <= 26 && sides(x, 2, 5)) || (y === 19 && sides(x, 6, 8))),
     tail: TAIL.map(t => striped(t, 13, (x, y) => y % 3 === 0)),
+    tailFlag: striped(TAIL_FLAG, 10, (x, y) => (y > 18 ? y % 3 === 0 : x % 3 === 0)),
   };
-  const PLAIN = { head: HEAD, body: BODY, loaf: LOAF, tail: TAIL };
+  const PLAIN = { head: HEAD, body: BODY, loaf: LOAF, tail: TAIL, tailFlag: TAIL_FLAG };
+  // Flying (the user's request, 2026-12-18): his face looking at you, on a Torn item for a body
+  // (S.flyBody, picked in the Wardrobe), four little legs paddling, the tail behind, a trail. The
+  // head, legs and tail take his coat; the item bodies (20 × 14) keep their own colours.
+  // i is an eye's white (never recoloured).
+  const FLY_HEAD = [
+    '..k........k..',
+    '.kpk......kpk.',
+    '.kppkkkkkkppk.',
+    'kggggggggggggk',
+    'kggggggggggggk',
+    'kggieggggieggk',
+    'kggeEggggeEggk',
+    'kgwwwwnnwwwwgk',
+    'kgwwkwkkwkwwgk',
+    '.kgwwwwwwwwgk.',
+    '..kkkkkkkkkk..',
+  ];
+  const FLY_HEAD_TABBY = striped(FLY_HEAD, 0, (x, y) => (y === 3 && (x === 4 || x === 6 || x === 7 || x === 9)) || (y === 4 && (x === 5 || x === 8)) || ((y === 5 || y === 7) && (x === 1 || x === 12)));
+  const FLY_LEG = ['kgk', 'kgk', 'kwk', '.k.'];
+  const FLY_TAIL = [['kk....', 'kdk...', '.kgkk.', '..kggk'], ['..kggk', '.kgkk.', 'kdk...', 'kk....']];
+  const FLY_BODY_NAMES = [['xanax', 'Xanax pack'], ['vicodin', 'Vicodin pack'], ['can', 'Energy can'], ['blood', 'Blood bag'], ['firstaid', 'First aid kit'], ['cash', 'Cash stack'], ['suitcase', 'Suitcase'], ['fur', 'Just fur']];
+  const FLY_BODIES = (() => {
+    const W = 20, H = 14;
+    const grid = () => Array.from({ length: H }, () => Array(W).fill('.'));
+    const box = (g, x0, y0, x1, y1, ch, round = true) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { if (round && (x === x0 || x === x1) && (y === y0 || y === y1)) continue; g[y][x] = ch; } };
+    const outline = g => { const inside = (x, y) => y >= 0 && y < H && x >= 0 && x < W && g[y][x] !== '.'; return g.map((r, y) => r.map((c, x) => (c !== '.' && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) ? 'k' : c))); };
+    const set = (g, pts, ch) => { for (const [x, y] of pts) if (g[y] && g[y][x] !== undefined && g[y][x] !== '.' && g[y][x] !== 'k') g[y][x] = ch; };
+    const rect = (x0, y0, x1, y1) => { const p = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) p.push([x, y]); return p; };
+    const out = {};
+    // A blister pack: white card, a coloured band with print, two rows of pills in bubbles.
+    const pack = band => { let g = grid(); box(g, 0, 0, 19, 13, 'z'); g = outline(g); set(g, rect(1, 1, 18, 2), band); set(g, [[3, 2], [5, 2], [6, 2], [8, 2]], 'z'); set(g, rect(3, 4, 10, 4), 'q');
+      for (const y of [6, 10]) for (const x of [2, 6, 10, 14]) { set(g, [[x + 1, y - 1], [x + 2, y - 1], [x, y], [x + 3, y], [x + 1, y + 1], [x + 2, y + 1]], 's'); set(g, [[x + 1, y], [x + 2, y]], band === 'b' ? 'z' : 'y'); }
+      return g; };
+    out.xanax = pack('b');
+    out.vicodin = pack('o');
+    { let g = grid(); box(g, 0, 1, 19, 12, 'm'); g = outline(g); set(g, rect(1, 2, 2, 11), 'q'); set(g, rect(17, 2, 18, 11), 'q'); set(g, rect(3, 2, 16, 2), 'v'); set(g, rect(3, 10, 16, 11), 'M');
+      set(g, [[11, 3], [10, 4], [11, 4], [9, 5], [10, 5], [11, 5], [12, 5], [10, 6], [11, 6], [9, 7], [10, 7], [9, 8]], 'y'); out.can = g; }
+    // Torn's Blood Bag: a red bag in clear plastic, a white A+ label, the tube looped above.
+    { let g = grid(); box(g, 1, 3, 15, 13, 'r'); g = outline(g);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === 'r' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 'k')) g[y][x] = 'c';
+      set(g, rect(2, 10, 14, 12), 'R'); set(g, rect(4, 4, 11, 10), 'z');
+      set(g, [[5, 5], [4, 6], [6, 6], [4, 7], [5, 7], [6, 7], [4, 8], [6, 8], [4, 9], [6, 9], [9, 6], [8, 7], [9, 7], [10, 7], [9, 8]], 'x');
+      for (const [x, y] of [[14, 2], [15, 1], [16, 0], [17, 0], [18, 1], [18, 2], [17, 3], [16, 2]]) g[y][x] = 'q';
+      out.blood = g; }
+    // Torn's First Aid Kit: a soft blue zip-up bag with a carry handle and a pale cross.
+    { let g = grid(); box(g, 0, 3, 19, 13, 'b'); g[3][1] = '.'; g[3][18] = '.'; g[4][0] = '.'; g[4][19] = '.'; g = outline(g);
+      set(g, rect(1, 5, 18, 5), 'B'); set(g, rect(1, 12, 18, 12), 'B'); set(g, [...rect(8, 6, 9, 11), ...rect(5, 8, 12, 9)], 'c');
+      for (const [x, y] of [[6, 1], [7, 0], [8, 0], [9, 0], [10, 0], [11, 0], [12, 1], [6, 2], [12, 2]]) g[y][x] = 'B';
+      out.firstaid = g; }
+    { let g = grid(); box(g, 0, 1, 19, 12, 'm', false); g = outline(g); for (const y of [3, 6, 9]) set(g, rect(1, y, 18, y), 'M'); set(g, rect(8, 1, 11, 12), 'z'); set(g, [[9, 4], [10, 4], [9, 6], [10, 6], [9, 8], [10, 8]], 'M'); out.cash = g; }
+    // Torn's Suitcase: a silver hard-shell case, ribbed, with the telescopic handle pulled up.
+    { let g = grid(); box(g, 0, 3, 19, 13, 'c'); g = outline(g);
+      set(g, rect(1, 4, 18, 4), 'z'); for (const x of [4, 8, 12, 16]) set(g, rect(x, 5, x, 11), 'q'); set(g, rect(1, 12, 18, 12), 'q');
+      for (const [x, y] of [[5, 0], [6, 0], [7, 0], [8, 0], [9, 0], [5, 1], [9, 1], [5, 2], [9, 2]]) g[y][x] = 'Q';
+      out.suitcase = g; }
+    { let g = grid(); box(g, 0, 0, 19, 13, 'g'); g = outline(g); for (const x of [4, 8, 12, 16]) set(g, [[x, 2], [x, 3], [x + 1, 2]], 'd'); set(g, rect(3, 10, 16, 12), 'w'); out.fur = g; }
+    for (const k of Object.keys(out)) out[k] = out[k].map(r => r.join(''));
+    return out;
+  })();
   // A front paw lifted (licking, washing): the left leg leaves the floor, the paw and forearm come up.
   const PAW_UP = ['.kkkk.', 'kwwwwk', 'kwwwwk', 'kwkwkk', '.kkkk.'];
   const ARM = ['kwwk', 'kwwk', 'kwwk', 'kwwk'];
@@ -301,6 +381,70 @@
     }
   }
   const outfit = id => OUTFITS.find(o => o.id === id);
+  // The flying cat at x, y (the body's top left): tail, legs paddling, the body, his face.
+  function drawFlyer(ctx, x, y, L, t, kind = 'xanax') {
+    const P = catPal(L.coat, L.eyeCol);
+    const f = Math.floor(t / 170) % 2;
+    const tabby = !!(COATS[L.coat] || COATS.grey).stripes;
+    spr(ctx, FLY_TAIL[f], x - 5, y + 4, false, P);
+    [1, 5, 12, 16].forEach((lx, i) => spr(ctx, FLY_LEG, x + lx + ((i % 2) === f ? 1 : 0), y + 12, false, P));
+    const body = FLY_BODIES[kind] || FLY_BODIES.xanax;
+    spr(ctx, body, x, y, false, kind === 'fur' ? P : PAL);
+    const hx = x + 14, hy = y + 4;
+    spr(ctx, tabby ? FLY_HEAD_TABBY : FLY_HEAD, hx, hy, false, P);
+    if (L.eyes === 'blink' || L.eyes === 'shut' || L.eyes === 'happy' || L.eyes === 'yell') {
+      for (const ex of [3, 9]) { ctx.fillStyle = P.g; ctx.fillRect(hx + ex, hy + 5, 2, 2); ctx.fillStyle = P.k; ctx.fillRect(hx + ex, hy + (L.eyes === 'happy' ? 5 : 6), 2, 1); }
+    }
+    // The chain scream: mouth wide open.
+    if (L.mouth === 'scream') spr(ctx, ['kkkk', 'kRRk', 'kRpk', '.kk.'], hx + 5, hy + 7, false, P);
+  }
+  // Flight trails, picked in the Wardrobe (S.trail): ribbons that wave behind, or things that
+  // stream off behind. x0: where the trail meets the cat; y0: its top; 6 rows.
+  const TRAILS = [['rainbow', 'Rainbow'], ['egg', 'My egg colour'], ['custom', 'Any colour'], ['sparkles', 'Sparkles'], ['hearts', 'Hearts'], ['stars', 'Stars'], ['fire', 'Fire'], ['bubbles', 'Bubbles'], ['none', 'None']];
+  const RAINBOW = ['#e8414b', '#f39a33', '#f4d23c', '#5cc85a', '#3f8fe0', '#8b5ad6'];
+  const TRAIL_SPR = {
+    sparkles: [['.z.', 'zyz', '.z.'], ['z.z', '.y.', 'z.z']],
+    hearts: [['r.r', 'rrr', '.r.'], ['p.p', 'ppp', '.p.']],
+    stars: [['..y..', 'yyyyy', '.yyy.', '.y.y.'], ['..z..', 'zzyzz', '.zyz.', '.z.z.']],
+    bubbles: [['.bb.', 'bz.b', 'b..b', '.bb.'], ['.bb.', 'b.zb', 'b..b', '.bb.']],
+  };
+  function ribbon(base) {
+    return [mix(base, '#ffffff', 0.55), mix(base, '#ffffff', 0.3), base, base, mix(base, '#000000', 0.2), mix(base, '#000000', 0.38)];
+  }
+  function drawTrail(c, t, x0, y0, style, custom, shell) {
+    if (!style || style === 'none') return;
+    const wave = x => Math.round(Math.sin(t / 160 - (x0 - x) / 5) * 1.3);
+    if (style === 'rainbow' || style === 'egg' || style === 'custom') {
+      const cols = style === 'rainbow' ? RAINBOW : ribbon(style === 'egg' ? shell : custom || '#e86fa8');
+      for (let x = 0; x <= x0; x++) { const oy = wave(x); for (let r = 0; r < 6; r++) { c.fillStyle = cols[r]; c.fillRect(x, y0 + r + oy, 1, 1); } }
+      return;
+    }
+    if (style === 'fire') {
+      const fr = Math.floor(t / 90);
+      for (let x = x0; x >= Math.max(0, x0 - 30); x--) {
+        const d = x0 - x;
+        const flick = Math.abs(Math.sin(x * 12.9898 + fr * 78.233)) * 2;
+        const h = Math.max(0, Math.round(6 - d / 5 + flick - 1));
+        if (!h) continue;
+        const top = y0 + Math.round((6 - h) / 2) + wave(x);
+        for (let r = 0; r < h; r++) {
+          const core = r > 0 && r < h - 1 && d < 14;
+          c.fillStyle = d < 5 ? (core ? '#fff3b0' : '#f4d23c') : d < 13 ? (core ? '#f4d23c' : '#f39a33') : d < 21 ? '#e8614b' : '#9c2a33';
+          c.fillRect(x, top + r, 1, 1);
+        }
+      }
+      return;
+    }
+    const sp = TRAIL_SPR[style];
+    if (!sp) return;
+    for (let i = 0; i < 9; i++) {
+      const age = ((t / 1000) * 0.9 + i / 9) % 1;
+      if (age > 0.9 && i % 2) continue;
+      const x = Math.round(x0 - 2 - age * (x0 + 6));
+      const y = y0 + 1 + Math.round(Math.sin(i * 2.3 + age * 5) * 4);
+      spr(c, sp[(i + Math.floor(t / 260)) % 2], x, y);
+    }
+  }
   // The cat's palette for a coat and eye colour (odd eyes: blue left, yellow right).
   const palCache = {};
   function catPal(coat, eye, right = false) {
@@ -325,7 +469,11 @@
     if (ov.flag) put(OVER.flag.rows, x + OVER.flag.x, y + OVER.flag.y);
     const A = (COATS[L.coat] || COATS.grey).stripes ? TABBY : PLAIN;
     if (L.pose === 'loaf') put(A.loaf, x, y + 18);
-    else { put(A.tail[L.tail || 0], x + 26, y + 13); put(L.paw ? lifted(A.body) : A.body, x, y + 18); }
+    else {
+      if (ov.flag) put(A.tailFlag, x + 26, y + 10); // holding the chain flag
+      else put(A.tail[L.tail || 0], x + 26, y + 13);
+      put(L.paw ? lifted(A.body) : A.body, x, y + 18);
+    }
     put(A.head, x, y + 2 + dy);
     const neck = o.neck && outfit(o.neck);
     if (neck && !ov.pillow) put(neck.rows, x + neck.x, y + neck.y + dy);
@@ -580,7 +728,10 @@
   }
   async function pdLogout() { await api('POST', 'logout', {}); await pdSignedOut(''); renderSheet(true); render(); }
   // How your cat looks to others.
-  const card = s => ({ name: petName(s), coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', outfit: s.outfit || {}, level: s.level || 1 });
+  // shell: this device's egg colour, for the frame round your cat in friends' lists (a dark shell
+  // uses its lighter end so the frame shows on the dark list).
+  const shellFrame = () => { const sh = shellColors(); return lum(sh[1]) < 0.3 ? sh[0] : sh[1]; };
+  const card = s => ({ name: petName(s), coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', outfit: s.outfit || {}, level: s.level || 1, shell: shellFrame() });
   let sentCard = await store.get('pd.card', '');
   async function pushCard() {
     const c = JSON.stringify(card(S));
@@ -729,7 +880,7 @@
     const n = String(name || '').trim().replace(/\.$/, '').toLowerCase();
     return COUNTRIES.find(c => c.toLowerCase() === n) || COUNTRY_ALIAS[n] || '';
   };
-  let ui = Object.assign({ open: true, pos: null, torn: true, shell: 'lilac' }, await store.get('ui', {}));
+  let ui = Object.assign({ open: true, pos: null, torn: true, shell: 'lilac', chainShout: true, chainScream: true }, await store.get('ui', {}));
   const saveUi = () => store.set('ui', ui);
   let key = pdaKey || await store.get('key', '');
   let tornErr = '';
@@ -769,7 +920,7 @@
   async function pollTorn(force = false) {
     if (!ui.torn || !key || tornBusy || document.hidden || now() < pausedUntil) return;
     const cached = await store.get('torn', null);
-    if (!force && cached && cached.key === key.slice(-4) && now() - cached.at < 55 * SEC) { takeTorn(cached.data); return; }
+    if (!force && cached && cached.key === key.slice(-4) && now() - cached.at < (cached.data && cached.data.chain && !mChainFresh() ? 25 : 55) * SEC) { takeTorn(cached.data); return; }
     tornBusy = true;
     try {
       let lvl = Math.min(cached && cached.lvl || 0, SELS.length - 1), d;
@@ -819,12 +970,23 @@
       s.torn = T;
     }, { edit: false });
   }
+  // The chain from Mentat's War board (or All in one) when it runs on this page or another tab
+  // (the user's request, 2026-12-18): it reads the faction's chain from your Mentat server every
+  // few seconds, fresher than our own reads, and saves us those calls. torn.com's localStorage
+  // ('mentat.chain') and a page event ('mentat-chain'); fresh for 45 s.
+  let mChain = null;
+  const takeMChain = txt => { try { const m = typeof txt === 'string' ? JSON.parse(txt) : txt; if (m && m.v === 1 && typeof m.at === 'number' && (!mChain || m.at >= mChain.at)) mChain = m; } catch (e) { /* not ours */ } };
+  document.addEventListener('mentat-chain', e => takeMChain(e.detail));
+  const readMChain = () => { try { takeMChain(localStorage.getItem('mentat.chain')); } catch (e) { /* private mode */ } };
+  readMChain();
+  const mChainFresh = () => !!(mChain && Date.now() - mChain.at < 45 * SEC);
   // What Torn is doing right now (for drawing), with timers run out taken into account.
   function tornView(t) {
     const T = ui.torn && key ? (tornNow || S.torn) : null;
-    if (!T || t - T.at > 15 * MIN) return { kind: '' };
+    const mc = mChainFresh() ? (mChain.current > 0 && mChain.until > Date.now() ? { n: mChain.current, left: mChain.until - Date.now() } : null) : undefined;
+    if (!T || t - T.at > 15 * MIN) return { kind: '', chain: mc || null };
     const kind = tornKind({ torn: T }, t);
-    const chain = T.chain && T.chain.until > t ? { n: T.chain.n, left: T.chain.until - t } : null;
+    const chain = mc !== undefined ? mc : T.chain && T.chain.until > t ? { n: T.chain.n, left: T.chain.until - t } : null;
     return { kind, place: T.place, left: T.until ? Math.max(0, T.until - t) : 0, energy: T.energy, nerve: T.nerve, chain };
   }
 
@@ -927,10 +1089,12 @@ a.chip, button.chip { cursor: pointer; }
 .tabs { display: flex; gap: 1px; padding: 4px 4px 0; align-items: center; }
 .tab { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; color: #a9a6a0; font-size: 10px; padding: 5px 0; cursor: pointer; }
 .prow { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; }
-.prow canvas { flex: none; width: 32px; height: 20px; image-rendering: pixelated; background: #f1e4cf; border-radius: 4px; }
+.prow canvas { flex: none; width: 36px; height: 24px; image-rendering: pixelated; background: #f1e4cf; border-radius: 5px; border: 2px solid #3b3e48; box-sizing: border-box; }
 .ptxt { flex: 1; min-width: 0; line-height: 1.2; }
-.ptxt b { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ptxt span { display: block; font-size: 9.5px; color: #8f8b85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pname { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pname b { flex: 0 1 auto; min-width: 0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pname .plv { flex: none; font-size: 9px; line-height: 13px; color: #f2c94c; background: #2d3039; border-radius: 6px; padding: 0 4px; }
+.ptxt > span { display: block; font-size: 9.5px; color: #8f8b85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet .btn.mini { flex: none; height: 22px; padding: 0 6px; font-size: 10.5px; }
 .sheet .btn.go { background: #3d6b3a; border-color: #58904f; }
 .tab.on { color: #ebe8e3; border-color: #f2c94c; }
@@ -963,6 +1127,12 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
 .swatches { flex-wrap: wrap; }
 .sw.pick { position: relative; display: block; background: conic-gradient(#f66, #fc6, #9e6, #6cf, #a7f, #f6c, #f66); overflow: hidden; }
 .sw.pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
+.trails { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
+.trail { position: relative; display: block; background: #2d3039; border: 1px solid #3b3e48; border-radius: 7px; padding: 3px 2px 2px; cursor: pointer; color: #a9a6a0; font-size: 9px; line-height: 1.2; text-align: center; overflow: hidden; }
+.trail.on { border-color: #f2c94c; background: #3a3524; color: #ebe8e3; }
+.trail canvas { display: block; width: 100%; max-width: 48px; height: auto; aspect-ratio: var(--ar, 30 / 9); margin: 0 auto 2px; image-rendering: pixelated; border-radius: 3px; }
+.trail span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trail input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
 .coats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
 .coat { background: #2d3039; border: 1px solid #3b3e48; border-radius: 7px; padding: 3px 1px 2px; cursor: pointer; color: #a9a6a0; font-size: 9px; line-height: 1.2; }
 .coat.on { border-color: #f2c94c; background: #3a3524; color: #ebe8e3; }
@@ -987,6 +1157,22 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
 .linkbtn { background: none; border: 0; color: #9fc7ff; font-size: 11px; cursor: pointer; text-decoration: underline; padding: 0; }
 .namebox input { text-align: center; font-size: 13px; }
 .namebox .btn { background: #4c9a50; color: #fff; text-shadow: none; box-shadow: 0 2px 0 #2f6b33; width: 100%; height: 28px; border-radius: 9px; margin: 0; }
+/* The chain shout (the user's request, 2026-12-18): a giant bubble over the egg when the chain
+   timer is at 1:30 or less, letters bouncing and juddering. Clicks go straight through it. */
+.shout { position: fixed; z-index: 99996; pointer-events: none; width: min(440px, calc(100vw - 16px)); box-sizing: border-box; background: #fff; color: #111; border: 5px solid #111; border-radius: 30px; padding: 12px 16px 14px; box-shadow: 0 12px 34px rgba(0,0,0,.55); text-align: center; font: 900 36px/1.08 'Arial Black', Impact, 'Segoe UI', system-ui, sans-serif; letter-spacing: 1px; word-break: break-all; display: none; transform-origin: var(--tail, 50%) 100%; }
+.shout.on { display: block; animation: shoutIn .38s cubic-bezier(.2, 1.7, .4, 1) both, shoutShake .11s .38s infinite; }
+.shout.out { display: block; animation: shoutOut .35s ease-in both; }
+.shout::before, .shout::after { content: ''; position: absolute; left: var(--tail, 50%); width: 0; height: 0; border-style: solid; transform: translateX(-50%); }
+.shout::before { bottom: -32px; border-width: 30px 16px 0 16px; border-color: #111 transparent transparent transparent; }
+.shout::after { bottom: -21px; border-width: 21px 10px 0 10px; border-color: #fff transparent transparent transparent; }
+.shout .b { display: inline-block; animation: shoutBounce .55s ease-in-out infinite; }
+.shout .j { display: inline-block; animation: shoutJit .15s steps(2) infinite; text-shadow: 2px 2px 0 #111, -1px -1px 0 #111, 1px -1px 0 #111, -1px 1px 0 #111; }
+@keyframes shoutIn { 0% { transform: scale(.2) rotate(-8deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes shoutOut { to { transform: scale(.6) rotate(6deg); opacity: 0; } }
+@keyframes shoutShake { 0% { translate: 0 0; } 25% { translate: -3px 1px; } 50% { translate: 2px -2px; } 75% { translate: -1px 2px; } 100% { translate: 0 0; } }
+@keyframes shoutBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes shoutJit { 0% { transform: translate(1px, -1px) rotate(-6deg) scale(1.05); } 50% { transform: translate(-1px, 1px) rotate(6deg) scale(.95); } 100% { transform: translate(1px, 1px) rotate(-3deg); } }
+@media (prefers-reduced-motion: reduce) { .shout.on { animation: none; } .shout .b, .shout .j { animation: none; } }
 .floor { position: fixed; z-index: 99989; pointer-events: none; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.42), rgba(0,0,0,.18) 60%, rgba(0,0,0,0)); transition: transform .18s ease-out; }
 @media (prefers-reduced-motion: reduce) { .panel, .floor { transition: none; } }
 .bubble .dot { position: absolute; top: 4px; right: 6px; width: 11px; height: 11px; border-radius: 50%; background: #e5484d; border: 2px solid #fff; display: none; }
@@ -1055,9 +1241,39 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   const bdot = el('i', 'dot');
   bubble.append(bcv, bdot);
   const floor = el('div', 'floor');
-  root.append(floor, panel, bubble);
+  // The chain shout: built once, letter by letter (each bounces in a wave and judders on its own).
+  const SHOUT_TEXT = 'CHAiAiAiAiAiAiAiAiAiAiAiAiAiAiAiANNNNNNNNN!!!!';
+  const SHOUT_COLS = ['#ff3b3b', '#ff9f1c', '#ffd60a', '#ff5ec4'];
+  const shout = el('div', 'shout');
+  shout.setAttribute('aria-hidden', 'true');
+  [...SHOUT_TEXT].forEach((ch, i) => {
+    const b = el('span', 'b'); b.style.animationDelay = `${-(i * 0.06) % 0.55}s`;
+    const j = el('span', 'j', ch); j.style.color = SHOUT_COLS[i % SHOUT_COLS.length];
+    j.style.animationDelay = `${-Math.random() * 0.3}s`; j.style.animationDuration = `${(0.1 + Math.random() * 0.1).toFixed(2)}s`;
+    b.appendChild(j); shout.appendChild(b);
+  });
+  root.append(floor, panel, bubble, shout);
+  let shoutUntil = 0, nextShout = 0;
+  // Above the egg (or the small egg when minimised), as wide as it can be, its tail pointing down at it.
+  function showShout(t) {
+    shout.className = 'shout on';
+    const r = (ui.open ? panel : bubble).getBoundingClientRect();
+    const w = shout.offsetWidth, h = shout.offsetHeight;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2));
+    const top = Math.max(8, r.top + (ui.open ? 70 : 6) - h - 30);
+    shout.style.left = `${left}px`; shout.style.top = `${top}px`;
+    shout.style.setProperty('--tail', `${Math.max(28, Math.min(w - 28, cx - left))}px`);
+    shoutUntil = t + 4500;
+  }
   document.body.appendChild(host);
   const ctx = cv.getContext('2d');
+  // The chain scream (the user's request, 2026-12-18): at 1:00 on the chain timer the screen
+  // zooms in on his face, shaking, mouth wide open. The scene is drawn here first, then blown up.
+  const zoomCv = document.createElement('canvas'); zoomCv.width = 64; zoomCv.height = 48;
+  const zctx = zoomCv.getContext('2d');
+  let screamUntil = 0, screamAt = 0, nextScream = 0;
+  const SCREAM_MS = 2600;
   const bctx = bcv.getContext('2d');
 
   // ---- Speech ----
@@ -1208,6 +1424,9 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
 
   // ---- Drawing ----
   const CX = 16, CY = 10;
+  const FLY_X = 23, FLY_Y = 14;
+  let previewFly = 0;
+  const flyPose = (s, t, tv) => tv.kind === 'flying' && !s.asleep && !game;
   function faceFor(s, t, tv) {
     const m = mood(s);
     const L = { pose: s.asleep ? 'loaf' : 'sit', eyes: 'open', mouth: 'w', blush: false, sick: s.sick, tail: Math.floor(t / 700) % 2, outfit: s.outfit, over: {}, coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green' };
@@ -1222,6 +1441,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (tv.kind === 'jail' && !s.asleep && m !== 'sick') { L.eyes = 'grumpy'; L.mouth = 'flat'; }
     if (tv.kind === 'flying') { L.over.pillow = true; }
     if (tv.chain && !s.asleep) { L.over.flag = true; if (tv.chain.left < 60 * SEC) { L.eyes = 'wide'; L.mouth = 'o'; L.over.sweat = true; } }
+    if (t < screamUntil && !s.asleep) { L.eyes = 'yell'; L.mouth = 'scream'; L.blush = false; L.over.sweat = false; }
     if (!s.asleep && L.eyes === 'open') {
       if (t < blinkUntil) L.eyes = 'blink';
       else if (t < lookUntil) L.eyes = lookDir;
@@ -1294,9 +1514,14 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       const sky = c.createLinearGradient(0, 0, 0, 48);
       sky.addColorStop(0, night ? '#1b2a52' : '#7fc3ef'); sky.addColorStop(1, night ? '#3a4d80' : '#d5eefb');
       c.fillStyle = sky; c.fillRect(0, 0, 64, 48);
-      const sh = (t / 90) % 90;
+      // Flying (awake): clouds rush past; asleep, he naps on a cloud.
+      const zoom = !s.asleep && !game;
+      const sh = (t / (zoom ? 22 : 90)) % 90;
       for (const [x0, y0] of [[0, 6], [40, 16], [70, 30], [20, 38]]) spr(c, PROP.cloud, Math.round(((x0 - sh) % 90 + 90) % 90 - 16), y0);
-      spr(c, PROP.cloud, CX + 8, CY + 33); spr(c, PROP.cloud, CX + 14, CY + 34);
+      if (zoom) {
+        c.fillStyle = night ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.7)';
+        for (const [x0, y0, w] of [[10, 10, 5], [55, 24, 4], [35, 41, 6], [80, 33, 3]]) c.fillRect(Math.round(((x0 - sh * 2.4) % 90 + 90) % 90 - 10), y0, w, 1);
+      } else { spr(c, PROP.cloud, CX + 8, CY + 33); spr(c, PROP.cloud, CX + 14, CY + 34); }
       return;
     }
     let wall = '#f1e4cf', floor = '#d6bf9b', line = '#bfa47c';
@@ -1320,9 +1545,30 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     }
   }
   function draw() {
+    const t0 = now();
+    if (t0 < screamUntil) {
+      // Draw the scene off-screen, then show the face blown up (in, hold with a shake, out).
+      drawScene(zctx);
+      const e = t0 - screamAt, k = Math.min(1, e / 250, (screamUntil - t0) / 300);
+      const z = 1 + 1.5 * Math.max(0, k);
+      const tvz = t0 < previewFly ? { kind: 'flying' } : tornView(t0);
+      const flying = flyPose(S, t0, tvz);
+      const fx = flying ? FLY_X + 21 : CX + 16, fy = flying ? FLY_Y + 9 : CY + 11; // the middle of his face
+      const w = 64 / z, h = 48 / z;
+      const j = k > 0.6 ? () => Math.round((Math.random() - 0.5) * 3) : () => 0;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, 64, 48);
+      ctx.drawImage(zoomCv, fx - w / 2, fy - h / 2, w, h, j(), j(), 64, 48);
+      return;
+    }
+    drawScene(ctx);
+  }
+  function drawScene(ctx) {
     const t = now();
     const s = S;
-    const tv = tornView(t);
+    let tv = tornView(t);
+    // Preview flight (Wardrobe): looks like a flight for a few seconds.
+    if (t < previewFly) tv = { ...tv, kind: 'flying', place: tv.place || 'Japan' };
     const c = ctx;
     c.clearRect(0, 0, 64, 48);
     room(c, s, t, tv);
@@ -1341,10 +1587,17 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     const L = faceFor(s, t, tv);
     let y = CY;
     if (game && game.phase === 'jump') { const p = (t - game.jumpAt) / 350; if (p < 1) y -= Math.round(Math.sin(p * Math.PI) * 4); }
-    // A playdate: the visitor sits on the right, your cat moves over to the left.
-    const gv = guestShown(t);
-    if (gv) drawCat(c, 31 - (L.dx || 0), CY + guestDy(t), guestLook(t, gv));
-    drawCat(c, (gv ? 0 : CX) + (L.dx || 0), y + (L.dy || 0), L);
+    if (flyPose(s, t, tv)) {
+      // Flying: the trail streams out behind, then the cat, bobbing.
+      const by = FLY_Y + Math.round(Math.sin(t / 160) * 1.5);
+      drawTrail(c, t, FLY_X + 1, by + 3, s.trail || 'rainbow', s.trailColor, shellColors()[1]);
+      drawFlyer(c, FLY_X, by, L, t, s.flyBody || 'xanax');
+    } else {
+      // A playdate: the visitor sits on the right, your cat moves over to the left.
+      const gv = guestShown(t);
+      if (gv) drawCat(c, 31 - (L.dx || 0), CY + guestDy(t), guestLook(t, gv));
+      drawCat(c, (gv ? 0 : CX) + (L.dx || 0), y + (L.dy || 0), L);
+    }
     if (busy && anim.kind === 'butterfly') {
       const e = t - anim.t0;
       const by = e < 3300 ? 15 + Math.sin(e / 300) * 5 : 15 - (e - 3300) / 90;
@@ -1445,7 +1698,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (tv.kind === 'abroad') chip(`In ${tv.place || 'a foreign country'}`);
     if (tv.kind === 'hospital') chip(`Hospital${tv.left ? ` · ${dur(tv.left)}` : ''}`);
     if (tv.kind === 'jail') chip(`Jail${tv.left ? ` · ${dur(tv.left)}` : ''}`);
-    if (tv.chain) chip(`Chain ${tv.chain.n.toLocaleString()} · ${mmss(tv.chain.left)}`, null, tv.chain.left < 60 * SEC);
+    if (tv.chain) chip(`Chain ${tv.chain.n.toLocaleString()} · ${mmss(tv.chain.left)}`, null, tv.chain.left < 60 * SEC).dataset.chain = '1';
     if (tv.energy && tv.energy.max && tv.energy.cur >= tv.energy.max) chip('Energy full', 'https://www.torn.com/gym.php');
     if (tv.nerve && tv.nerve.max && tv.nerve.cur >= tv.nerve.max) chip('Nerve full', 'https://www.torn.com/page.php?sid=crimes');
     // Playdates: a choice to make, invites waiting, the visitor here now.
@@ -1575,6 +1828,45 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       pick.appendChild(ci);
       sw.appendChild(pick);
       body.appendChild(sw);
+      // Flying body: the Torn item he rides on when you fly (kept with the cat, so on every device).
+      body.appendChild(el('div', 'slot', 'Flying body'));
+      const fb = el('div', 'trails');
+      const curB = s.flyBody || 'xanax';
+      for (const [id, label] of FLY_BODY_NAMES) {
+        const b = el('button', `trail${curB === id ? ' on' : ''}`);
+        b.title = label;
+        const bc = el('canvas'); bc.width = 36; bc.height = 22;
+        const x3 = bc.getContext('2d');
+        x3.fillStyle = '#7fc3ef'; x3.fillRect(0, 0, 36, 22);
+        drawFlyer(x3, 10, 2, { coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', eyes: 'open' }, 0, id);
+        b.append(bc, el('span', '', label));
+        b.addEventListener('click', () => commit(x => { x.flyBody = id; }).then(() => renderSheet(true)));
+        fb.appendChild(b);
+      }
+      body.appendChild(fb);
+      // Flight trail: what streams out behind him when you fly (kept with the cat, so on every device).
+      body.appendChild(el('div', 'slot', 'Flight trail'));
+      const tg = el('div', 'trails');
+      const curT = s.trail || 'rainbow';
+      for (const [id, label] of TRAILS) {
+        const b = el(id === 'custom' ? 'label' : 'button', `trail${curT === id ? ' on' : ''}`);
+        b.title = label;
+        const tc = el('canvas'); tc.width = 30; tc.height = 9;
+        const x2 = tc.getContext('2d');
+        x2.fillStyle = '#7fc3ef'; x2.fillRect(0, 0, 30, 9);
+        drawTrail(x2, 0, 29, 1, id, s.trailColor, shellColors()[1]);
+        b.append(tc, el('span', '', label));
+        if (id === 'custom') {
+          const ci = el('input'); ci.type = 'color'; ci.value = s.trailColor || '#e86fa8';
+          ci.addEventListener('change', () => commit(x => { x.trail = 'custom'; x.trailColor = ci.value; }).then(() => renderSheet(true)));
+          b.appendChild(ci);
+        } else b.addEventListener('click', () => commit(x => { x.trail = id; }).then(() => renderSheet(true)));
+        tg.appendChild(b);
+      }
+      body.appendChild(tg);
+      const pr = el('div', 'row');
+      pr.append(button('Preview flight', () => { previewFly = now() + 6 * SEC; closeSheet(); }));
+      body.appendChild(pr);
       for (const [slot, label] of [['hat', 'Head'], ['neck', 'Neck'], ['face', 'Face']]) {
         body.appendChild(el('div', 'slot', label));
         const grid = el('div', 'grid');
@@ -1655,6 +1947,16 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       cb.addEventListener('change', () => { ui.torn = cb.checked; saveUi(); render(); if (ui.torn) pollTorn(true); });
       lab.append(cb, document.createTextNode('React to my Torn status'));
       body.appendChild(lab);
+      const lab2 = el('label', 'tg');
+      const cb2 = el('input'); cb2.type = 'checkbox'; cb2.checked = ui.chainShout !== false; cb2.style.width = 'auto';
+      cb2.addEventListener('change', () => { ui.chainShout = cb2.checked; saveUi(); if (!cb2.checked) { shout.className = 'shout'; shoutUntil = 0; } });
+      lab2.append(cb2, document.createTextNode('Chain shout at 1:30'));
+      body.appendChild(lab2);
+      const lab3 = el('label', 'tg');
+      const cb3 = el('input'); cb3.type = 'checkbox'; cb3.checked = ui.chainScream !== false; cb3.style.width = 'auto';
+      cb3.addEventListener('change', () => { ui.chainScream = cb3.checked; saveUi(); if (!cb3.checked) screamUntil = 0; });
+      lab3.append(cb3, document.createTextNode('Chain scream face'));
+      body.appendChild(lab3);
       if (pdaKey) body.appendChild(el('div', 'note', "Using Torn PDA's API key."));
       else {
         const inp = el('input'); inp.type = 'password'; inp.placeholder = key ? 'Key saved (paste to replace)' : 'Your Torn API key'; inp.autocomplete = 'off';
@@ -1695,8 +1997,13 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     const row = el('div', 'prow');
     const pc = el('canvas'); pc.width = 32; pc.height = 20;
     drawCat(pc.getContext('2d'), 0, -1, { pose: 'sit', eyes: 'open', mouth: 'w', tail: 0, coat: c.coat, eyeCol: c.eyeCol, outfit: c.outfit || {}, over: {} });
+    // The frame: the owner's egg colour (none from older copies of the script).
+    if (/^#[0-9a-f]{6}$/i.test(c.shell || '')) pc.style.borderColor = c.shell;
     const txt = el('div', 'ptxt');
-    txt.append(el('b', '', c.name || '?'), el('span', '', extra || [c.owner, c.level ? `Lv ${c.level}` : ''].filter(Boolean).join(' · ')));
+    // The name gives way first: the level always shows.
+    const top = el('div', 'pname');
+    top.append(el('b', '', c.name || '?'), el('span', 'plv', `Lv ${c.level || 1}`));
+    txt.append(top, el('span', '', extra || c.owner || ''));
     row.append(pc, txt, ...buttons);
     return row;
   }
@@ -1724,8 +2031,8 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       const sv = PD.choice.data;
       body.appendChild(el('div', 'slot', 'Which cat do you keep?'));
       body.appendChild(el('div', 'note', 'This device has a different cat from the one saved for you. The other one is replaced on every device.'));
-      body.appendChild(petRow(card(S), `This device · Lv ${S.level} · Day ${days(S)}`, [mini('Keep', () => keepCat('local'), 'go')]));
-      body.appendChild(petRow(card(sv), `Saved · Lv ${sv.level} · Day ${days(sv)}`, [mini('Keep', () => keepCat('server'), 'go')]));
+      body.appendChild(petRow(card(S), `This device · Day ${days(S)}`, [mini('Keep', () => keepCat('local'), 'go')]));
+      body.appendChild(petRow({ ...card(sv), shell: '' }, `Saved · Day ${days(sv)}`, [mini('Keep', () => keepCat('server'), 'go')]));
       return;
     }
     if (!st) { body.appendChild(el('div', 'note', 'Loading…')); return; }
@@ -1839,17 +2146,19 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     const x = ((e.clientX - r.left) / r.width) * 64, y = ((e.clientY - r.top) / r.height) * 48;
     const gv = guestShown(now());
     const hx = gv ? 0 : CX;
-    if (x >= hx + 3 && x <= hx + 29 && y >= CY + 2 && y <= CY + 31) act('pet');
+    const tvc = now() < previewFly ? { kind: 'flying' } : tornView(now());
+    if (flyPose(S, now(), tvc)) { if (x >= FLY_X - 5 && x <= FLY_X + 25 && y >= FLY_Y - 2 && y <= FLY_Y + 17) act('pet'); }
+    else if (x >= hx + 3 && x <= hx + 29 && y >= CY + 2 && y <= CY + 31) act('pet');
     else if (gv && x >= 34 && x <= 60 && y >= CY + 2 && y <= CY + 31) { burst('heart', 2, 47, 14); say(pick(['*purrs at you*', 'mrrp?', '*head bonk*']), 2000); }
   });
   window.addEventListener('resize', place);
 
   // ---- Clock ----
-  let lastFrame = 0, lastCommit = 0, lastPoll = 0, lastUpd = 0, lastPd = 0, lastVisit = null, panicFor = -1;
+  let lastFrame = 0, lastCommit = 0, lastPoll = 0, lastUpd = 0, lastPd = 0, lastVisit = null, panicFor = -1, lastMRead = 0, lastChip = 0;
   function frame() {
     const t = now();
     const visible = !document.hidden;
-    const fps = game ? 30 : ui.open ? 10 : 3;
+    const fps = game ? 30 : now() < screamUntil ? 24 : ui.open ? 10 : 3;
     if (visible && t - lastFrame >= 1000 / fps) {
       lastFrame = t;
       if (!S.asleep && !game) {
@@ -1861,6 +2170,29 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       const tvp = tornView(t);
       if (tvp.chain && tvp.chain.left < 60 * SEC && panicFor !== tvp.chain.n) { panicFor = tvp.chain.n; say(pick(LINES.panic), 5000, true); }
       if (sayUntil && t > sayUntil) { sayBox.className = 'say'; sayUntil = 0; }
+      if (t - lastMRead > 2 * SEC) { lastMRead = t; readMChain(); } // the War board in another tab
+      // The chain chip counts down every second (and appears or goes as soon as the chain does).
+      if (ui.open && t - lastChip > SEC) {
+        lastChip = t;
+        const ch = tornView(t).chain;
+        const cc = chips.querySelector('[data-chain]');
+        if (!!cc !== !!ch) render();
+        else if (cc) { cc.textContent = `Chain ${ch.n.toLocaleString()} · ${mmss(ch.left)}`; cc.classList.toggle('warn', ch.left < 60 * SEC); }
+      }
+      // The chain shout: at 1:30 or less on the chain timer, now and every 15 s while it stays there.
+      const tvc = tornView(t);
+      if (ui.chainShout !== false && tvc.chain && tvc.chain.left > 0 && tvc.chain.left <= 90 * SEC) {
+        if (t >= nextShout) {
+          showShout(t); nextShout = t + 15 * SEC;
+          // The face with the shout (the user's request, 2026-12-18): the scream, as long as the bubble shows.
+          if (ui.chainScream !== false && !S.asleep) { screamAt = t; screamUntil = t + 4500; nextScream = t + 15 * SEC; say('AAAAAAAAAAAA!!!', 3000, true); }
+        }
+      } else nextShout = 0;
+      // The chain scream: at 1:00 or less, now and every 15 s while it stays there.
+      if (ui.chainScream !== false && tvc.chain && tvc.chain.left > 0 && tvc.chain.left <= 60 * SEC && !S.asleep) {
+        if (t >= nextScream) { screamAt = t; screamUntil = t + SCREAM_MS; nextScream = t + 15 * SEC; say('AAAAAAAAAAAA!!!', 2400, true); }
+      } else nextScream = 0;
+      if (shoutUntil && t > shoutUntil) { shout.className = 'shout out'; shoutUntil = 0; setTimeout(() => { if (!shoutUntil) shout.className = 'shout'; }, 380); }
       if (ui.open && !sayUntil && t > nextIdle && !game) {
         const tv = tornView(t);
         const m = mood(S);
@@ -1874,7 +2206,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       lastCommit = t;
       commit(s => { s.seenAt = now(); }, { edit: false });
     }
-    if (visible && t - lastPoll > 20 * SEC) { lastPoll = t; pollTorn(); }
+    if (visible && t - lastPoll > 10 * SEC) { lastPoll = t; pollTorn(); } // every 30 s during a chain, else every minute (the cache decides)
     if (visible && t - lastUpd > 10 * MIN) { lastUpd = t; checkUpdate(); }
     // Playdates and the cloud save: once a minute, every 20 s while Friends is open.
     if (visible && SERVER_OK && pdSession && t - lastPd > (sheet.classList.contains('on') && sheetTab === 'friends' ? 20 * SEC : MIN)) { lastPd = t; pdPoll(); }
@@ -1895,6 +2227,6 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   if (!S.named) { if (!namebox.classList.contains('on')) openNaming(); }
   else if (S.count.fed + S.count.pets + S.count.games === 0 && now() - S.born < 5 * MIN) say(`Hello! I'm ${petName(S)}`, 5000, true);
   else if (awayMs > 6 * HOUR) say(needsCare(S) ? 'You were gone ages' : 'Missed you', 4500);
-  if (DEV) DEV.tg = { get PD() { return PD; }, pdPoll, visitNow, cloudPush, get cloud() { return cloud; }, tilt, idle: k => { start(k, IDLE_MS[k]); }, idleAnim, COATS, catPal,  get S() { return S; }, commit, act, say, draw, render, drawCat, spr, PAL, EYES, MOUTHS, OUTFITS, SOUVENIR, COUNTRIES, PROP, OVER, startGame, pounce, faceFor, simulate, checkUpdate, get upd() { return upd; }, setTorn: T => { tornNow = T; commit(s => { s.torn = T; }); }, pollTorn };
+  if (DEV) DEV.tg = { screamNow: () => { screamAt = now(); screamUntil = now() + 60 * SEC; }, shoutNow: () => showShout(now()), FLY_BODIES, drawFlyer, drawTrail, TRAILS, preview: () => { previewFly = now() + 60 * SEC; }, get PD() { return PD; }, pdPoll, visitNow, cloudPush, get cloud() { return cloud; }, tilt, idle: k => { start(k, IDLE_MS[k]); }, idleAnim, COATS, catPal,  get S() { return S; }, commit, act, say, draw, render, drawCat, spr, PAL, EYES, MOUTHS, OUTFITS, SOUVENIR, COUNTRIES, PROP, OVER, startGame, pounce, faceFor, simulate, checkUpdate, get upd() { return upd; }, setTorn: T => { tornNow = T; commit(s => { s.torn = T; }); }, pollTorn };
   requestAnimationFrame(frame);
 })();

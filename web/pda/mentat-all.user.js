@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.32
+// @version      1.0.33
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -213,7 +213,7 @@ const mentatKey = {
 };
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.17 ========
+// ======== Mentat war board 1.1.18 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -238,7 +238,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.17';
+  const VERSION = '1.1.18';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -1031,6 +1031,20 @@ const mentatKey = {
     netError = '';
     render();
     showNotices(b.notices || []);
+    shareChain();
+  }
+  // The chain for other Mentat scripts on torn.com (Toulouse-A-Gotchi's chain alerts; the user's
+  // request, 2026-12-18), so they needn't ask Torn: torn.com's localStorage ('mentat.chain', also
+  // seen by other tabs) and a page event. Only the faction's chain count and timer.
+  function shareChain() {
+    if (EMBED) return;
+    const c = board && board.queue && board.queue.chain;
+    if (!c) return;
+    const now = Date.now();
+    const running = c.current > 0 && c.timeout > 0 && !(c.cooldownUntil > now);
+    const msg = JSON.stringify({ v: 1, at: now, current: c.current || 0, until: running ? c.fetchedAt + c.timeout * SEC : 0, from: 'war' });
+    try { localStorage.setItem('mentat.chain', msg); } catch (e) { /* private mode */ }
+    document.dispatchEvent(new CustomEvent('mentat-chain', { detail: msg }));
   }
 
   // Notices for you from the server (the user's rule, 2026-11-26): your queued target landed in

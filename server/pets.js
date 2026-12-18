@@ -68,7 +68,7 @@ class Pets {
 
   card(pid) {
     const p = this.db.data.pets[pid];
-    return p ? { pid: Number(pid), name: p.name, coat: p.coat, eyeCol: p.eyeCol, outfit: p.outfit, level: p.level, owner: p.owner } : null;
+    return p ? { pid: Number(pid), name: p.name, coat: p.coat, eyeCol: p.eyeCol, outfit: p.outfit, level: p.level, owner: p.owner, shell: p.shell || '' } : null;
   }
 
   // Save how your cat looks (the script sends it when it changes).
@@ -82,6 +82,8 @@ class Pets {
       outfit: { hat: word(o.hat), neck: word(o.neck), face: word(o.face) },
       level: Math.max(1, Math.min(999, Math.floor(Number(input.level) || 1))),
       owner: String(owner || '').slice(0, 40),
+      // The colour of the owner's egg (their device's shell), for the frame in friends' lists.
+      shell: /^#[0-9a-f]{6}$/i.test(String(input.shell || '')) ? String(input.shell).toLowerCase() : '',
       at: now,
     };
     this.db.save();

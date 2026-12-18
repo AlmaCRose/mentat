@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat war board
 // @namespace    mentat.example.com
-// @version      1.1.17
+// @version      1.1.18
 // @description  The enemy faction with dibs, and a shared hit queue with the time each person hits the chain. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -47,7 +47,7 @@
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.17';
+  const VERSION = '1.1.18';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -1023,6 +1023,20 @@
     netError = '';
     render();
     showNotices(b.notices || []);
+    shareChain();
+  }
+  // The chain for other Mentat scripts on torn.com (Toulouse-A-Gotchi's chain alerts; the user's
+  // request, 2026-12-18), so they needn't ask Torn: torn.com's localStorage ('mentat.chain', also
+  // seen by other tabs) and a page event. Only the faction's chain count and timer.
+  function shareChain() {
+    if (EMBED) return;
+    const c = board && board.queue && board.queue.chain;
+    if (!c) return;
+    const now = Date.now();
+    const running = c.current > 0 && c.timeout > 0 && !(c.cooldownUntil > now);
+    const msg = JSON.stringify({ v: 1, at: now, current: c.current || 0, until: running ? c.fetchedAt + c.timeout * SEC : 0, from: 'war' });
+    try { localStorage.setItem('mentat.chain', msg); } catch (e) { /* private mode */ }
+    document.dispatchEvent(new CustomEvent('mentat-chain', { detail: msg }));
   }
 
   // Notices for you from the server (the user's rule, 2026-11-26): your queued target landed in
