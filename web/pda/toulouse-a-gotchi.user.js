@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.2
+// @version      1.0.3
 // @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to your faction's Mentat server it's the same cat on all your devices and can have playdates with faction mates' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -243,6 +243,22 @@
   };
   // One souvenir per country (8 × 8), collected the first time you land there together.
   const COUNTRIES = ['Mexico', 'Cayman Islands', 'Canada', 'Hawaii', 'United Kingdom', 'Argentina', 'Switzerland', 'Japan', 'China', 'UAE', 'South Africa'];
+  // Each country's souvenirs: its own Torn flower, then its plushies (the user's request,
+  // 2026-12-18), as sold in its General Store; shown with Torn's own item pictures.
+  const SOUVENIR_ITEMS = {
+    'Mexico': [[260, 'Dahlia'], [258, 'Jaguar Plushie']],
+    'Cayman Islands': [[617, 'Banana Orchid'], [618, 'Stingray Plushie']],
+    'Canada': [[263, 'Crocus'], [261, 'Wolverine Plushie']],
+    'Hawaii': [[264, 'Orchid']],
+    'United Kingdom': [[267, 'Heather'], [266, 'Nessie Plushie'], [268, 'Red Fox Plushie']],
+    'Argentina': [[271, 'Ceibo Flower'], [269, 'Monkey Plushie']],
+    'Switzerland': [[272, 'Edelweiss'], [273, 'Chamois Plushie']],
+    'Japan': [[277, 'Cherry Blossom']],
+    'China': [[276, 'Peony'], [274, 'Panda Plushie']],
+    'UAE': [[385, 'Tribulus Omanense'], [384, 'Camel Plushie']],
+    'South Africa': [[282, 'African Violet'], [281, 'Lion Plushie']],
+  };
+  const itemImg = id => `https://www.torn.com/images/items/${Number(id)}/large.png`;
   const SOUVENIR = {
     'Mexico': { name: 'Cactus', wall: '#f6dcae', rows: ['...mm...', '.m.mM.m.', '.mmmMmm.', '...mM...', '...mM...', '.oooooo.', '..oOOo..', '..oooo..'] },
     'Cayman Islands': { name: 'Seashell', wall: '#c4ebf0', rows: ['...pp...', '..pzpp..', '.pzpzpp.', 'pzpzpzpp', 'pzpzpzpp', '.pppppp.', '..pnnp..', '........'] },
@@ -318,7 +334,7 @@
   const FLY_HEAD_TABBY = striped(FLY_HEAD, 0, (x, y) => (y === 3 && (x === 4 || x === 6 || x === 7 || x === 9)) || (y === 4 && (x === 5 || x === 8)) || ((y === 5 || y === 7) && (x === 1 || x === 12)));
   const FLY_LEG = ['kgk', 'kgk', 'kwk', '.k.'];
   const FLY_TAIL = [['kk....', 'kdk...', '.kgkk.', '..kggk'], ['..kggk', '.kgkk.', 'kdk...', 'kk....']];
-  const FLY_BODY_NAMES = [['xanax', 'Xanax pack'], ['vicodin', 'Vicodin pack'], ['can', 'Energy can'], ['blood', 'Blood bag'], ['firstaid', 'First aid kit'], ['cash', 'Cash stack'], ['suitcase', 'Suitcase'], ['fur', 'Just fur']];
+  const FLY_BODY_NAMES = [['xanax', 'Xanax'], ['vicodin', 'Vicodin'], ['can', 'Can of Taurine Elite'], ['blood', 'Blood Bag'], ['firstaid', 'First Aid Kit'], ['donator', 'Donator Pack'], ['suitcase', 'Suitcase'], ['fur', 'Just fur']];
   const FLY_BODIES = (() => {
     const W = 20, H = 14;
     const grid = () => Array.from({ length: H }, () => Array(W).fill('.'));
@@ -327,14 +343,18 @@
     const set = (g, pts, ch) => { for (const [x, y] of pts) if (g[y] && g[y][x] !== undefined && g[y][x] !== '.' && g[y][x] !== 'k') g[y][x] = ch; };
     const rect = (x0, y0, x1, y1) => { const p = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) p.push([x, y]); return p; };
     const out = {};
-    // A blister pack: white card, a coloured band with print, two rows of pills in bubbles.
-    const pack = band => { let g = grid(); box(g, 0, 0, 19, 13, 'z'); g = outline(g); set(g, rect(1, 1, 18, 2), band); set(g, [[3, 2], [5, 2], [6, 2], [8, 2]], 'z'); set(g, rect(3, 4, 10, 4), 'q');
-      for (const y of [6, 10]) for (const x of [2, 6, 10, 14]) { set(g, [[x + 1, y - 1], [x + 2, y - 1], [x, y], [x + 3, y], [x + 1, y + 1], [x + 2, y + 1]], 's'); set(g, [[x + 1, y], [x + 2, y]], band === 'b' ? 'z' : 'y'); }
-      return g; };
-    out.xanax = pack('b');
-    out.vicodin = pack('o');
-    { let g = grid(); box(g, 0, 1, 19, 12, 'm'); g = outline(g); set(g, rect(1, 2, 2, 11), 'q'); set(g, rect(17, 2, 18, 11), 'q'); set(g, rect(3, 2, 16, 2), 'v'); set(g, rect(3, 10, 16, 11), 'M');
-      set(g, [[11, 3], [10, 4], [11, 4], [9, 5], [10, 5], [11, 5], [12, 5], [10, 6], [11, 6], [9, 7], [10, 7], [9, 8]], 'y'); out.can = g; }
+    // A pill lying on its side: rounded ends (capsule), rows y0..y1.
+    const capsule = (g, y0, y1, ch) => { const r = (y1 - y0) / 2, cy = (y0 + y1) / 2; for (let y = y0; y <= y1; y++) for (let x = 0; x < W; x++) { const dx = x < r ? r - x : x > W - 1 - r ? x - (W - 1 - r) : 0; if (dx * dx + (y - cy) ** 2 <= r * r + 0.6) g[y][x] = ch; } };
+    // Torn's Xanax: a long white bar, scored into segments, X A N A X pressed into it.
+    { let g = grid(); capsule(g, 3, 11, 'z'); g = outline(g); set(g, rect(1, 10, 18, 10), 'c'); for (const x of [5, 9, 13]) set(g, rect(x, 4, x, 10), 'c');
+      set(g, [[2, 6], [4, 6], [3, 7], [2, 8], [4, 8], [7, 6], [6, 7], [8, 7], [6, 8], [7, 8], [8, 8], [10, 6], [10, 7], [10, 8], [11, 7], [12, 6], [12, 7], [12, 8]], 'q'); out.xanax = g; }
+    // Torn's Vicodin: a plump white oval, VICODIN pressed into it.
+    { let g = grid(); capsule(g, 1, 12, 'z'); g = outline(g); set(g, rect(2, 11, 17, 11), 'c'); set(g, rect(3, 3, 9, 3), 'c');
+      set(g, [[3, 6], [5, 6], [3, 7], [5, 7], [4, 8], [7, 6], [7, 7], [7, 8], [9, 6], [10, 6], [9, 7], [9, 8], [10, 8], [12, 6], [13, 6], [12, 7], [13, 7], [12, 8], [13, 8]], 'q'); out.vicodin = g; }
+    // Torn's Can of Taurine Elite, lying down: silver and white with the red emblem and lettering.
+    { let g = grid(); box(g, 0, 1, 19, 12, 'c'); g = outline(g); set(g, rect(1, 2, 2, 11), 'q'); set(g, rect(17, 2, 18, 11), 'q'); set(g, [...rect(1, 2, 1, 11), ...rect(18, 2, 18, 11)], 'Q');
+      set(g, rect(3, 2, 16, 3), 'z'); set(g, [[5, 4], [9, 4], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [6, 6], [7, 6], [8, 6], [7, 7], [7, 8]], 'r'); set(g, [[4, 10], [5, 10], [7, 10], [8, 10], [9, 10], [11, 10], [12, 10]], 'r'); set(g, rect(3, 11, 16, 11), 'q');
+      out.can = g; }
     // Torn's Blood Bag: a red bag in clear plastic, a white A+ label, the tube looped above.
     { let g = grid(); box(g, 1, 3, 15, 13, 'r'); g = outline(g);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === 'r' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 'k')) g[y][x] = 'c';
@@ -347,7 +367,9 @@
       set(g, rect(1, 5, 18, 5), 'B'); set(g, rect(1, 12, 18, 12), 'B'); set(g, [...rect(8, 6, 9, 11), ...rect(5, 8, 12, 9)], 'c');
       for (const [x, y] of [[6, 1], [7, 0], [8, 0], [9, 0], [10, 0], [11, 0], [12, 1], [6, 2], [12, 2]]) g[y][x] = 'B';
       out.firstaid = g; }
-    { let g = grid(); box(g, 0, 1, 19, 12, 'm', false); g = outline(g); for (const y of [3, 6, 9]) set(g, rect(1, y, 18, y), 'M'); set(g, rect(8, 1, 11, 12), 'z'); set(g, [[9, 4], [10, 4], [9, 6], [10, 6], [9, 8], [10, 8]], 'M'); out.cash = g; }
+    // Torn's Donator Pack: a wooden crate, planks and dark bands, the gold star on the front.
+    { let g = grid(); box(g, 0, 1, 19, 13, 't', false); g = outline(g); for (const y of [4, 9]) set(g, rect(1, y, 18, y), 'T'); set(g, [...rect(2, 2, 3, 12), ...rect(16, 2, 17, 12)], 'T'); set(g, [[2, 2], [3, 12], [16, 2], [17, 12]], 'Q');
+      set(g, [[9, 5], [8, 6], [9, 6], [10, 6], [6, 7], [7, 7], [8, 7], [9, 7], [10, 7], [11, 7], [12, 7], [7, 8], [8, 8], [9, 8], [10, 8], [11, 8], [8, 9], [10, 9], [7, 10], [11, 10]], 'y'); out.donator = g; }
     // Torn's Suitcase: a silver hard-shell case, ribbed, with the telescopic handle pulled up.
     { let g = grid(); box(g, 0, 3, 19, 13, 'c'); g = outline(g);
       set(g, rect(1, 4, 18, 4), 'z'); for (const x of [4, 8, 12, 16]) set(g, rect(x, 5, x, 11), 'q'); set(g, rect(1, 12, 18, 12), 'q');
@@ -388,7 +410,7 @@
     const tabby = !!(COATS[L.coat] || COATS.grey).stripes;
     spr(ctx, FLY_TAIL[f], x - 5, y + 4, false, P);
     [1, 5, 12, 16].forEach((lx, i) => spr(ctx, FLY_LEG, x + lx + ((i % 2) === f ? 1 : 0), y + 12, false, P));
-    const body = FLY_BODIES[kind] || FLY_BODIES.xanax;
+    const body = FLY_BODIES[kind === 'cash' ? 'donator' : kind] || FLY_BODIES.xanax;
     spr(ctx, body, x, y, false, kind === 'fur' ? P : PAL);
     const hx = x + 14, hy = y + 4;
     spr(ctx, tabby ? FLY_HEAD_TABBY : FLY_HEAD, hx, hy, false, P);
@@ -416,17 +438,18 @@
     const wave = x => Math.round(Math.sin(t / 160 - (x0 - x) / 5) * 1.3);
     if (style === 'rainbow' || style === 'egg' || style === 'custom') {
       const cols = style === 'rainbow' ? RAINBOW : ribbon(style === 'egg' ? shell : custom || '#e86fa8');
-      for (let x = 0; x <= x0; x++) { const oy = wave(x); for (let r = 0; r < 6; r++) { c.fillStyle = cols[r]; c.fillRect(x, y0 + r + oy, 1, 1); } }
+      // 8 rows (about 30% taller than before; the user, 2026-12-18): the colours stretched over them.
+      for (let x = 0; x <= x0; x++) { const oy = wave(x); for (let r = 0; r < 8; r++) { c.fillStyle = cols[Math.floor(r * cols.length / 8)]; c.fillRect(x, y0 + r + oy, 1, 1); } }
       return;
     }
     if (style === 'fire') {
       const fr = Math.floor(t / 90);
-      for (let x = x0; x >= Math.max(0, x0 - 30); x--) {
+      for (let x = x0; x >= Math.max(0, x0 - 36); x--) {
         const d = x0 - x;
         const flick = Math.abs(Math.sin(x * 12.9898 + fr * 78.233)) * 2;
-        const h = Math.max(0, Math.round(6 - d / 5 + flick - 1));
+        const h = Math.max(0, Math.round(8 - d / 4.5 + flick - 1));
         if (!h) continue;
-        const top = y0 + Math.round((6 - h) / 2) + wave(x);
+        const top = y0 + Math.round((8 - h) / 2) + wave(x);
         for (let r = 0; r < h; r++) {
           const core = r > 0 && r < h - 1 && d < 14;
           c.fillStyle = d < 5 ? (core ? '#fff3b0' : '#f4d23c') : d < 13 ? (core ? '#f4d23c' : '#f39a33') : d < 21 ? '#e8614b' : '#9c2a33';
@@ -441,7 +464,7 @@
       const age = ((t / 1000) * 0.9 + i / 9) % 1;
       if (age > 0.9 && i % 2) continue;
       const x = Math.round(x0 - 2 - age * (x0 + 6));
-      const y = y0 + 1 + Math.round(Math.sin(i * 2.3 + age * 5) * 4);
+      const y = y0 + 2 + Math.round(Math.sin(i * 2.3 + age * 5) * 5);
       spr(c, sp[(i + Math.floor(t / 260)) % 2], x, y);
     }
   }
@@ -516,7 +539,7 @@
       v: 1, born: t, simAt: t, seenAt: t, name: 'Toulouse', named: false,
       food: 80, fun: 80, clean: 90, rest: 85, hairballs: [], asleep: false, lightsOff: false, sick: false, neglect: 0,
       coat: 'grey', eyeCol: 'green', xp: 0, level: 1, treats: 3, treatAt: t, outfit: { hat: '', neck: '', face: '' }, souvenirs: {},
-      count: { fed: 0, treats: 0, games: 0, wins: 0, cleans: 0, pets: 0, meds: 0, flights: 0, hosp: 0, jail: 0, playdates: 0 }, edit: t, visits: {}, pals: {},
+      count: { fed: 0, treats: 0, games: 0, wins: 0, cleans: 0, pets: 0, meds: 0, flights: 0, hosp: 0, jail: 0, playdates: 0 }, edit: t, visits: {}, pals: {}, items: {},
       petAt: 0, petXpAt: 0, dayBonus: '', seed: (Math.random() * 4294967296) >>> 0,
       torn: null, tripSeen: '', eFull: false, nFull: false,
     };
@@ -603,8 +626,18 @@
 
   // ---- Save: every change re-reads the save first, so tabs don't undo each other ----
   let S = await store.get('cat', null);
+  // Souvenirs by item (s.items, id → when): older saves had one per country (s.souvenirs), which
+  // becomes that country's flower.
+  function upgradeCat(s) {
+    if (!s || s.items) return;
+    s.items = {};
+    for (const [c, t] of Object.entries(s.souvenirs || {})) { const f = SOUVENIR_ITEMS[c] && SOUVENIR_ITEMS[c][0]; if (f) s.items[f[0]] = t; }
+  }
+  const shelfImgs = new Map();
+  const shelfImg = id => { if (!shelfImgs.has(id)) { const im = new Image(); im.src = itemImg(id); shelfImgs.set(id, im); } return shelfImgs.get(id); };
   if (!S || S.v !== 1) { S = newCat(); await store.set('cat', S); }
   else if (S.named === undefined) { S.name = S.name || 'Toulouse'; S.named = true; }
+  upgradeCat(S);
   let queue = Promise.resolve();
   // A change made with fn marks the save as edited (uploaded to the server a few seconds later
   // when signed in); { edit: false } for bookkeeping that doesn't count (time passing, Torn status).
@@ -612,6 +645,7 @@
     queue = queue.then(async () => {
       const fresh = await store.get('cat', null);
       if (fresh && fresh.v === 1) S = fresh;
+      upgradeCat(S);
       simulate(S, now());
       if (fn) { fn(S); if (edit) S.edit = now(); }
       await store.set('cat', S);
@@ -958,8 +992,13 @@
           s.count.flights++;
           s.edit = now();
           addXp(s, 5);
-          if (!s.souvenirs[T.place]) { s.souvenirs[T.place] = now(); addXp(s, 10); say(`Souvenir: ${SOUVENIR[T.place].name}!`, 6000, true); }
-          else say(pick(LINES.abroad), 5000);
+          // The country's flower the first time, then a plushie each trip after (while there are any).
+          const next = (SOUVENIR_ITEMS[T.place] || []).find(([id]) => !s.items[id]);
+          if (next) {
+            s.items[next[0]] = now();
+            if (!s.souvenirs[T.place]) s.souvenirs[T.place] = now(); // for older copies of the script
+            addXp(s, 10); say(`Souvenir: ${next[1]}!`, 6000, true);
+          } else say(pick(LINES.abroad), 5000);
           if (s.count.flights === 10) say('Pilot cap unlocked!', 6000, true);
         }
       }
@@ -1108,8 +1147,8 @@ a.chip, button.chip { cursor: pointer; }
 .item:disabled { color: #77736d; cursor: default; }
 .souv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .souv div { text-align: center; font-size: 9px; color: #a9a6a0; line-height: 1.15; }
-.souv canvas { width: 30px; height: 30px; image-rendering: pixelated; display: block; margin: 0 auto 2px; background: #2d3039; border-radius: 6px; padding: 4px; }
-.souv .no canvas { opacity: .25; filter: grayscale(1); }
+.souv img { width: 100%; max-width: 44px; aspect-ratio: 2 / 1; object-fit: contain; display: block; margin: 0 auto 2px; background: #2d3039; border-radius: 6px; padding: 2px; box-sizing: border-box; }
+.souv .no img { opacity: .25; filter: grayscale(1); }
 .stats { color: #b3afa8; font-size: 10.5px; line-height: 1.55; margin-top: 8px; }
 details.how { margin-top: 8px; border-top: 1px solid #2d3039; padding-top: 6px; }
 details.how summary { cursor: pointer; font-size: 11px; color: #ebe8e3; list-style: none; }
@@ -1130,7 +1169,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
 .trails { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
 .trail { position: relative; display: block; background: #2d3039; border: 1px solid #3b3e48; border-radius: 7px; padding: 3px 2px 2px; cursor: pointer; color: #a9a6a0; font-size: 9px; line-height: 1.2; text-align: center; overflow: hidden; }
 .trail.on { border-color: #f2c94c; background: #3a3524; color: #ebe8e3; }
-.trail canvas { display: block; width: 100%; max-width: 48px; height: auto; aspect-ratio: var(--ar, 30 / 9); margin: 0 auto 2px; image-rendering: pixelated; border-radius: 3px; }
+.trail canvas { display: block; width: 100%; max-width: 48px; height: auto; aspect-ratio: var(--ar, 30 / 11); margin: 0 auto 2px; image-rendering: pixelated; border-radius: 3px; }
 .trail span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trail input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
 .coats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
@@ -1533,8 +1572,11 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     c.fillStyle = line; c.fillRect(0, 38, 64, 1);
     if (tv.kind === 'hospital') spr(c, PROP.cross, 53, 6);
     else if (tv.kind === 'abroad' && SOUVENIR[tv.place]) {
-      c.fillStyle = '#b58a5a'; c.fillRect(48, 17, 14, 2);
-      spr(c, SOUVENIR[tv.place].rows, 51, 9);
+      // A shelf with the newest souvenir from here (Torn's own picture).
+      c.fillStyle = '#b58a5a'; c.fillRect(46, 17, 18, 2);
+      const got = (SOUVENIR_ITEMS[tv.place] || []).filter(([id]) => s.items && s.items[id]).sort((a, b) => s.items[b[0]] - s.items[a[0]]);
+      const im = got.length ? shelfImg(got[0][0]) : null;
+      if (im && im.complete && im.naturalWidth) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(im, 25, 0, 50, 50, 49, 4, 13, 13); c.imageSmoothingEnabled = false; }
     } else if (tv.kind !== 'jail') {
       // A window: day or night by Torn time.
       c.fillStyle = '#8b6a45'; c.fillRect(3, 5, 14, 13);
@@ -1590,7 +1632,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (flyPose(s, t, tv)) {
       // Flying: the trail streams out behind, then the cat, bobbing.
       const by = FLY_Y + Math.round(Math.sin(t / 160) * 1.5);
-      drawTrail(c, t, FLY_X + 1, by + 3, s.trail || 'rainbow', s.trailColor, shellColors()[1]);
+      drawTrail(c, t, FLY_X + 1, by + 2, s.trail || 'rainbow', s.trailColor, shellColors()[1]);
       drawFlyer(c, FLY_X, by, L, t, s.flyBody || 'xanax');
     } else {
       // A playdate: the visitor sits on the right, your cat moves over to the left.
@@ -1831,11 +1873,11 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       // Flying body: the Torn item he rides on when you fly (kept with the cat, so on every device).
       body.appendChild(el('div', 'slot', 'Flying body'));
       const fb = el('div', 'trails');
-      const curB = s.flyBody || 'xanax';
+      const curB = s.flyBody === 'cash' ? 'donator' : s.flyBody || 'xanax';
       for (const [id, label] of FLY_BODY_NAMES) {
         const b = el('button', `trail${curB === id ? ' on' : ''}`);
         b.title = label;
-        const bc = el('canvas'); bc.width = 36; bc.height = 22;
+        const bc = el('canvas'); bc.width = 36; bc.height = 22; bc.style.setProperty('--ar', '36 / 22');
         const x3 = bc.getContext('2d');
         x3.fillStyle = '#7fc3ef'; x3.fillRect(0, 0, 36, 22);
         drawFlyer(x3, 10, 2, { coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', eyes: 'open' }, 0, id);
@@ -1851,7 +1893,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       for (const [id, label] of TRAILS) {
         const b = el(id === 'custom' ? 'label' : 'button', `trail${curT === id ? ' on' : ''}`);
         b.title = label;
-        const tc = el('canvas'); tc.width = 30; tc.height = 9;
+        const tc = el('canvas'); tc.width = 30; tc.height = 11;
         const x2 = tc.getContext('2d');
         x2.fillStyle = '#7fc3ef'; x2.fillRect(0, 0, 30, 9);
         drawTrail(x2, 0, 29, 1, id, s.trailColor, shellColors()[1]);
@@ -1883,16 +1925,16 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     } else if (sheetTab === 'friends') {
       renderFriends(body);
     } else if (sheetTab === 'album') {
-      const n = COUNTRIES.filter(c => s.souvenirs[c]).length;
-      body.appendChild(el('div', 'slot', `Souvenirs ${n}/${COUNTRIES.length}`));
+      const all = COUNTRIES.flatMap(c => (SOUVENIR_ITEMS[c] || []).map(([id, name]) => ({ id, name, c })));
+      const n = all.filter(x => s.items && s.items[x.id]).length;
+      body.appendChild(el('div', 'slot', `Souvenirs ${n}/${all.length}`));
       const g = el('div', 'souv');
-      for (const c of COUNTRIES) {
-        const got = !!s.souvenirs[c];
+      for (const x of all) {
+        const got = !!(s.items && s.items[x.id]);
         const d = el('div', got ? '' : 'no');
-        const sc = el('canvas'); sc.width = 8; sc.height = 8;
-        spr(sc.getContext('2d'), SOUVENIR[c].rows, 0, 0);
-        d.append(sc, document.createTextNode(got ? SOUVENIR[c].name : c));
-        d.title = got ? `${SOUVENIR[c].name}, ${c}` : c;
+        const im = el('img'); im.src = itemImg(x.id); im.alt = ''; im.loading = 'lazy';
+        d.append(im, document.createTextNode(got ? x.name : x.c));
+        d.title = `${x.name} · ${x.c}${got ? '' : ' (not yet)'}`;
         g.appendChild(d);
       }
       body.appendChild(g);
@@ -1925,7 +1967,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         `Pilot cap: after 10 flights together (${Math.min(10, C.flights)} so far).`,
       ]);
       howTo('souv', 'How souvenirs work', [
-        `Land in a country with ${petName(s)} to collect its souvenir (the first visit only).`,
+        `Land in a country with ${petName(s)}: the first time you get its Torn flower, then a plushie on each trip after (Hawaii and Japan only have a flower).`,
         'Needs Torn status on (Settings) and a Torn page open while you\'re abroad.',
       ]);
     } else {
