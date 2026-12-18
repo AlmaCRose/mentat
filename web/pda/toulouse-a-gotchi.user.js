@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.3
+// @version      1.0.4
 // @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to your faction's Mentat server it's the same cat on all your devices and can have playdates with faction mates' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -1464,6 +1464,8 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   // ---- Drawing ----
   const CX = 16, CY = 10;
   const FLY_X = 23, FLY_Y = 14;
+  // Chain warnings (shout, scream, panic) only for a chain above 10 hits (the user's rule, 2026-12-18).
+  const warnChain = ch => !!ch && ch.n > 10;
   let previewFly = 0;
   const flyPose = (s, t, tv) => tv.kind === 'flying' && !s.asleep && !game;
   function faceFor(s, t, tv) {
@@ -1479,7 +1481,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (tv.kind === 'hospital') { L.over.bandage = true; if (!s.asleep) L.eyes = 'sad'; }
     if (tv.kind === 'jail' && !s.asleep && m !== 'sick') { L.eyes = 'grumpy'; L.mouth = 'flat'; }
     if (tv.kind === 'flying') { L.over.pillow = true; }
-    if (tv.chain && !s.asleep) { L.over.flag = true; if (tv.chain.left < 60 * SEC) { L.eyes = 'wide'; L.mouth = 'o'; L.over.sweat = true; } }
+    if (tv.chain && !s.asleep) { L.over.flag = true; if (warnChain(tv.chain) && tv.chain.left < 60 * SEC) { L.eyes = 'wide'; L.mouth = 'o'; L.over.sweat = true; } }
     if (t < screamUntil && !s.asleep) { L.eyes = 'yell'; L.mouth = 'scream'; L.blush = false; L.over.sweat = false; }
     if (!s.asleep && L.eyes === 'open') {
       if (t < blinkUntil) L.eyes = 'blink';
@@ -1740,7 +1742,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (tv.kind === 'abroad') chip(`In ${tv.place || 'a foreign country'}`);
     if (tv.kind === 'hospital') chip(`Hospital${tv.left ? ` · ${dur(tv.left)}` : ''}`);
     if (tv.kind === 'jail') chip(`Jail${tv.left ? ` · ${dur(tv.left)}` : ''}`);
-    if (tv.chain) chip(`Chain ${tv.chain.n.toLocaleString()} · ${mmss(tv.chain.left)}`, null, tv.chain.left < 60 * SEC).dataset.chain = '1';
+    if (tv.chain) chip(`Chain ${tv.chain.n.toLocaleString()} · ${mmss(tv.chain.left)}`, null, warnChain(tv.chain) && tv.chain.left < 60 * SEC).dataset.chain = '1';
     if (tv.energy && tv.energy.max && tv.energy.cur >= tv.energy.max) chip('Energy full', 'https://www.torn.com/gym.php');
     if (tv.nerve && tv.nerve.max && tv.nerve.cur >= tv.nerve.max) chip('Nerve full', 'https://www.torn.com/page.php?sid=crimes');
     // Playdates: a choice to make, invites waiting, the visitor here now.
@@ -2210,7 +2212,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         if (ui.open && t > nextIdleAnim && (!anim || t > anim.until) && !sheet.classList.contains('on')) { idleAnim(t); nextIdleAnim = t + (guestShown(t) ? 10 * SEC + Math.random() * 12 * SEC : 25 * SEC + Math.random() * 35 * SEC); }
       }
       const tvp = tornView(t);
-      if (tvp.chain && tvp.chain.left < 60 * SEC && panicFor !== tvp.chain.n) { panicFor = tvp.chain.n; say(pick(LINES.panic), 5000, true); }
+      if (warnChain(tvp.chain) && tvp.chain.left < 60 * SEC && panicFor !== tvp.chain.n) { panicFor = tvp.chain.n; say(pick(LINES.panic), 5000, true); }
       if (sayUntil && t > sayUntil) { sayBox.className = 'say'; sayUntil = 0; }
       if (t - lastMRead > 2 * SEC) { lastMRead = t; readMChain(); } // the War board in another tab
       // The chain chip counts down every second (and appears or goes as soon as the chain does).
@@ -2219,11 +2221,11 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         const ch = tornView(t).chain;
         const cc = chips.querySelector('[data-chain]');
         if (!!cc !== !!ch) render();
-        else if (cc) { cc.textContent = `Chain ${ch.n.toLocaleString()} · ${mmss(ch.left)}`; cc.classList.toggle('warn', ch.left < 60 * SEC); }
+        else if (cc) { cc.textContent = `Chain ${ch.n.toLocaleString()} · ${mmss(ch.left)}`; cc.classList.toggle('warn', warnChain(ch) && ch.left < 60 * SEC); }
       }
       // The chain shout: at 1:30 or less on the chain timer, now and every 15 s while it stays there.
       const tvc = tornView(t);
-      if (ui.chainShout !== false && tvc.chain && tvc.chain.left > 0 && tvc.chain.left <= 90 * SEC) {
+      if (ui.chainShout !== false && warnChain(tvc.chain) && tvc.chain.left > 0 && tvc.chain.left <= 90 * SEC) {
         if (t >= nextShout) {
           showShout(t); nextShout = t + 15 * SEC;
           // The face with the shout (the user's request, 2026-12-18): the scream, as long as the bubble shows.
@@ -2231,7 +2233,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         }
       } else nextShout = 0;
       // The chain scream: at 1:00 or less, now and every 15 s while it stays there.
-      if (ui.chainScream !== false && tvc.chain && tvc.chain.left > 0 && tvc.chain.left <= 60 * SEC && !S.asleep) {
+      if (ui.chainScream !== false && warnChain(tvc.chain) && tvc.chain.left > 0 && tvc.chain.left <= 60 * SEC && !S.asleep) {
         if (t >= nextScream) { screamAt = t; screamUntil = t + SCREAM_MS; nextScream = t + 15 * SEC; say('AAAAAAAAAAAA!!!', 2400, true); }
       } else nextScream = 0;
       if (shoutUntil && t > shoutUntil) { shout.className = 'shout out'; shoutUntil = 0; setTimeout(() => { if (!shoutUntil) shout.className = 'shout'; }, 380); }
@@ -2239,7 +2241,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         const tv = tornView(t);
         const m = mood(S);
         const gvl = guestShown(t);
-        const pool = gvl && !S.asleep && !tv.chain ? VISIT_LINES.map(l => l.split('{n}').join(gvl.other.name)) : tv.chain ? (tv.chain.left < 60 * SEC ? LINES.panic : LINES.chain) : tv.kind && LINES[tv.kind] && !S.asleep ? LINES[tv.kind] : LINES[m];
+        const pool = gvl && !S.asleep && !tv.chain ? VISIT_LINES.map(l => l.split('{n}').join(gvl.other.name)) : tv.chain ? (warnChain(tv.chain) && tv.chain.left < 60 * SEC ? LINES.panic : LINES.chain) : tv.kind && LINES[tv.kind] && !S.asleep ? LINES[tv.kind] : LINES[m];
         say(pick(pool), 4000);
       }
       draw();
