@@ -50,6 +50,7 @@ const { MuggerFeature } = require('./features/mugger');
 const { MuggerDb } = require('./features/muggerdb');
 const { RacingFeature } = require('./features/racing');
 const { GymFeature } = require('./features/gym');
+const { BountiesFeature } = require('./features/bounties');
 const { SETTABLE, OVERRIDE_PATH, TAB_LAYOUT_DEFAULTS, LIGHT_THEMES, num } = require('./schema');
 
 function createCore(host) {
@@ -112,9 +113,9 @@ function createCore(host) {
   const { activity, archive } = host;
   const research = new ResearchFeature({ api, store, dataDir, war, activity, archive });
   const scout = new ScoutFeature({ api, store, dataDir, war, activity, archive, research, local: !!host.scoutLocal });
-  war.statsWanted = () => research.tracked().length > 0;
+  war.statsWanted = () => research.tracked().length > 0 || viewing('bounties'); // Bounties: the stat cap
   // FFScouter estimates for your targets and for the enemy faction on the War tab.
-  const ffscouter = new FFScouterFeature({ store, dataDir, getTargetIds: () => [...new Set([...Object.keys(store.get('targets.list') || {}).map(Number), ...war.enemyIds(), ...research.memberIds(), ...mugger.ffIds()])] });
+  const ffscouter = new FFScouterFeature({ store, dataDir, getTargetIds: () => [...new Set([...Object.keys(store.get('targets.list') || {}).map(Number), ...war.enemyIds(), ...research.memberIds(), ...mugger.ffIds(), ...bounties.ffIds()])] });
   let enemyKey = '';
   war.on('state', () => {
     const k = war.enemyIds().join(',');
@@ -167,6 +168,19 @@ function createCore(host) {
   const racing = new RacingFeature({ api, user, dataDir });
   // Gym tab: weekly gains and happy jumps from your daily personal-stat snapshots (read once, kept here).
   const gym = new GymFeature({ api, user, dataDir });
+  // Bounties tab: Torn's bounty list with each target's status (reads only while the tab is on show).
+  const bounties = new BountiesFeature({ api, store, dataDir, viewing });
+  bounties.meId = () => (user.state && user.state.data && user.state.data.me && user.state.data.me.id) || 0;
+  bounties.ownFaction = () => (war.state.own && war.state.own.id) || 0;
+  bounties.on('profile', (id, d) => avatars.put(id, d && d.profile_image));
+  bounties.on('list', () => ffscouter.refreshSoon());
+  // Linked to the faction's Mentat server: the shared bounty pool (server/bounties.js).
+  bounties.serverOn = () => sync.mode() === 'server' && sync.signedIn();
+  bounties.server = async (method, p, body = null) => {
+    const r = await sync.call(method, p, method === 'POST' ? body || {} : null);
+    if (r.status !== 200) throw new Error((r.json && r.json.error) || `Server ${r.status}`);
+    return r.json;
+  };
   mugger.activeUrl = () => (host.activeUrl ? host.activeUrl() || '' : ''); // the profile scan: the Torn browser's page
   mugger.ffStat = id => ffscouter.stats()[id] || null; // People page rows: estimated stats
   mugger.warTotal = () => { const s = war.state && war.state.myStats; return (s && !s.denied && s.total) || 0; }; // and yours, to colour them
@@ -302,7 +316,7 @@ function createCore(host) {
       host.notify(title, body, 'https://ffscouter.com/premium', { ...urgentOpts(), repeat: 0 });
     },
   };
-  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
+  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, bounties, sync, ...(host.extraFeatures || {}) };
 
   // Settings changed on another device (from the Mentat server).
   function applySynced(changed) {
@@ -353,6 +367,7 @@ function createCore(host) {
       travel: travelSettings, market: marketSettings,
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
+      bounties: store.get('bounties'),
       alerts: { volume: store.get('alerts.volume') },
       calendar: { remind: store.get('calendar.remind'), tornAlerts: store.get('calendar.tornAlerts') },
       ...(host.publicExtra ? host.publicExtra() : {}),
@@ -380,6 +395,7 @@ function createCore(host) {
       if (p.startsWith('planner.')) planner.emit('state');
       if (p === 'ui.avatars') avatars.emit('state');
       if (p.startsWith('mugger.')) { mugger.pool = null; mugger.emitSoon(); }
+      if (p.startsWith('bounties.')) bounties.emitSoon();
     }
     if (host.onSetting) host.onSetting(p, value);
     send('settings', publicSettings());
@@ -458,6 +474,9 @@ function createCore(host) {
     // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
     'race.data': force => racing.data(!!force),
     'gym.data': () => gym.data(),
+    'bounties.focus': (ids, eligible, maybe) => bounties.setFocus(ids, eligible, maybe),
+    'bounties.check': id => { bounties.checkNow(id); bounties.emitSoon(); },
+    'bounties.refresh': () => { bounties.refresh(); bounties.emitSoon(); },
     'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
     'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
     'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
@@ -573,7 +592,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym, bounties]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();
@@ -583,7 +602,7 @@ function createCore(host) {
 
   return {
     api, features, commands, publicSettings, setSetting, applySynced, flushAll, stop,
-    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, sync, history, cache, premiumReminder,
+    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, bounties, sync, history, cache, premiumReminder,
   };
 }
 

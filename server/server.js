@@ -60,6 +60,7 @@ const { WarTrack } = require('./wartrack');
 const { EnergyShare } = require('./energy');
 const { WarEnergy } = require('./warenergy');
 const { MugLog } = require('./mugs');
+const { BountyPool } = require('./bounties');
 const { LiveAttacks } = require('./liveattacks');
 const { FactionFeed } = require('./factionfeed');
 const { MedDeals } = require('./meddeals');
@@ -95,7 +96,7 @@ const APP_DIR = path.join(WEB_DIR, 'app'); // the web app's own files (mentat-co
 // Userscript routes that Torn's pages may call directly (see corsOrigins): the war board's and Mugger's.
 // Deal finder (mentat-deals): its alert rules (settings, the 'market.dealAlerts' unit only), price
 // history cut-offs and the scripts' versions. OC manager (mentat-oc): leadership access, the OCs, their history.
-const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|settings|deals\/(history|typical)|scripts|pets\/(state|me|invite|answer|end|save)|lead\/(access|oc|oc\/history))$/;
+const CORS_ROUTES = /^(login|me|logout|war\/(board|queue|claims|energy|meddeal|help)|mugger\/(traders|player|players|mugs|mugs\/me|mugs\/share|mugs\/summary)|bounties|settings|deals\/(history|typical)|scripts|pets\/(state|me|invite|answer|end|save)|lead\/(access|oc|oc\/history))$/;
 // The Mentat userscripts in web/pda (mentat-war, mentat-mugger, …): their update check files and versions.
 const scriptFile = name => path.join(WEB_DIR, 'pda', `${name}.user.js`);
 // A userscript's .meta.js: just its header (managers like Userscripts on iPad/iPhone read updates from
@@ -549,6 +550,8 @@ async function run(file) {
   const energy = new EnergyShare({ dataDir: cfg.dataDir });
   // Members' mugs (opt-in in Mugger; see mugs.js).
   const mugs = new MugLog({ dataDir: cfg.dataDir, log });
+  // Members' shared bounty statuses (Bounties tab, Bounty Hunter; see bounties.js).
+  const bountyPool = new BountyPool({ dataDir: cfg.dataDir });
   // Each side's hits since the ranked war began, for the board's energy estimate (warenergy.js).
   const warEnergy = new WarEnergy({ dataDir: cfg.dataDir, api, log });
   // Med deals flagged on enemies (meddeals.js): anyone sets their own, chain leads and admins clear any.
@@ -973,6 +976,7 @@ async function run(file) {
     queue.flush();
     energy.flush();
     mugs.flush();
+    bountyPool.flush();
     warEnergy.flush();
     medDeals.flush();
     try { warreport.flush(); ffsShared.flush(); avatars.db.flush(); } catch (e) { /* next time */ }
@@ -1086,7 +1090,7 @@ async function run(file) {
     if (at < 0) {
       res.removeHeader('Cache-Control');
       // The userscripts' update check files (/pda/mentat-war.meta.js, /pda/mentat-mugger.meta.js).
-      const meta = /^\/pda\/(mentat-[a-z]+|toulouse-a-gotchi)\.meta\.js$/.exec(url.pathname);
+      const meta = /^\/pda\/(mentat-[a-z]+|toulouse-a-gotchi|bounty-hunter)\.meta\.js$/.exec(url.pathname);
       if (meta) return serveScriptMeta(req, res, meta[1], cfg.publicUrl);
       // Published war payouts (leadership tools): /payout/<warId>-<sig>, read-only, no sign-in.
       const pay = /^\/payout\/(\d{1,12})-([\w-]{12})\/?$/.exec(url.pathname);
@@ -1345,7 +1349,7 @@ async function run(file) {
     // The Mentat userscripts' newest versions (the Deal finder and the Mentat hub show updates).
     if (route === 'scripts' && req.method === 'GET') {
       const out = {};
-      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-oc', 'mentat-all', 'toulouse-a-gotchi']) out[n] = scriptVersion(n);
+      for (const n of ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-oc', 'mentat-all', 'toulouse-a-gotchi', 'bounty-hunter']) out[n] = scriptVersion(n);
       return send(req, res, 200, out);
     }
 
@@ -1388,6 +1392,19 @@ async function run(file) {
     // database (no Torn API here: the script looks players up with each member's OWN key, the user's
     // rule 2026-11-24). ?country=Japan&min=100000&n=60; a pasted People list adds &ids=1,2 (their rows as
     // `extra` when not among the best) and &names=a,b (trader names -> ids, as `named`).
+    // The shared bounty pool (bounties.js): members' linked devices send the bounty list and the
+    // statuses they read with their own keys, and pull everyone else's.
+    if (route === 'bounties') {
+      if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key.' });
+      try {
+        if (req.method === 'GET') return send(req, res, 200, bountyPool.get(Number(url.searchParams.get('since'))));
+        if (req.method === 'POST') return send(req, res, 200, bountyPool.post(who.pid, await readBody(req)));
+      } catch (e) {
+        return send(req, res, e.status || 500, { error: e.status ? e.message : 'That failed. Try again.' });
+      }
+      return send(req, res, 405, { error: 'GET or POST' });
+    }
+
     // The faction's mug log (mugs.js): members who opt in share their mugs; any member can read it.
     if (route.startsWith('mugger/mugs')) {
       if (!who.pid) return send(req, res, 400, { error: 'Sign in with your API key to use Mugger.' });

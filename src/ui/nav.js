@@ -8,7 +8,7 @@
 // tab in a later version, say) goes back to its default place.
 
 // Default order (the user's choice, 2026-11-18).
-const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['faction', 'My Faction'], ['war', 'War'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['gym', 'Gym'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['racing', 'Racing'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
+const NAV_PANELS = [['overview', 'Overview'], ['chain', 'Chain'], ['targets', 'Targets'], ['mugger', 'Mugger'], ['bounties', 'Bounties'], ['faction', 'My Faction'], ['war', 'War'], ['research', 'Oppo Research'], ['market', 'Market'], ['travel', 'Travel'], ['planner', 'Planner'], ['gym', 'Gym'], ['calendar', 'Calendar'], ['casino', 'Casino'], ['racing', 'Racing'], ['leadership', 'Leadership'], ['alerts', 'Alerts'], ['settings', 'Settings']];
 // The War board tab is gone (2026-12-06): the board is on the War page; saved 'warboard' means War.
 // Sub-tabs. `pref` remembers the one last open when they sit under their tab.
 const NAV_SUBS = {
@@ -202,7 +202,7 @@ function navReset() { cmd('settings.set', 'ui.nav', { order: [], sub: {}, hidden
 
 // Condensed tabs (ui.condensed): no profile pictures, faction tags or banners in that tab, with
 // tighter rows. Only the tabs that show pictures offer it; a sub-tab condenses its whole tab.
-const PICTURE_TABS = ['overview', 'chain', 'targets', 'mugger', 'research', 'faction', 'war'];
+const PICTURE_TABS = ['overview', 'chain', 'targets', 'mugger', 'bounties', 'research', 'faction', 'war'];
 const condensedTabs = () => (S.settings && S.settings.ui && Array.isArray(S.settings.ui.condensed) ? S.settings.ui.condensed : []);
 function setCondensed(tab, on) {
   if (!PICTURE_TABS.includes(tab)) return;

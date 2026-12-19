@@ -191,6 +191,7 @@ function showPanel(entry) {
   if (name === 'casino') renderCasino();
   if (name === 'racing') renderRacing();
   if (name === 'gym') renderGym();
+  if (name === 'bounties') renderBounties();
   if (name === 'planner') renderPlanner();
   if (name === 'mugger') renderMugger();
   if (name === 'war') renderWar();
@@ -1393,6 +1394,7 @@ let lastCatalogAt = 0;
 const RENDER = {
   user: () => { renderOverview(); renderSafe('planner', renderPlanner); renderTargets(); }, // Abroad: where you are
   mugger: () => renderSafe('mugger', renderMugger),
+  bounties: () => renderBounties(),
   chain: () => { renderChain(); renderSafe('war', renderWar); },
   targets: renderTargets,
   travel: () => { renderSafe('travel', renderTravel); renderSafe('planner', renderPlanner); },
@@ -1414,12 +1416,12 @@ const RENDER = {
   leadership: () => { renderNav(); renderSafe('leadership', renderLeadership); },
   calendar: () => renderSafe('calendar', renderCalendar),
   bazaar: () => loadBazaar().then(() => { renderSafe('market', renderMarket); renderSafe('travel', renderTravel); renderItemModal(); }),
-  ffscouter: () => { renderTargets(); renderFFSAccount(); renderSafe('mugger', renderMugger); renderSafe('war', renderWar); renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
+  ffscouter: () => { renderTargets(); renderFFSAccount(); renderSafe('mugger', renderMugger); renderBounties(); renderSafe('war', renderWar); renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
   research: () => { renderSafe('research', renderResearch); renderSafe('faction', renderFaction); },
   scout: () => renderSafe('research', renderResearch),
   alerts: () => { renderSafe('alerts', renderAlerts); refreshRestockAlerts(); },
   casino: () => renderSafe('casino', renderCasino),
-  war: () => { renderSafe('war', renderWar); updateStackNag(); },
+  war: () => { renderSafe('war', renderWar); updateStackNag(); renderBounties(); }, // Bounties: your stats for the cap
   claims: () => renderSafe('war', renderWar),
   warreport: () => renderWarReport(), // building progress
   sync: () => { renderSync(); renderGate(); renderMembers(); renderAccountButton(); },
@@ -1569,6 +1571,7 @@ app.on('chatwin', c => {
   initCasino();
   initRacing();
   initGym();
+  initBounties();
   initPlanner();
   initItemModal();
   initAlerts();

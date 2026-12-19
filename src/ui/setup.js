@@ -13,6 +13,7 @@ const SETUP_TAB_NOTES = {
   chain: 'Chain timer, with alerts before it drops',
   targets: 'Your target list: who is out of hospital',
   mugger: 'Mug targets abroad: cash on hand, mug take, the fight',
+  bounties: 'Every bounty, sortable, with players in hospital left out',
   faction: "Your faction's members, activity and war record",
   war: 'Ranked wars live: the score and enemies coming out',
   research: 'Oppo research on enemy factions, war reports, scouting',

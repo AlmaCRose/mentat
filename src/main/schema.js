@@ -108,10 +108,10 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'bounties', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', bounties: 'Bounties', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
   'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:oc': 'OC manager', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
@@ -129,6 +129,7 @@ const TAB_LAYOUT_DEFAULTS = {
   calendar: { align: 'center', width: 'full' },
   racing: { align: 'center', width: 'wide' },
   gym: { align: 'center', width: 'wide' },
+  bounties: { align: 'center', width: 'full' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;
@@ -163,6 +164,10 @@ SETTABLE['planner.days'] = num(1, 60);
 // how many traders to check during a trip, its share of your API calls per minute, your Masterful
 // Looting level ('auto' = from your merits) and your weapon's Plunder bonus (%). This device only.
 DEFAULTS.mugger = { location: 'auto', minCost: 100000, pool: 60, rate: 40, here: 1, market: 5, looting: 'auto', plunder: 0, profileScan: true, sweep: false };
+// Bounties tab (features/bounties.js): target status reads a minute while the tab is open. This device only.
+DEFAULTS.bounties = { rate: 20, share: true };
+SETTABLE['bounties.rate'] = v => [10, 20, 30, 40].includes(v);
+SETTABLE['bounties.share'] = v => typeof v === 'boolean'; // signed in to a Mentat server: share statuses with members (server/bounties.js)
 SETTABLE['mugger.sweep'] = v => typeof v === 'boolean'; // background checks while abroad (off: the People page's Scan)
 SETTABLE['mugger.profileScan'] = v => typeof v === 'boolean'; // scan the profile open in the Torn browser
 SETTABLE['mugger.location'] = v => typeof v === 'string' && /^(auto|Mexico|Cayman Islands|Canada|Hawaii|United Kingdom|Argentina|Switzerland|Japan|China|UAE|South Africa)$/.test(v);

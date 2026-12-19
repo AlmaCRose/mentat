@@ -9,6 +9,7 @@ const MAIN = path.join(ROOT, 'src', 'main');
 const MODULES = [
   'core.js', 'schema.js', 'store.js', 'api.js', 'history.js', 'restock.js', 'syncmerge.js', 'sync.js', 'pages.js',
   ...fs.readdirSync(path.join(MAIN, 'features')).filter(f => f.endsWith('.js')).map(f => `features/${f}`),
+  '../ui/bounty-math.js', // shared with the page and the Bounty Hunter userscript
 ];
 const BUILTINS = ['fs', 'path', 'events', 'electron', 'zlib', 'util'];
 
@@ -44,7 +45,7 @@ function load(id) {
     if (BUILTIN[name]) return BUILTIN[name];
     const parts = (dir ? dir.split('/') : []).concat(name.split('/'));
     const out = [];
-    for (const p of parts) { if (p === '.' || !p) continue; if (p === '..') out.pop(); else out.push(p); }
+    for (const p of parts) { if (p === '.' || !p) continue; if (p === '..' && out.length && out[out.length - 1] !== '..') out.pop(); else out.push(p); }
     return load(out.join('/') + '.js');
   };
   DEFS[id].call(module.exports, module, module.exports, req);

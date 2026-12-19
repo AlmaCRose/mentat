@@ -10,13 +10,17 @@ const path = require('path');
 const PDA = path.join(__dirname, '..', 'web', 'pda');
 // Mentat bubbles is shelved (2026-12-04, shelved/bubbles): Torn PDA already shows most of it.
 const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', 'mentat-oc'];
+// Standalone scripts (Bounty Hunter, 2026-12-19): shared code copied in and versions checked, but no
+// Mentat hub and not part of the all-in-one (they work without Mentat).
+const STANDALONE = ['bounty-hunter'];
 const ALL = 'mentat-all';
 const HUB_RE = /^ *\/\/ ==MentatHub==[\s\S]*?^ *\/\/ ==\/MentatHub==\n/m;
 const HEAD_RE = /^\/\/ ==UserScript==\n[\s\S]*?^\/\/ ==\/UserScript==\n/m;
 // Shared code from the app copied into a script between marker lines (the Racing script's racing maths,
 // src/ui/racing-math.js, so the box on Torn's racing page says what the app says).
 // The OC manager script's flags and suggestions: src/ui/oc-math.js, the app's own.
-const SHARED = [{ name: 'RacingMath', file: path.join(__dirname, '..', 'src', 'ui', 'racing-math.js') }, { name: 'OcMath', file: path.join(__dirname, '..', 'src', 'ui', 'oc-math.js') }];
+// Bounty Hunter's sorting, filters and check order: src/ui/bounty-math.js (Mentat's Bounties tab too).
+const SHARED = [{ name: 'RacingMath', file: path.join(__dirname, '..', 'src', 'ui', 'racing-math.js') }, { name: 'OcMath', file: path.join(__dirname, '..', 'src', 'ui', 'oc-math.js') }, { name: 'BountyMath', file: path.join(__dirname, '..', 'src', 'ui', 'bounty-math.js') }];
 const sharedRe = name => new RegExp(`^ *\\/\\/ ==${name}==[^\\n]*\\n[\\s\\S]*?^ *\\/\\/ ==\\/${name}==\\n`, 'm');
 function sharedBlock({ name, file }) {
   const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/^'use strict';\n/, '');
@@ -59,6 +63,27 @@ function build({ check = false } = {}) {
     parts.push({ name, title: meta('name')[0], version: meta('version')[0], grants: meta('grant'), connects: meta('connect'), body: out.slice(head.index + head[0].length).replace(HUB_RE, '') });
   }
 
+  for (const name of STANDALONE) {
+    const file = path.join(PDA, `${name}.user.js`);
+    const src = read(file);
+    const sv = /^\/\/ @version\s+([\d.]+)/m.exec(src);
+    const sc = /^ {2}const VERSION = '([\d.]+)';/m.exec(src);
+    if (!sv || !sc || sv[1] !== sc[1]) throw new Error(`${name}.user.js: @version (${sv ? sv[1] : 'none'}) and const VERSION (${sc ? sc[1] : 'none'}) must match`);
+    let out = src;
+    for (const sh of SHARED) if (sharedRe(sh.name).test(out)) out = out.replace(sharedRe(sh.name), () => sharedBlock(sh));
+    if (out !== src) {
+      // The shared code changed: a new version, so script managers and Torn PDA see an update. A first
+      // fill (an empty block, as written) keeps the version.
+      const empty = /^ *\/\/ ==(\w+)==[^\n]*\n *\/\/ ==\/\1==\n/m.test(src);
+      if (!empty) {
+        const next = sv[1].replace(/(\d+)$/, n => String(Number(n) + 1));
+        out = out.replace(/^(\/\/ @version\s+)[\d.]+/m, `$1${next}`).replace(/^( {2}const VERSION = ')[\d.]+(';)/m, `$1${next}$2`);
+      }
+      changed.push(`${name}.user.js`);
+      if (!check) fs.writeFileSync(file, out);
+    }
+  }
+
   const uniq = a => [...new Set(a)];
   const body = `
 // Built by scripts/pda-build.js from ${TOOLS.map(n => `${n}.user.js`).join(', ')} and hub.js; don't edit.
@@ -98,7 +123,7 @@ ${uniq(['mentat.example.com', ...parts.flatMap(p => p.connects)]).map(c => `// @
   return { changed, version, tools: parts.map(p => `${p.title} ${p.version}`) };
 }
 
-module.exports = { build, TOOLS };
+module.exports = { build, TOOLS, STANDALONE };
 if (require.main === module) {
   const check = process.argv.includes('--check');
   const r = build({ check });

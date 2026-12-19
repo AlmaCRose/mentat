@@ -1166,3 +1166,12 @@ details.rc-tips ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px;
 .gy-label { fill: var(--text); font-size: 10px; font-variant-numeric: tabular-nums; }
 .gy-ring { fill: none; stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
 tr.gy-jump td:first-child { box-shadow: inset 3px 0 0 var(--happy); }
+
+/* Bounties tab */
+.bt-chips button.on { background: var(--accent-2); color: var(--on-accent); border-color: transparent; }
+.bt-table td { vertical-align: middle; }
+.bt-table td.bt-reason { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-table tr.bt-down td { opacity: .6; }
+.bt-act { display: flex; gap: 4px; }
+.bt-act button { padding: 1px 8px; font-size: 12px; }
+.bt-bar label[hidden] { display: none; }

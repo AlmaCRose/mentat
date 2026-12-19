@@ -226,6 +226,7 @@ const { MuggerFeature } = require('./features/mugger');
 const { MuggerDb } = require('./features/muggerdb');
 const { RacingFeature } = require('./features/racing');
 const { GymFeature } = require('./features/gym');
+const { BountiesFeature } = require('./features/bounties');
 const { SETTABLE, OVERRIDE_PATH, TAB_LAYOUT_DEFAULTS, LIGHT_THEMES, num } = require('./schema');
 
 function createCore(host) {
@@ -288,9 +289,9 @@ function createCore(host) {
   const { activity, archive } = host;
   const research = new ResearchFeature({ api, store, dataDir, war, activity, archive });
   const scout = new ScoutFeature({ api, store, dataDir, war, activity, archive, research, local: !!host.scoutLocal });
-  war.statsWanted = () => research.tracked().length > 0;
+  war.statsWanted = () => research.tracked().length > 0 || viewing('bounties'); // Bounties: the stat cap
   // FFScouter estimates for your targets and for the enemy faction on the War tab.
-  const ffscouter = new FFScouterFeature({ store, dataDir, getTargetIds: () => [...new Set([...Object.keys(store.get('targets.list') || {}).map(Number), ...war.enemyIds(), ...research.memberIds(), ...mugger.ffIds()])] });
+  const ffscouter = new FFScouterFeature({ store, dataDir, getTargetIds: () => [...new Set([...Object.keys(store.get('targets.list') || {}).map(Number), ...war.enemyIds(), ...research.memberIds(), ...mugger.ffIds(), ...bounties.ffIds()])] });
   let enemyKey = '';
   war.on('state', () => {
     const k = war.enemyIds().join(',');
@@ -343,6 +344,19 @@ function createCore(host) {
   const racing = new RacingFeature({ api, user, dataDir });
   // Gym tab: weekly gains and happy jumps from your daily personal-stat snapshots (read once, kept here).
   const gym = new GymFeature({ api, user, dataDir });
+  // Bounties tab: Torn's bounty list with each target's status (reads only while the tab is on show).
+  const bounties = new BountiesFeature({ api, store, dataDir, viewing });
+  bounties.meId = () => (user.state && user.state.data && user.state.data.me && user.state.data.me.id) || 0;
+  bounties.ownFaction = () => (war.state.own && war.state.own.id) || 0;
+  bounties.on('profile', (id, d) => avatars.put(id, d && d.profile_image));
+  bounties.on('list', () => ffscouter.refreshSoon());
+  // Linked to the faction's Mentat server: the shared bounty pool (server/bounties.js).
+  bounties.serverOn = () => sync.mode() === 'server' && sync.signedIn();
+  bounties.server = async (method, p, body = null) => {
+    const r = await sync.call(method, p, method === 'POST' ? body || {} : null);
+    if (r.status !== 200) throw new Error((r.json && r.json.error) || `Server ${r.status}`);
+    return r.json;
+  };
   mugger.activeUrl = () => (host.activeUrl ? host.activeUrl() || '' : ''); // the profile scan: the Torn browser's page
   mugger.ffStat = id => ffscouter.stats()[id] || null; // People page rows: estimated stats
   mugger.warTotal = () => { const s = war.state && war.state.myStats; return (s && !s.denied && s.total) || 0; }; // and yours, to colour them
@@ -478,7 +492,7 @@ function createCore(host) {
       host.notify(title, body, 'https://ffscouter.com/premium', { ...urgentOpts(), repeat: 0 });
     },
   };
-  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, sync, ...(host.extraFeatures || {}) };
+  const features = { user, chain, research, scout, war, claims, warreport, leadership, calendar, targets, market, deals, travel, bazaar, ffscouter, alerts, casino, planner, avatars, mugger, bounties, sync, ...(host.extraFeatures || {}) };
 
   // Settings changed on another device (from the Mentat server).
   function applySynced(changed) {
@@ -529,6 +543,7 @@ function createCore(host) {
       travel: travelSettings, market: marketSettings,
       ffscouter: { intervalHours: store.get('ffscouter.intervalHours') },
       mugger: store.get('mugger'),
+      bounties: store.get('bounties'),
       alerts: { volume: store.get('alerts.volume') },
       calendar: { remind: store.get('calendar.remind'), tornAlerts: store.get('calendar.tornAlerts') },
       ...(host.publicExtra ? host.publicExtra() : {}),
@@ -556,6 +571,7 @@ function createCore(host) {
       if (p.startsWith('planner.')) planner.emit('state');
       if (p === 'ui.avatars') avatars.emit('state');
       if (p.startsWith('mugger.')) { mugger.pool = null; mugger.emitSoon(); }
+      if (p.startsWith('bounties.')) bounties.emitSoon();
     }
     if (host.onSetting) host.onSetting(p, value);
     send('settings', publicSettings());
@@ -634,6 +650,9 @@ function createCore(host) {
     // Calendar: faction events are changed on the Mentat server (leadership only; RSVPs for everyone).
     'race.data': force => racing.data(!!force),
     'gym.data': () => gym.data(),
+    'bounties.focus': (ids, eligible, maybe) => bounties.setFocus(ids, eligible, maybe),
+    'bounties.check': id => { bounties.checkNow(id); bounties.emitSoon(); },
+    'bounties.refresh': () => { bounties.refresh(); bounties.emitSoon(); },
     'cal.refresh': () => { calendar.refresh(); calendar.emitSoon(); },
     'cal.save': ev => calendar.saveEvent(ev && typeof ev === 'object' ? ev : {}),
     'cal.delete': (id, occ) => calendar.deleteEvent(String(id), Number(occ) || 0),
@@ -749,7 +768,7 @@ function createCore(host) {
 
   // Everything to disk (quitting, or the page going away).
   function flushAll() {
-    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym]) { try { s.flush(); } catch (e) { console.error(e); } }
+    for (const s of [store, cache, history, travel, war, research, scout, warreport, leadership, mugger, muggerDb, racing, gym, bounties]) { try { s.flush(); } catch (e) { console.error(e); } }
     try { if (activity) activity.flush(); if (archive) archive.flush(); } catch (e) { /* best effort */ }
     if (ffscouter.intelDb) ffscouter.intelDb.flush();
     sync.flush();
@@ -759,7 +778,7 @@ function createCore(host) {
 
   return {
     api, features, commands, publicSettings, setSetting, applySynced, flushAll, stop,
-    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, sync, history, cache, premiumReminder,
+    user, chain, targets, market, travel, bazaar, war, research, scout, ffscouter, alerts, casino, mugger, racing, gym, bounties, sync, history, cache, premiumReminder,
   };
 }
 
@@ -877,10 +896,10 @@ const SETTABLE = {
   'chatwin.onTop': bool, 'chatwin.minimizeToBubble': bool, 'chatwin.compact': bool, 'chatwin.hideInBrowser': bool,
 };
 // Per-tab layout: alignment and width of each tab's content (Settings → Appearance).
-const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
+const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'targets', 'mugger', 'bounties', 'travel', 'market', 'planner', 'gym', 'calendar', 'casino', 'racing', 'leadership', 'alerts', 'settings'];
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
-  mugger: 'Mugger', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
+  mugger: 'Mugger', bounties: 'Bounties', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
   'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:oc': 'OC manager', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
@@ -898,6 +917,7 @@ const TAB_LAYOUT_DEFAULTS = {
   calendar: { align: 'center', width: 'full' },
   racing: { align: 'center', width: 'wide' },
   gym: { align: 'center', width: 'wide' },
+  bounties: { align: 'center', width: 'full' },
 };
 DEFAULTS.ui.tabLayout = structuredClone(TAB_LAYOUT_DEFAULTS);
 DEFAULTS.ui.themeAuto = false;
@@ -932,6 +952,10 @@ SETTABLE['planner.days'] = num(1, 60);
 // how many traders to check during a trip, its share of your API calls per minute, your Masterful
 // Looting level ('auto' = from your merits) and your weapon's Plunder bonus (%). This device only.
 DEFAULTS.mugger = { location: 'auto', minCost: 100000, pool: 60, rate: 40, here: 1, market: 5, looting: 'auto', plunder: 0, profileScan: true, sweep: false };
+// Bounties tab (features/bounties.js): target status reads a minute while the tab is open. This device only.
+DEFAULTS.bounties = { rate: 20, share: true };
+SETTABLE['bounties.rate'] = v => [10, 20, 30, 40].includes(v);
+SETTABLE['bounties.share'] = v => typeof v === 'boolean'; // signed in to a Mentat server: share statuses with members (server/bounties.js)
 SETTABLE['mugger.sweep'] = v => typeof v === 'boolean'; // background checks while abroad (off: the People page's Scan)
 SETTABLE['mugger.profileScan'] = v => typeof v === 'boolean'; // scan the profile open in the Torn browser
 SETTABLE['mugger.location'] = v => typeof v === 'string' && /^(auto|Mexico|Cayman Islands|Canada|Hawaii|United Kingdom|Argentina|Switzerland|Japan|China|UAE|South Africa)$/.test(v);
@@ -3243,6 +3267,233 @@ class BazaarFeature extends EventEmitter {
 }
 
 module.exports = { BazaarFeature };
+
+  },
+  "features/bounties.js": function (module, exports, require) {
+'use strict';
+// Bounties tab (the user's request, 2026-12-19): Torn's bounty list, sortable by every column, with
+// each target's status so players in hospital (or jail, flying…) drop off the list by themselves.
+// Maths shared with the Bounty Hunter userscript and the server: ui/bounty-math.js (sources there).
+//
+// Your own key, only while the tab is on show, at most `bounties.rate` profile reads a minute (the
+// shared queue keeps Mentat under Torn's limit anyway). Only players the tab's filters let through are
+// read (the user, 2026-12-19: "only waste API calls on people you can actually fight"): the tab sends
+// `eligible` (FFScouter estimate within your stat cap, level, total…) and `maybe` (no estimate);
+// players whose estimate hasn't arrived yet, or who are over the cap, aren't read at all. Order:
+// bmNext (bounty-math.js). Statuses are kept on this device (bounties.json).
+//
+// Linked to the Mentat server (signed in, `bounties.share` on; the user's request 2026-12-19, "link
+// into Mentat to save API calls"): the bounty list and every status that any member's Mentat or Bounty
+// Hunter read go into one pool on the server (server/bounties.js). This device pulls it every
+// POOL_MS while the tab is open, reads only what nobody read recently, and sends its own reads back.
+// The list is read by whichever device finds it due first (after a random wait, so they don't all).
+
+const { EventEmitter } = require('events');
+const { Store } = require('../store');
+const { bmParseBounties, bmParseProfile, bmMerge, bmNext, bmCleanBounty } = require('../../ui/bounty-math');
+
+const PAGE = 100;
+const MAX_PAGES = 30;
+const LIST_MIN_MS = 60e3; // never read the list more often than this
+const LIST_FALLBACK_MS = 5 * 60e3;
+const LIST_JITTER_MS = 20e3; // linked: wait up to this long before reading a due list (someone else may)
+const KEEP_MS = 2 * 86400e3; // statuses of players no longer on the list
+const ERR_RETRY = 60e3;
+const POOL_MS = 15e3;
+const SEND_MS = 5e3;
+const PRIORITY = 7;
+
+class BountiesFeature extends EventEmitter {
+  constructor({ api, store, dataDir, viewing = () => false }) {
+    super();
+    this.api = api;
+    this.store = store;
+    this.viewing = viewing;
+    // list: [bounty]; listAt: when read; nextAt: earliest next read; people: { id: status record }
+    this.db = new Store(`${dataDir}/bounties.json`, { list: [], listAt: 0, nextAt: 0, people: {} }, { debounceMs: 4000 });
+    this.listBusy = false;
+    this.listErr = '';
+    this.listErrAt = 0;
+    this.listDueAt = 0; // linked: when this device reads a due list itself
+    this.checkBusy = false;
+    this.checkErr = '';
+    this.calls = [];
+    this.focus = [];
+    this.eligible = null; // null: the tab hasn't said yet, so nothing is read but Check
+    this.maybe = new Set();
+    this.asked = [];
+    this.emitTimer = null;
+    this.meId = () => 0;
+    this.ownFaction = () => 0;
+    // The Mentat server's pool (core.js sets these): serverOn() signed in to one; server(method, path, body).
+    this.serverOn = () => false;
+    this.server = null;
+    this.pool = { rev: 0, at: 0, busy: false, err: '', out: {}, sentAt: 0, sending: false, fromPool: 0 };
+  }
+
+  rate() { return Number(this.store.get('bounties.rate')) || 20; }
+  linked() { return this.store.get('bounties.share') !== false && !!this.server && this.serverOn(); }
+
+  emitSoon() {
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => { this.emitTimer = null; this.emit('state'); }, 800);
+  }
+
+  // Player ids on the list, for FFScouter's estimates.
+  ffIds() { return [...new Set(this.db.data.list.map(b => b.id))]; }
+
+  async readList() {
+    this.listBusy = true;
+    this.emitSoon();
+    try {
+      const out = [];
+      let stamp = 0, delay = 0;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const d = await this.api.request(`/v2/torn/bounties?limit=${PAGE}&offset=${page * PAGE}`, { priority: PRIORITY });
+        const rows = bmParseBounties(d);
+        if (!page) { stamp = Number(d.bounties_timestamp) || 0; delay = Number(d.bounties_delay) || 0; }
+        out.push(...rows);
+        const next = d && d._metadata && d._metadata.links && d._metadata.links.next;
+        if (((d && d.bounties) || []).length < PAGE || !next) break;
+      }
+      const now = Date.now();
+      // Next read once Torn's cache can have changed (a few seconds after), else in 5 minutes.
+      const due = stamp ? (stamp + Math.max(delay, 0)) * 1000 + 5e3 : now + LIST_FALLBACK_MS;
+      this.setList(out, now, Math.max(now + LIST_MIN_MS, Math.min(due, now + LIST_FALLBACK_MS)));
+      this.listErr = '';
+      if (this.linked()) this.send({ list: { rows: out, at: now, nextAt: this.db.data.nextAt } });
+    } catch (e) {
+      this.listErr = String((e && e.message) || e);
+      this.listErrAt = Date.now();
+    } finally {
+      this.listBusy = false;
+      this.emitSoon();
+    }
+  }
+
+  setList(rows, at, nextAt) {
+    Object.assign(this.db.data, { list: rows, listAt: at, nextAt });
+    this.listDueAt = 0;
+    // Forget statuses of players who've been off the list a while.
+    const on = new Set(rows.map(b => String(b.id)));
+    for (const [id, p] of Object.entries(this.db.data.people)) if (!on.has(id) && Date.now() - (p.at || 0) > KEEP_MS) delete this.db.data.people[id];
+    this.db.save();
+    this.emit('list');
+  }
+
+  async check(id) {
+    this.checkBusy = true;
+    this.calls.push(Date.now());
+    try {
+      const d = await this.api.request(`/user/${id}?selections=profile`, { soft: [6, 7], priority: this.asked.includes(id) ? 4 : PRIORITY });
+      this.emit('profile', id, d);
+      const rec = bmParseProfile(d, Date.now());
+      if (rec) { this.db.data.people[id] = rec; this.pool.out[id] = rec; }
+      this.checkErr = '';
+    } catch (e) {
+      if (e && e.kind === 'soft') { // 6/7: no such player (or not shown)
+        const rec = { at: Date.now(), status: { state: 'Gone', description: 'Not found', details: '', until: 0 } };
+        this.db.data.people[id] = rec;
+        this.pool.out[id] = rec;
+      } else this.checkErr = String((e && e.message) || e);
+    } finally {
+      this.asked = this.asked.filter(x => x !== id);
+      this.db.save();
+      this.checkBusy = false;
+      this.emitSoon();
+    }
+  }
+
+  // ---- The Mentat server's pool ----
+  async pull() {
+    if (this.pool.busy) return;
+    this.pool.busy = true;
+    try {
+      const d = await this.server('GET', `bounties?since=${this.pool.rev}`);
+      if (!d || typeof d !== 'object') throw new Error('No answer');
+      if (Array.isArray(d.list) && d.listAt > this.db.data.listAt) {
+        this.setList(d.list.map(bmCleanBounty).filter(Boolean), d.listAt, Math.max(Number(d.nextAt) || 0, Date.now() + 10e3));
+      }
+      const n = bmMerge(this.db.data.people, d.people || {});
+      this.pool.fromPool += n;
+      if (n) this.db.save();
+      this.pool.rev = Number(d.rev) || this.pool.rev;
+      this.pool.err = '';
+      if (n || d.list) this.emitSoon();
+    } catch (e) {
+      this.pool.err = String((e && e.message) || e);
+    } finally {
+      this.pool.at = Date.now();
+      this.pool.busy = false;
+    }
+  }
+
+  async send(extra = null) {
+    const ids = Object.keys(this.pool.out);
+    if (!extra && !ids.length) return;
+    const people = this.pool.out;
+    this.pool.out = {};
+    this.pool.sentAt = Date.now();
+    try {
+      await this.server('POST', 'bounties', { ...(extra || {}), people });
+    } catch (e) {
+      for (const [id, r] of Object.entries(people)) if (!this.pool.out[id]) this.pool.out[id] = r; // try again later
+      this.pool.err = String((e && e.message) || e);
+    }
+  }
+
+  tick(now) {
+    if (!this.api.hasKey() || !this.viewing('bounties')) return;
+    const linked = this.linked();
+    if (linked) {
+      if (!this.pool.busy && now - this.pool.at >= POOL_MS) this.pull();
+      if (now - this.pool.sentAt >= SEND_MS && Object.keys(this.pool.out).length) this.send();
+    }
+    if (!this.listBusy && now >= this.db.data.nextAt && (!this.listErr || now - this.listErrAt > ERR_RETRY)) {
+      // Linked: someone else may read it first; wait a moment, ask the pool, then read it if still due.
+      if (linked) {
+        if (!this.pool.at) return; // the first pull isn't back yet: it may bring the list
+        if (!this.listDueAt) { this.listDueAt = now + Math.random() * LIST_JITTER_MS; return; }
+        if (now < this.listDueAt) return;
+        if (this.pool.at < this.listDueAt) { if (!this.pool.busy) this.pull(); return; }
+      }
+      this.readList();
+      return;
+    }
+    if (this.checkBusy || this.listBusy) return;
+    this.calls = this.calls.filter(t => now - t < 60e3);
+    if (!this.asked.length && this.calls.length >= this.rate()) return;
+    const id = bmNext({ list: this.db.data.list, people: this.db.data.people, asked: this.asked, focus: this.focus, eligible: this.eligible, maybe: this.maybe, now, pick: linked ? 4 : 1 });
+    if (id) this.check(id);
+  }
+
+  // The tab: the ids at the top of what it shows, who's in range, and a row's Check button.
+  setFocus(ids, eligible, maybe) {
+    const clean = (v, max) => (Array.isArray(v) ? v : []).map(Number).filter(n => n > 0).slice(0, max);
+    this.focus = clean(ids, 40);
+    this.eligible = new Set(clean(eligible, 5000));
+    this.maybe = new Set(clean(maybe, 5000));
+  }
+  checkNow(id) { id = Number(id) || 0; if (id && !this.asked.includes(id)) this.asked.push(id); }
+  refresh() { this.db.data.nextAt = 0; this.listDueAt = 0; this.listErr = ''; }
+
+  snapshot() {
+    const people = {};
+    const on = new Set(this.db.data.list.map(b => b.id));
+    for (const [id, p] of Object.entries(this.db.data.people)) if (on.has(Number(id))) people[id] = p;
+    this.calls = this.calls.filter(t => Date.now() - t < 60e3);
+    return {
+      list: this.db.data.list, listAt: this.db.data.listAt, nextAt: this.db.data.nextAt, people,
+      listBusy: this.listBusy, err: this.listErr || this.checkErr, rate: this.rate(), used: this.calls.length,
+      me: this.meId(), ownFaction: this.ownFaction(),
+      pool: { can: !!this.server && this.serverOn(), on: this.linked(), fromPool: this.pool.fromPool, err: this.pool.err },
+    };
+  }
+
+  flush() { this.db.flush(); }
+}
+
+module.exports = { BountiesFeature };
 
   },
   "features/calendar.js": function (module, exports, require) {
@@ -10687,6 +10938,242 @@ class WarReportFeature extends EventEmitter {
 module.exports = { WarReportFeature, buildModel, discordParts };
 
   },
+  "../ui/bounty-math.js": function (module, exports, require) {
+'use strict';
+/* exported BM_STATES, BM_HIDE, BM_CAP, BM_ORDER, BM_SORT, BM_ASC, bmAmount, bmParseBounties, bmParseProfile, bmCleanPerson, bmCleanBounty, bmState, bmRows, bmCap, bmEligible, bmFilter, bmSort, bmStale, bmNext, bmMerge, bmPlace */
+// Bounty maths (the user's request, 2026-12-19), shared by Mentat's Bounties tab (ui/bounties.js,
+// features/bounties.js), the Bounty Hunter userscript (web/pda/bounty-hunter.user.js, copied in by
+// scripts/pda-build.js) and the Mentat server's shared status pool (server/bounties.js), so all of
+// them sort, filter and pick whom to check the same way.
+//
+// Sources (Torn API v2 spec, torn.com/swagger/openapi.json, read 2026-12-19):
+// - /v2/torn/bounties: target_id, target_name, target_level, lister_id/lister_name (null when
+//   is_anonymous), reward, reason, quantity, valid_until (s). Globally cached 5 minutes.
+// - /user/{id}?selections=profile (v1, it names the faction): status {state, description, details,
+//   until (s)}, life {current, maximum}, last_action {status, timestamp}, faction {faction_id,
+//   faction_name, faction_tag}, level, age.
+//
+// Defaults (the user, 2026-12-19): only players who are Okay, and FFScouter estimates up to 1.5× your
+// battle stats, so status reads go only to players you could fight.
+
+const BM_STATES = [['Okay', 'Okay'], ['Hospital', 'Hospital'], ['Jail', 'Jail'], ['Traveling', 'Traveling'], ['Abroad', 'Abroad'], ['Unchecked', 'Not checked'], ['NoEst', 'No estimate'], ['Faction', 'My faction']];
+const BM_HIDE = ['Hospital', 'Jail', 'Traveling', 'Abroad'];
+const BM_CAP = 1.5;
+const BM_ORDER = { Okay: 0, Out: 1, Abroad: 2, Traveling: 3, Jail: 4, Hospital: 5, Unchecked: 6, Gone: 7 };
+const BM_FOCUS_FRESH = 60e3; // the rows at the top of your list
+const BM_OTHER_FRESH = 10 * 60e3; // everyone else in range
+const BM_TIMER_GRACE = 3e3; // read a hospital/jail stay again this long after its timer ends
+
+const bmStrip = (s, max = 200) => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+const bmInt = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+
+// "1.5m", "500k", "2b" or plain digits.
+function bmAmount(v) {
+  const m = String(v || '').trim().toLowerCase().replace(/[$,\s]/g, '').match(/^(\d+(?:\.\d+)?)([kmb]?)$/);
+  return m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9 }[m[2]] || 1)) : 0;
+}
+
+// One bounty, as kept everywhere: { id, name, level, lister: { id, name } | null, reward, qty, reason, until (ms) }
+function bmCleanBounty(b) {
+  if (!b || typeof b !== 'object') return null;
+  const id = bmInt(b.id, 1, 1e10);
+  if (!id) return null;
+  const l = b.lister && typeof b.lister === 'object' ? { id: bmInt(b.lister.id, 1, 1e10) || 0, name: bmStrip(b.lister.name, 40) } : null;
+  return { id, name: bmStrip(b.name, 40), level: bmInt(b.level, 0, 100) || 0, lister: l && l.id ? l : null, reward: bmInt(b.reward, 0, 1e13) || 0, qty: bmInt(b.qty, 1, 1e4) || 1, reason: bmStrip(b.reason, 200), until: bmInt(b.until, 0, 1e14) || 0 };
+}
+function bmParseBounties(d) {
+  return ((d && d.bounties) || []).map(b => bmCleanBounty({
+    id: b.target_id, name: b.target_name, level: b.target_level,
+    lister: b.is_anonymous ? null : { id: b.lister_id, name: b.lister_name },
+    reward: b.reward, qty: b.quantity, reason: b.reason, until: (Number(b.valid_until) || 0) * 1000,
+  })).filter(Boolean);
+}
+
+// A target's status record: { at, name, level, age, status: { state, description, details, until (ms) }, life, last: { status, at }, faction }
+function bmParseProfile(d, now) {
+  const st = (d && d.status) || {};
+  const f = (d && d.faction) || {};
+  return bmCleanPerson({
+    at: now, name: d.name, level: d.level, age: d.age,
+    status: { state: st.state, description: st.description, details: st.details, until: (Number(st.until) || 0) * 1000 },
+    life: d.life ? { current: d.life.current, maximum: d.life.maximum } : null,
+    last: d.last_action ? { status: d.last_action.status, at: (Number(d.last_action.timestamp) || 0) * 1000 } : null,
+    faction: f.faction_id ? { id: f.faction_id, name: f.faction_name, tag: f.faction_tag } : null,
+  }, now);
+}
+// Checked field by field (records also come from other members through the server): anything odd is dropped.
+const BM_STATE_OK = /^[A-Z][A-Za-z]{1,19}$/; // Okay, Hospital, Jail, Federal, Traveling, Abroad, Fallen…; Gone = not found
+function bmCleanPerson(x, now = Date.now()) {
+  if (!x || typeof x !== 'object') return null;
+  const at = bmInt(x.at, 1.5e12, now + 60e3);
+  const s = x.status && typeof x.status === 'object' ? x.status : {};
+  const state = BM_STATE_OK.test(String(s.state || '')) ? String(s.state) : '';
+  if (!at || !state) return null;
+  const life = x.life && typeof x.life === 'object' ? { current: bmInt(x.life.current, 0, 1e8) || 0, maximum: bmInt(x.life.maximum, 0, 1e8) || 0 } : null;
+  const last = x.last && typeof x.last === 'object' ? { status: /^(Online|Idle|Offline)$/.test(String(x.last.status)) ? String(x.last.status) : '', at: bmInt(x.last.at, 0, now + 60e3) || 0 } : null;
+  const f = x.faction && typeof x.faction === 'object' && bmInt(x.faction.id, 1, 1e8) ? { id: bmInt(x.faction.id, 1, 1e8), name: bmStrip(x.faction.name, 60), tag: bmStrip(x.faction.tag, 10) } : null;
+  return {
+    at, name: bmStrip(x.name, 40), level: bmInt(x.level, 0, 100) || 0, age: bmInt(x.age, 0, 1e5) || 0,
+    status: { state, description: bmStrip(s.description, 120), details: bmStrip(s.details, 160), until: bmInt(s.until, 0, 1e14) || 0 },
+    life, last, faction: f,
+  };
+}
+// Merge records (yours or other members'): the newer reading of each player wins. -> how many changed
+function bmMerge(people, incoming, now = Date.now()) {
+  let n = 0;
+  for (const [id, x] of Object.entries(incoming || {})) {
+    if (!bmInt(id, 1, 1e10)) continue;
+    const r = bmCleanPerson(x, now);
+    if (r && (!people[id] || people[id].at < r.at)) { people[id] = r; n++; }
+  }
+  return n;
+}
+
+// The state a row counts as: Out = a hospital/jail timer that has run out (not read again yet).
+function bmState(p, now) {
+  if (!p) return 'Unchecked';
+  const s = p.status && p.status.state;
+  if (s === 'Federal') return 'Jail';
+  if ((s === 'Hospital' || s === 'Jail') && p.status.until && p.status.until <= now) return 'Out';
+  if (s === 'Fallen') return 'Gone';
+  return s || 'Unchecked';
+}
+// Where they are: "Japan", "→ Mexico", "← Mexico" (status descriptions "In Japan", "Traveling to Mexico", "Returning to Torn from Mexico").
+const bmPlace = desc => String(desc || '').replace(/^In /, '').replace(/^Traveling to /, '→ ').replace(/^Returning to Torn from /, '← ');
+
+// Rows to show: one per bounty, or one per player (group). est: FFScouter estimates by id.
+function bmRows(list, people, est, { group = false, ownFaction = 0, me = 0 } = {}, now = Date.now()) {
+  const onTarget = new Map(), count = new Map();
+  list = list.filter(b => b.id !== me);
+  for (const b of list) { onTarget.set(b.id, (onTarget.get(b.id) || 0) + b.reward * b.qty); count.set(b.id, (count.get(b.id) || 0) + 1); }
+  let rows = list.map(b => ({ ...b, total: b.reward * b.qty, n: 1 }));
+  if (group) {
+    const by = new Map();
+    for (const r of rows) {
+      const g = by.get(r.id);
+      if (!g) { by.set(r.id, { ...r, listers: r.lister ? [r.lister] : [], anon: r.lister ? 0 : 1, reasons: r.reason ? [r.reason] : [] }); continue; }
+      g.reward = Math.max(g.reward, r.reward); g.qty += r.qty; g.total += r.total; g.n++;
+      if (r.until && (!g.until || r.until < g.until)) g.until = r.until;
+      if (r.lister) { if (!g.listers.some(l => l.id === r.lister.id)) g.listers.push(r.lister); } else g.anon++;
+      if (r.reason && !g.reasons.includes(r.reason)) g.reasons.push(r.reason);
+    }
+    rows = [...by.values()].map(g => ({ ...g, lister: g.listers.length === 1 && !g.anon ? g.listers[0] : g.listers.length || g.anon > 1 ? { many: g.listers.length + g.anon, names: [...g.listers.map(l => l.name), ...(g.anon ? [`${g.anon} anonymous`] : [])] } : null, reason: g.reasons.join(' · ') }));
+  }
+  return rows.map(r => {
+    const p = people[r.id] || null;
+    return { ...r, p, e: (est && est[r.id]) || null, onTarget: onTarget.get(r.id), bounties: count.get(r.id), state: bmState(p, now), mine: !!(ownFaction && p && p.faction && p.faction.id === ownFaction) };
+  });
+}
+
+// The stat cap: est. stats up to `cap` × yours. my: { total } | { denied: true } | null (not read yet).
+// off: no cap, no FFScouter, or your stats can't be read; wait: your stats aren't read yet.
+function bmCap(cap, ffsOn, my) {
+  cap = Number(cap) || 0;
+  if (!cap || !ffsOn || (my && my.denied)) return { mode: 'off', cap, denied: !!(cap && ffsOn && my && my.denied) };
+  if (!my || !my.total) return { mode: 'wait', cap };
+  return { mode: 'on', cap, max: cap * my.total };
+}
+// Filters that don't depend on status, which also decide who gets status reads.
+// f: { lvlMin, lvlMax, minReward, maxFF, q } -> 'no' | 'over' (above the cap) | 'pending' (estimate
+// not here yet) | 'maybe' (no estimate) | 'yes'
+function bmEligible(r, f, cap, ffsOn, ffsErr) {
+  const lo = Number(f.lvlMin) || 0, hi = Number(f.lvlMax) || 0, minR = bmAmount(f.minReward), maxFF = Number(f.maxFF) || 0;
+  const q = String(f.q || '').trim().toLowerCase();
+  if (lo && r.level < lo) return 'no';
+  if (hi && r.level > hi) return 'no';
+  if (minR && r.total < minR) return 'no';
+  if (maxFF && r.e && r.e.ff !== null && r.e.ff !== undefined && r.e.ff > maxFF) return 'no';
+  if (q) {
+    const l = r.lister || {};
+    const pf = (r.p && r.p.faction) || {};
+    const hay = [r.name, r.id, r.reason, l.name, l.names && l.names.join(' '), pf.name, pf.tag].join(' ').toLowerCase();
+    if (!hay.includes(q)) return 'no';
+  }
+  if (ffsOn && !r.e) return ffsErr ? 'maybe' : 'pending'; // FFScouter down: don't wait for it
+  if (cap.mode === 'on' && r.e && r.e.bs && r.e.bs > cap.max) return 'over';
+  if (!r.e || !r.e.bs) return 'maybe';
+  return cap.mode === 'wait' ? 'pending' : 'yes';
+}
+// -> { out: rows to show, hidden: { reason: n }, yes: Set of ids to check, maybe: Set (checked after) }
+function bmFilter(rows, f, hide, cap, ffsOn, ffsErr) {
+  const hidden = {};
+  const yes = new Set(), maybe = new Set();
+  const out = rows.filter(r => {
+    const el = bmEligible(r, f, cap, ffsOn, ffsErr);
+    if (el === 'over') { hidden.Stats = (hidden.Stats || 0) + 1; return false; }
+    if (el === 'no') return false;
+    if (el === 'maybe' && hide.has('NoEst')) { hidden.NoEst = (hidden.NoEst || 0) + 1; return false; }
+    if (el === 'yes') yes.add(r.id);
+    if (el === 'maybe') maybe.add(r.id);
+    const s = r.state === 'Out' ? 'Okay' : r.state === 'Gone' ? 'Unchecked' : r.state;
+    const why = hide.has(s) ? s : r.mine && hide.has('Faction') ? 'Faction' : '';
+    if (why) { hidden[why] = (hidden[why] || 0) + 1; return false; }
+    return true;
+  });
+  return { out, hidden, yes, maybe };
+}
+
+const BM_SORT = {
+  name: r => r.name.toLowerCase(), level: r => r.level, reward: r => r.reward, qty: r => r.qty, total: r => r.total, onTarget: r => r.onTarget,
+  status: r => (BM_ORDER[r.state] === undefined ? 6 : BM_ORDER[r.state]), life: r => (r.p && r.p.life ? r.p.life.current : null), last: r => (r.p && r.p.last ? r.p.last.at : null),
+  faction: r => (r.p && r.p.faction ? r.p.faction.name.toLowerCase() : null), ff: r => (r.e && r.e.ff !== undefined ? r.e.ff : null), bs: r => (r.e && r.e.bs) || null,
+  lister: r => (r.lister ? (r.lister.many ? `~${r.lister.many}` : r.lister.name.toLowerCase()) : null), reason: r => (r.reason ? r.reason.toLowerCase() : null),
+  expires: r => r.until || null, checked: r => (r.p ? r.p.at : null),
+};
+// First click on a column: A–Z for words, soonest for times, biggest first for numbers.
+const BM_ASC = new Set(['name', 'faction', 'lister', 'reason', 'expires', 'status']);
+function bmSort(rows, key, dir) {
+  if (!BM_SORT[key]) key = 'total';
+  const get = BM_SORT[key];
+  const sub = r => (r.p && r.p.status ? r.p.status.until || 0 : 0); // status ties: soonest out first
+  return rows.sort((x, y) => {
+    const a = get(x), b = get(y);
+    if (a === null && b === null) return y.total - x.total;
+    if (a === null) return 1; // no value: always at the bottom
+    if (b === null) return -1;
+    if (a !== b) return (a < b ? -1 : 1) * dir;
+    return key === 'status' ? sub(x) - sub(y) : y.total - x.total;
+  });
+}
+
+// Due for a status read: never read, out of hospital/jail by its timer since the last read, or older
+// than `fresh` (hospital/jail with time left: at least BM_OTHER_FRESH, little changes until then).
+function bmStale(p, now, fresh) {
+  if (!p || !p.at) return true;
+  const s = p.status || {};
+  const timed = s.state === 'Hospital' || s.state === 'Jail';
+  if (timed && s.until && s.until + BM_TIMER_GRACE <= now && p.at < s.until + BM_TIMER_GRACE) return true;
+  return now - p.at >= (timed && s.until > now ? Math.max(fresh, BM_OTHER_FRESH) : fresh);
+}
+// Whom to read next (0: nobody). Only players the filters let through: rows you asked for; the top rows
+// you see (focus) when due; eligible never read (biggest bounty first); maybe never read; then eligible,
+// then maybe, oldest first. eligible null: the list isn't filtered yet, so only asked ones.
+// pick: how many of the best to choose from at random (linked devices then rarely read the same player).
+function bmNext({ list, people, asked = [], focus = [], eligible = null, maybe = new Set(), now = Date.now(), pick = 1 }) {
+  const on = new Set(list.map(b => b.id));
+  for (const id of asked) if (on.has(id)) return id;
+  if (!eligible) return 0;
+  const any = a => (a.length ? a[Math.floor(Math.random() * Math.min(pick, a.length))] : 0);
+  const fNew = focus.filter(id => on.has(id) && !people[id]);
+  if (fNew.length) return any(fNew);
+  const fDue = focus.filter(id => on.has(id) && bmStale(people[id], now, BM_FOCUS_FRESH)).sort((a, b) => people[a].at - people[b].at);
+  if (fDue.length) return any(fDue);
+  const total = new Map();
+  for (const b of list) total.set(b.id, (total.get(b.id) || 0) + b.reward * b.qty);
+  const ids = [...total.keys()];
+  const yes = ids.filter(id => eligible.has(id)), mb = ids.filter(id => maybe.has(id) && !eligible.has(id));
+  const unread = a => a.filter(id => !people[id]).sort((x, y) => total.get(y) - total.get(x));
+  const at = id => (people[id] ? people[id].at : 0);
+  const oldest = a => a.filter(id => bmStale(people[id], now, BM_OTHER_FRESH)).sort((x, y) => at(x) - at(y));
+  for (const c of [() => unread(yes), () => unread(mb), () => oldest(yes), () => oldest(mb)]) { const ids = c(); if (ids.length) return any(ids); }
+  return 0;
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { BM_STATES, BM_HIDE, BM_CAP, BM_ORDER, BM_SORT, BM_ASC, bmAmount, bmParseBounties, bmParseProfile, bmCleanPerson, bmCleanBounty, bmState, bmRows, bmCap, bmEligible, bmFilter, bmSort, bmStale, bmNext, bmMerge, bmPlace };
+}
+
+  },
 };
 const CACHE = {};
 function load(id) {
@@ -10698,7 +11185,7 @@ function load(id) {
     if (BUILTIN[name]) return BUILTIN[name];
     const parts = (dir ? dir.split('/') : []).concat(name.split('/'));
     const out = [];
-    for (const p of parts) { if (p === '.' || !p) continue; if (p === '..') out.pop(); else out.push(p); }
+    for (const p of parts) { if (p === '.' || !p) continue; if (p === '..' && out.length && out[out.length - 1] !== '..') out.pop(); else out.push(p); }
     return load(out.join('/') + '.js');
   };
   DEFS[id].call(module.exports, module, module.exports, req);
