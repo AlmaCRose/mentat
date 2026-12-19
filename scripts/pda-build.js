@@ -98,7 +98,7 @@ function build({ check = false } = {}) {
 // Built by scripts/pda-build.js from ${[...TOOLS, ...ALL_EXTRA].map(n => `${n}.user.js`).join(', ')} and hub.js; don't edit.
 // Each tool works and handles your data exactly as its own script does (see the notes at the top of
 // each part below). The shared Mentat button (the hub) switches each one on or off.
-const MENTAT_ALL = { url: 'https://mentat.example.com/pda/${ALL}.user.js', name: 'Mentat (all tools)' };
+const MENTAT_ALL = { url: 'https://mentat.example.com/pda/${ALL}.user.js', name: 'Mentat (all tools)', version: '__ALL_VERSION__' };
 ${hub.replace(/^ {2}/gm, '')}
 ${parts.map(p => `// ======== ${p.title} ${p.version} ========\n${p.body.trim()}\n`).join('\n')}`;
 
@@ -109,7 +109,9 @@ ${parts.map(p => `// ======== ${p.title} ${p.version} ========\n${p.body.trim()}
     const v = /^\/\/ @version\s+([\d.]+)/m.exec(old);
     const h = HEAD_RE.exec(old);
     const oldBody = h ? old.slice(h.index + h[0].length) : old;
-    if (v) version = oldBody === body ? v[1] : v[1].replace(/(\d+)$/, n => String(Number(n) + 1));
+    // Its own version is in its body (MENTAT_ALL.version, for its update check): compare without it.
+    const same = v && oldBody.split(`version: '${v[1]}' };`).join("version: '__ALL_VERSION__' };") === body;
+    if (v) version = same ? v[1] : v[1].replace(/(\d+)$/, n => String(Number(n) + 1));
   }
   const header = `// ==UserScript==
 // @name         Mentat (all tools)
@@ -126,7 +128,7 @@ ${uniq(['mentat.example.com', ...parts.flatMap(p => p.connects)]).map(c => `// @
 // @updateURL    https://mentat.example.com/pda/${ALL}.meta.js
 // ==/UserScript==
 `;
-  const all = header + body;
+  const all = header + body.replace("version: '__ALL_VERSION__' };", `version: '${version}' };`);
   const before = fs.existsSync(allFile) ? read(allFile) : '';
   if (all !== before) { changed.push(`${ALL}.user.js (${version})`); if (!check) fs.writeFileSync(allFile, all); }
   return { changed, version, tools: parts.map(p => `${p.title} ${p.version}`) };

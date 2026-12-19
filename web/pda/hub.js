@@ -32,7 +32,55 @@
     });
     if (!D.hasAttribute('data-mentat-hub')) { D.setAttribute('data-mentat-hub', tool.id); drawHub(); }
     send('register', info());
+    // "Mentat (all tools)" checks for its own updates (the user's request, 2026-12-19: an update can add
+    // a tool, with no change to the tools you have). Whichever script draws the button, the all-in-one
+    // tells it what it found ('all' messages) and does the check when asked ('allcheck').
+    if (typeof MENTAT_ALL !== 'undefined' && !MENTAT_ALL.checker) MENTAT_ALL.checker = allChecker();
     return api;
+
+    function allChecker() {
+      /* global MENTAT_ALL, PDA_httpGet, GM_xmlhttpRequest */
+      const A = MENTAT_ALL;
+      let busy = false;
+      const state = () => { const u = read().allUpd || {}; return { name: A.name, version: A.version, url: A.url, latest: u.latest || '', at: u.at || 0, err: u.err || '', busy }; };
+      const tell = () => send('all', state());
+      async function get(url) {
+        if (typeof PDA_httpGet === 'function') { const x = await PDA_httpGet(url, {}); return { status: Number(x.status), text: x.responseText }; }
+        if (typeof GM_xmlhttpRequest === 'function') {
+          return new Promise((resolve, reject) => GM_xmlhttpRequest({ method: 'GET', url, timeout: 20000, onload: r => resolve({ status: r.status, text: r.responseText }), onerror: () => reject(new Error('network')), ontimeout: () => reject(new Error('timeout')) }));
+        }
+        if (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function') { const x = await GM.xmlHttpRequest({ method: 'GET', url, timeout: 20000 }); return { status: Number(x.status), text: x.responseText }; }
+        const x = await fetch(url);
+        return { status: x.status, text: await x.text() };
+      }
+      // The newest version: the @version in the all-in-one's header file on the Mentat server.
+      async function check() {
+        if (busy) return;
+        busy = true;
+        tell();
+        let upd;
+        try {
+          const r = await get(`${A.url.replace(/\.user\.js$/, '.meta.js')}?t=${Date.now()}`);
+          const m = r.status === 200 && /^\/\/ @version\s+([\d.]+)/m.exec(r.text || '');
+          if (!m) throw new Error(`HTTP ${r.status}`);
+          upd = { latest: m[1], at: Date.now(), err: '' };
+        } catch (e) { upd = { ...(read().allUpd || {}), at: Date.now(), err: String((e && e.message) || e) }; }
+        const st = read();
+        st.allUpd = upd;
+        write(st);
+        busy = false;
+        tell();
+      }
+      document.addEventListener(EV, e => {
+        let m;
+        try { m = JSON.parse(e.detail); } catch (x) { return; }
+        if (m && m.type === 'hello') tell();
+        else if (m && m.type === 'allcheck') check();
+      });
+      tell();
+      if (Date.now() - (read().allUpd || {}).at > 24 * 3600e3 || !(read().allUpd || {}).at) setTimeout(check, 5000); // once a day
+      return true;
+    }
 
     function drawHub() {
       const tools = new Map();
@@ -48,6 +96,11 @@
           display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
           box-shadow: 0 3px 10px rgba(0,0,0,.55); }
         .m svg { width: 11px; height: 20px; pointer-events: none; }
+        .m .dot { position: absolute; top: -2px; right: -2px; width: 11px; height: 11px; border-radius: 50%; background: #4ea1e8; border: 2px solid #1a1714; }
+        .m .dot[hidden] { display: none; }
+        .up { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #2f2c27; flex-wrap: wrap; }
+        .new { color: #9ccdf5; }
+        .up .nm { flex: 1 1 100%; }
         .menu { position: fixed; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; pointer-events: auto;
           background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
           font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; padding: 10px 12px 12px; }
@@ -72,7 +125,7 @@
         .opt input { width: 18px; height: 18px; accent-color: #b07a22; flex: none; margin: 1px 0 0; }
         .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #16263a; border: 1px solid #4ea1e8; font-size: 13px; display: flex; gap: 8px; align-items: center; }
         .muted { color: #a99d8c; font-size: 12.5px; margin-top: 8px; }
-      </style><div class="m" role="button" aria-label="Mentat tools" title="Mentat tools"><svg viewBox="0 0 15 27" aria-hidden="true" fill="none" stroke="#e9cf9f" stroke-width="2.6" stroke-linejoin="round"><path d="M7.5 9.2 12.6 14.3 7.5 19.4 2.4 14.3Z"/><path d="M7.5 9.2 12.9 3.8M7.5 19.4 2.1 24.8"/></svg></div><div class="menu" hidden></div>`;
+      </style><div class="m" role="button" aria-label="Mentat tools" title="Mentat tools"><svg viewBox="0 0 15 27" aria-hidden="true" fill="none" stroke="#e9cf9f" stroke-width="2.6" stroke-linejoin="round"><path d="M7.5 9.2 12.6 14.3 7.5 19.4 2.4 14.3Z"/><path d="M7.5 9.2 12.9 3.8M7.5 19.4 2.1 24.8"/></svg><span class="dot" hidden></span></div><div class="menu" hidden></div>`;
       const btn = root.querySelector('.m');
       const menu = root.querySelector('.menu');
       const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,6 +140,22 @@
         menu.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left < window.innerWidth / 2 ? r.right + 8 : r.left - w - 8))}px`;
         menu.style.top = `${Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, r.top - 20))}px`;
       };
+      // The all-in-one's version and update check (allChecker above), when it's installed.
+      let all = null;
+      const newer = (a, b) => {
+        const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+        for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+        return false;
+      };
+      const allNew = () => !!(all && newer(all.latest, all.version));
+      function allHtml() {
+        if (!all) return '';
+        const pda = typeof PDA_httpGet === 'function';
+        const line = all.busy ? 'checking…' : allNew() ? `<b class="new">${esc(all.latest)} available</b>` : all.err ? "couldn't check" : all.at ? 'up to date' : '';
+        return `<div class="up"><div class="nm">${esc(all.name)} <span class="v">${esc(all.version)}${line ? ` · ${line}` : ''}</span></div>
+          ${allNew() && !pda ? '<button class="btn primary" data-allupdate>Update</button>' : ''}<button class="btn" data-allcheck ${all.busy ? 'disabled' : ''}>Check for updates</button></div>
+          ${allNew() ? `<div class="muted">${pda ? `Torn PDA: Settings → Advanced browser settings → Manage scripts, open <b>${esc(all.name)}</b> and load it again from its address, then reload this page.` : 'Your script manager opens its update screen: click Update, then reload this page.'}</div>` : ''}`;
+      }
       function render() {
         const st = read();
         const list = [...tools.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
@@ -99,11 +168,14 @@
           }).join('')}
           <label class="opt"><input type="checkbox" data-solo ${st.solo ? 'checked' : ''}><span>One button: hide each tool's own button and open them from here</span></label>
           ${reload ? '<div class="note"><span style="flex:1">Reload the page to start what you turned on.</span><button class="btn primary" data-reload>Reload</button></div>' : ''}
+          ${allHtml()}
           <div class="muted">Install the tools one by one or all in one script; they share this button. Drag it anywhere.</div>`;
       }
       menu.addEventListener('click', e => {
-        const t = e.target.closest('[data-close],[data-open],[data-reload]');
+        const t = e.target.closest('[data-close],[data-open],[data-reload],[data-allcheck],[data-allupdate]');
         if (!t) return;
+        if (t.dataset.allcheck !== undefined) { send('allcheck'); return; }
+        if (t.dataset.allupdate !== undefined) { window.open(`${all.url}?v=${encodeURIComponent(all.latest)}`, '_blank'); return; }
         if (t.dataset.close !== undefined) menu.hidden = true;
         else if (t.dataset.reload !== undefined) location.reload();
         else { menu.hidden = true; send('open', { id: t.dataset.open }); }
@@ -124,6 +196,12 @@
       document.addEventListener(EV, e => {
         let m;
         try { m = JSON.parse(e.detail); } catch (x) { return; }
+        if (m && m.type === 'all') { // from the all-in-one
+          all = { name: String(m.name || 'Mentat (all tools)'), version: String(m.version || ''), url: String(m.url || ''), latest: String(m.latest || ''), at: Number(m.at) || 0, err: String(m.err || ''), busy: !!m.busy };
+          root.querySelector('.dot').hidden = !allNew();
+          if (!menu.hidden) render();
+          return;
+        }
         if (!m || m.type !== 'register' || !m.id) return;
         // live: the tool switches on and off without a reload ('on'/'off' messages; Bounty Hunter, which
         // registers here when this button is on the page but never draws it, 2026-12-19).
