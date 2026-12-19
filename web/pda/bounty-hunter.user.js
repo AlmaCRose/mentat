@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.5
+// @version      1.0.7
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -41,11 +41,21 @@
   'use strict';
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
+  // One copy a page: the single script and "Mentat (all tools)" can both be installed (script managers
+  // keep each in its own sandbox, so the page's DOM is what they share).
+  if (document.documentElement.hasAttribute('data-bounty-hunter')) return;
+  document.documentElement.setAttribute('data-bounty-hunter', '1');
 
-  const VERSION = '1.0.5';
+  const VERSION = '1.0.7';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
-  const SCRIPT_URL = `${SERVER}/pda/bounty-hunter.user.js`;
+  /* global MENTAT_ALL, mentatKey */
+  // In "Mentat (all tools)" (the user's request, 2026-12-19): updates come with that script.
+  const IN_ALL = typeof MENTAT_ALL !== 'undefined';
+  const SCRIPT_URL = IN_ALL ? MENTAT_ALL.url : `${SERVER}/pda/bounty-hunter.user.js`;
+  const SCRIPT_NAME = IN_ALL ? MENTAT_ALL.name : 'Bounty Hunter';
+  // The all-in-one's shared API key (hub.js mentatKey): the key you gave any of its tools in a browser.
+  const sharedKey = IN_ALL && typeof mentatKey !== 'undefined' ? mentatKey : null;
   const PDA_KEY = '###PDA-APIKEY###';
   const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
   /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM */
@@ -317,7 +327,7 @@
   const saveCfg = () => store.set('cfg', cfg);
   // Sorted by each bounty's own reward (the user, 2026-12-19); 1.0.0's default (total) moves once.
   if (!cfg.byReward) { if (cfg.sort === 'total') cfg.sort = 'reward'; cfg.byReward = true; saveCfg(); }
-  let liveKey = pdaKey ? '' : await store.get('key', '');
+  let liveKey = pdaKey ? '' : (await store.get('key', '')) || (sharedKey ? await sharedKey.get() : '');
   const myKey = () => pdaKey || liveKey;
   // list, listAt, nextAt, people: as Mentat's Bounties tab (bounty-math.js)
   let data = Object.assign({ list: [], listAt: 0, nextAt: 0, people: {} }, await store.get('data', {}));
@@ -728,7 +738,7 @@
   // Update available: how to get it (as the other Mentat scripts say it).
   function updateHtml(inSettings) {
     if (!updateReady()) return '';
-    const how = isPda ? 'Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>Bounty Hunter</b> and load it again from its address, then reload this page.'
+    const how = isPda ? 'Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>${esc(SCRIPT_NAME)}</b> and load it again from its address, then reload this page.'
       : /userscripts/i.test(handler) ? 'Userscripts (Safari): open the script address in Safari, then the Userscripts extension, and install the update.'
         : 'Your script manager opens its update screen: click <b>Update</b>, then reload this page.';
     return `<div class="note upd"><b>Update available: ${esc(cfg.upd.latest)}</b> <span class="small">(you have ${VERSION})</span>${isPda ? '' : '<button class="btn primary" data-act="update">Update now</button>'}${inSettings ? `<span class="small" style="width:100%">${how}</span>` : ''}</div>`;
@@ -787,7 +797,10 @@
     view = { yes, maybe, top: [...new Set(out.slice(0, 30).map(r => r.id))].filter(id => yes.has(id) || maybe.has(id)) };
     $('.n').textContent = cfg.paused ? 'off' : data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
     fab.classList.toggle('paused', !!cfg.paused);
-    fab.hidden = !!(hubHere() && hubRead().solo); // "One button": open it from the Mentat button
+    // With the Mentat button on the page: "One button" hides this button (open it from there), and so does
+    // Off, like the other Mentat tools (the user, 2026-12-19); back on from the Mentat tools list. Alone,
+    // Off keeps the dimmed button: there's no other way to switch it back on.
+    fab.hidden = !!(hubHere() && (hubRead().solo || cfg.paused));
     fab.title = cfg.paused ? 'Bounty Hunter (off)' : 'Bounty Hunter';
     onoff.checked = !cfg.paused;
     if (!cfg.open) return;
@@ -877,10 +890,10 @@
       const k = (root.querySelector('#key').value || '').trim();
       if (!/^[A-Za-z0-9]{16}$/.test(k)) { tornError = 'An API key is 16 letters and numbers.'; return redrawSettings(); }
       liveKey = k; me = null;
-      try { await readMe(); await store.set('key', k); tornError = ''; cfg.view = 'list'; saveCfg(); } catch (x) { liveKey = ''; tornError = x.message; }
+      try { await readMe(); await store.set('key', k); if (sharedKey) await sharedKey.set(k); tornError = ''; cfg.view = 'list'; saveCfg(); } catch (x) { liveKey = ''; tornError = x.message; }
       return redrawSettings();
     }
-    if (act === 'keyoff') { liveKey = ''; await store.set('key', ''); await linkOff(); return redrawSettings(); }
+    if (act === 'keyoff') { liveKey = ''; await store.set('key', ''); if (sharedKey) await sharedKey.clear(); await linkOff(); return redrawSettings(); }
     if (act === 'ffson') {
       if (!root.querySelector('#ffsack').checked) { ffs.error = "Please confirm you've read FFScouter's data policy."; return redrawSettings(); }
       const k = (root.querySelector('#ffskey').value || '').trim();
@@ -963,7 +976,7 @@
     if (!m) return;
     if (m.type === 'hello') { hubSend('register', hubInfo()); render(); } // the button has just been drawn
     else if (m.type === 'solo') render();
-    else if (m.id === HUB_ID && m.type === 'off') setOn(false);
+    else if (m.id === HUB_ID && m.type === 'off') { cfg.open = false; setOn(false); } // gone from the page, as the other tools
     else if (m.id === HUB_ID && m.type === 'on') setOn(true);
     else if (m.id === HUB_ID && m.type === 'open') { cfg.open = true; bar.dataset.drawn = ''; set.dataset.drawn = ''; saveCfg(); render(); }
   });

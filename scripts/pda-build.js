@@ -13,6 +13,9 @@ const TOOLS = ['mentat-war', 'mentat-mugger', 'mentat-deals', 'mentat-racing', '
 // Standalone scripts (Bounty Hunter, 2026-12-19): shared code copied in and versions checked, but no
 // Mentat hub and not part of the all-in-one (they work without Mentat).
 const STANDALONE = ['bounty-hunter'];
+// Standalone scripts that are also parts of the all-in-one (the user, 2026-12-19). They join the hub
+// through its page events themselves (they carry no hub block), so their body goes in as it is.
+const ALL_EXTRA = ['bounty-hunter'];
 const ALL = 'mentat-all';
 const HUB_RE = /^ *\/\/ ==MentatHub==[\s\S]*?^ *\/\/ ==\/MentatHub==\n/m;
 const HEAD_RE = /^\/\/ ==UserScript==\n[\s\S]*?^\/\/ ==\/UserScript==\n/m;
@@ -82,11 +85,17 @@ function build({ check = false } = {}) {
       changed.push(`${name}.user.js`);
       if (!check) fs.writeFileSync(file, out);
     }
+    if (ALL_EXTRA.includes(name)) {
+      const head = HEAD_RE.exec(out);
+      if (!head) throw new Error(`${name}.user.js has no userscript header`);
+      const meta = k => [...head[0].matchAll(new RegExp(`^// @${k}\\s+(.+)$`, 'gm'))].map(m => m[1].trim());
+      parts.push({ name, title: meta('name')[0], version: meta('version')[0], grants: meta('grant'), connects: meta('connect'), body: out.slice(head.index + head[0].length) });
+    }
   }
 
   const uniq = a => [...new Set(a)];
   const body = `
-// Built by scripts/pda-build.js from ${TOOLS.map(n => `${n}.user.js`).join(', ')} and hub.js; don't edit.
+// Built by scripts/pda-build.js from ${[...TOOLS, ...ALL_EXTRA].map(n => `${n}.user.js`).join(', ')} and hub.js; don't edit.
 // Each tool works and handles your data exactly as its own script does (see the notes at the top of
 // each part below). The shared Mentat button (the hub) switches each one on or off.
 const MENTAT_ALL = { url: 'https://mentat.example.com/pda/${ALL}.user.js', name: 'Mentat (all tools)' };
