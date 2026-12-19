@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.3
+// @version      1.0.4
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -42,7 +42,7 @@
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
   const SCRIPT_URL = `${SERVER}/pda/bounty-hunter.user.js`;
@@ -653,12 +653,20 @@
   root.innerHTML = `<style>
     :host { all: initial; }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; } /* the toolbar and list are flex boxes: hidden must win */
     .fab { position: fixed; width: 46px; height: 46px; border-radius: 50%; background: #1a1714; border: 2px solid #b07a22; pointer-events: auto; cursor: pointer;
       display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; box-shadow: 0 3px 10px rgba(0,0,0,.55); }
     .fab svg { width: 24px; height: 24px; fill: #e9cf9f; pointer-events: none; }
     .fab .n { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; border-radius: 9px; background: #57a64a; color: #fff; font: 700 11px/18px -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; padding: 0 4px; }
     .fab .n:empty { display: none; }
     .fab.paused { opacity: .6; }
+    .sw { position: relative; width: 42px; height: 24px; flex: none; display: inline-block; }
+    .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .sw span { position: absolute; inset: 0; border-radius: 12px; background: #4a4339; transition: background .15s; cursor: pointer; }
+    .sw span::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #f6f1e9; transition: transform .15s; }
+    .sw input:checked + span { background: #57a64a; }
+    .sw input:checked + span::after { transform: translateX(18px); }
+    .sw input:focus-visible + span { outline: 2px solid #e9cf9f; outline-offset: 2px; }
     .fab.paused .n { background: #6b6052; }
     .note { margin: 8px 10px 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
     .note.upd { background: #16263a; border: 1px solid #4ea1e8; }
@@ -711,12 +719,12 @@
   </style>
   <div class="fab" role="button" aria-label="Bounty Hunter" title="Bounty Hunter"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zM12 4a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"/></svg><span class="n"></span></div>
   <div class="panel" hidden role="dialog" aria-label="Bounty Hunter">
-    <div class="hd"><b>Bounty Hunter</b><button class="btn" data-act="pause"></button><button class="btn" data-act="list">List</button><button class="btn" data-act="settings" aria-label="Settings">⚙</button><button class="btn" data-act="close" aria-label="Close">✕</button></div>
+    <div class="hd"><b>Bounty Hunter</b><label class="sw" title="On: reads while the list is open. Off: no API calls"><input type="checkbox" data-onoff aria-label="Bounty Hunter on"><span></span></label><button class="btn" data-act="list">List</button><button class="btn" data-act="settings" aria-label="Settings">⚙</button><button class="btn" data-act="close" aria-label="Close">✕</button></div>
     <div class="notes"></div><div class="bar"></div><div class="sum"></div><div class="body"></div><div class="set" hidden></div>
     <div class="rz" title="Drag to resize" aria-hidden="true"></div>
   </div>`;
   const $ = s => root.querySelector(s);
-  const fab = $('.fab'), panel = $('.panel'), bar = $('.bar'), sum = $('.sum'), body = $('.body'), set = $('.set'), notes = $('.notes'), pauseBtn = $('[data-act="pause"]');
+  const fab = $('.fab'), panel = $('.panel'), bar = $('.bar'), sum = $('.sum'), body = $('.body'), set = $('.set'), notes = $('.notes'), onoff = $('[data-onoff]');
   // Update available: how to get it (as the other Mentat scripts say it).
   function updateHtml(inSettings) {
     if (!updateReady()) return '';
@@ -777,18 +785,15 @@
     const { out, hidden, yes, maybe } = bmFilter(all, cfg.f, hide, cap, ffsOk, !!ffs.error);
     bmSort(out, cfg.sort, cfg.dir);
     view = { yes, maybe, top: [...new Set(out.slice(0, 30).map(r => r.id))].filter(id => yes.has(id) || maybe.has(id)) };
-    $('.n').textContent = cfg.paused ? 'II' : data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
+    $('.n').textContent = cfg.paused ? 'off' : data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
     fab.classList.toggle('paused', !!cfg.paused);
-    fab.title = cfg.paused ? 'Bounty Hunter (paused)' : 'Bounty Hunter';
-    pauseBtn.textContent = cfg.paused ? '▶' : '❚❚';
-    pauseBtn.title = cfg.paused ? 'Resume' : 'Pause: no API calls until you resume';
-    pauseBtn.setAttribute('aria-label', pauseBtn.title);
-    pauseBtn.classList.toggle('on', !!cfg.paused);
+    fab.title = cfg.paused ? 'Bounty Hunter (off)' : 'Bounty Hunter';
+    onoff.checked = !cfg.paused;
     if (!cfg.open) return;
     const settings = cfg.view === 'settings' || !myKey();
     set.hidden = !settings;
     bar.hidden = sum.hidden = body.hidden = settings;
-    notes.innerHTML = settings ? '' : (cfg.paused ? '<div class="note pause"><b>Paused</b><span class="small">No API calls. Showing the last list.</span><button class="btn primary" data-act="pause">Resume</button></div>' : '') + updateHtml(false);
+    notes.innerHTML = settings ? '' : (cfg.paused ? '<div class="note pause"><b>Off</b><span class="small">No API calls. Showing the last list.</span></div>' : '') + updateHtml(false);
     if (settings) { if (!set.dataset.drawn) { set.innerHTML = settingsHtml(); set.dataset.drawn = '1'; } return; }
     set.dataset.drawn = '';
     if (!bar.dataset.drawn) { bar.innerHTML = barHtml(); bar.dataset.drawn = '1'; }
@@ -860,7 +865,6 @@
     if (t.dataset.check) { const id = Number(t.dataset.check); if (!asked.includes(id)) asked.push(id); t.disabled = true; return; }
     const act = t.dataset.act;
     if (act === 'close') { cfg.open = false; saveCfg(); return render(); }
-    if (act === 'pause') { cfg.paused = !cfg.paused; saveCfg(); return render(); }
     if (act === 'checkupdate') { t.disabled = true; t.textContent = 'Checking…'; await checkUpdate(); return redrawSettings(); }
     if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(cfg.upd.latest)}`, '_blank'); return; }
     if (act === 'list' || act === 'settings') { cfg.view = act; saveCfg(); set.dataset.drawn = ''; bar.dataset.drawn = ''; return render(); }
@@ -898,6 +902,7 @@
   });
   root.addEventListener('change', e => {
     const t = e.target;
+    if (t.matches('[data-onoff]')) { cfg.paused = !t.checked; saveCfg(); return render(); } // off: no API calls
     if (t.dataset.cfg === 'sort') { cfg.sort = t.value; cfg.dir = BM_ASC.has(t.value) ? 1 : -1; saveCfg(); return redrawBar(); }
     if (t.dataset.cfg === 'group') { cfg.group = t.checked; saveCfg(); return render(); }
     if (t.dataset.cfg === 'rate') { cfg.rate = Number(t.value) || 20; saveCfg(); }
@@ -949,7 +954,7 @@
   function dragger(el, onMove) {
     let st = null;
     el.addEventListener('pointerdown', ev => {
-      if (ev.button > 0 || ev.target.closest('button,a,input,select')) return;
+      if (ev.button > 0 || ev.target.closest('button,a,input,select,label')) return;
       const r = panel.getBoundingClientRect();
       st = { x: ev.clientX, y: ev.clientY, moved: false, r };
       try { el.setPointerCapture(ev.pointerId); } catch (x) { /* older browsers */ }
