@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.1
+// @version      1.0.2
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -42,7 +42,7 @@
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
   const PDA_KEY = '###PDA-APIKEY###';
@@ -636,7 +636,9 @@
     .panel { position: fixed; top: 8px; right: 8px; bottom: 8px; width: min(520px, calc(100vw - 16px)); pointer-events: auto; display: flex; flex-direction: column;
       background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6); font: 13.5px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     .panel[hidden] { display: none; }
-    .hd { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #3a352e; }
+    .hd { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #3a352e; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .rz { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; z-index: 2;
+      background: linear-gradient(135deg, transparent 0 55%, #8a7a62 55% 62%, transparent 62% 72%, #8a7a62 72% 79%, transparent 79%); border-bottom-right-radius: 12px; }
     .hd b { color: #e9cf9f; font-size: 15px; flex: 1; }
     .btn { padding: 5px 10px; border-radius: 8px; border: 1px solid #6b6052; background: #2c2924; color: #f6f1e9; font: 600 12.5px/1.2 inherit; font-family: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
     .btn.on, .btn.primary { background: #9a6a1f; border-color: #c99a4a; color: #fff; }
@@ -680,6 +682,7 @@
   <div class="panel" hidden role="dialog" aria-label="Bounty Hunter">
     <div class="hd"><b>Bounty Hunter</b><button class="btn" data-act="list">List</button><button class="btn" data-act="settings" aria-label="Settings">⚙</button><button class="btn" data-act="close" aria-label="Close">✕</button></div>
     <div class="bar"></div><div class="sum"></div><div class="body"></div><div class="set" hidden></div>
+    <div class="rz" title="Drag to resize" aria-hidden="true"></div>
   </div>`;
   const $ = s => root.querySelector(s);
   const fab = $('.fab'), panel = $('.panel'), bar = $('.bar'), sum = $('.sum'), body = $('.body'), set = $('.set');
@@ -877,6 +880,46 @@
   fab.addEventListener('pointercancel', () => { drag = null; });
   window.addEventListener('resize', place);
   place();
+
+  // The window moves and resizes (the user's request, 2026-12-19, for every tool): drag the header to
+  // move it, the corner grip to resize it, with a mouse or a finger. Kept in cfg.box (left, top, width,
+  // height in px) and kept on screen when the window changes; until moved it sits on the right.
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function fit() {
+    const b = cfg.box;
+    if (!b) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    b.w = clamp(b.w || 480, 280, Math.max(280, vw - 8));
+    b.h = clamp(b.h || vh - 16, 220, Math.max(220, vh - 8));
+    b.x = clamp(b.x, 0, Math.max(0, vw - b.w));
+    b.y = clamp(b.y, 0, Math.max(0, vh - 60));
+    Object.assign(panel.style, { left: `${b.x}px`, top: `${b.y}px`, right: 'auto', bottom: 'auto', width: `${b.w}px`, height: `${Math.min(b.h, vh - b.y - 4)}px` });
+  }
+  function dragger(el, onMove) {
+    let st = null;
+    el.addEventListener('pointerdown', ev => {
+      if (ev.button > 0 || ev.target.closest('button,a,input,select')) return;
+      const r = panel.getBoundingClientRect();
+      st = { x: ev.clientX, y: ev.clientY, moved: false, r };
+      try { el.setPointerCapture(ev.pointerId); } catch (x) { /* older browsers */ }
+    });
+    el.addEventListener('pointermove', ev => {
+      if (!st) return;
+      const dx = ev.clientX - st.x, dy = ev.clientY - st.y;
+      if (!st.moved && Math.hypot(dx, dy) < 6) return;
+      st.moved = true;
+      ev.preventDefault();
+      onMove(st.r, dx, dy);
+      fit();
+    });
+    const end = () => { if (st && st.moved) saveCfg(); st = null; };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  dragger($('.hd'), (r, dx, dy) => { cfg.box = { x: r.left + dx, y: r.top + dy, w: r.width, h: r.height }; });
+  dragger($('.rz'), (r, dx, dy) => { cfg.box = { x: r.left, y: r.top, w: r.width + dx, h: r.height + dy }; });
+  window.addEventListener('resize', fit);
+  fit();
   document.documentElement.appendChild(host);
   render();
 
