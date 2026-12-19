@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.2
+// @version      1.0.3
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -42,14 +42,17 @@
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
+  const SCRIPT_URL = `${SERVER}/pda/bounty-hunter.user.js`;
   const PDA_KEY = '###PDA-APIKEY###';
   const pdaKey = /^[A-Za-z0-9]{16}$/.test(PDA_KEY) ? PDA_KEY : '';
   /* global PDA_storage, PDA_httpGet, PDA_httpPost, GM_xmlhttpRequest, GM_getValue, GM_setValue, GM */
   const isPda = typeof PDA_httpGet === 'function';
   const GM4 = typeof GM !== 'undefined' && GM ? GM : null;
+  /* global GM_info */
+  const handler = (typeof GM_info !== 'undefined' && GM_info && GM_info.scriptHandler) || (GM4 && GM4.info && GM4.info.scriptHandler) || '';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
 
   // ==BountyMath== (copied in from src/ui/bounty-math.js by scripts/pda-build.js; edit it there)
@@ -308,7 +311,7 @@
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const DEF = { pos: null, open: false, view: 'list', sort: 'reward', dir: -1, hide: BM_HIDE.slice(), f: { lvlMin: '', lvlMax: '', minReward: '', maxFF: '', q: '' }, cap: String(BM_CAP), group: false, rate: 20, myManual: '', more: false };
+  const DEF = { pos: null, open: false, view: 'list', sort: 'reward', dir: -1, hide: BM_HIDE.slice(), f: { lvlMin: '', lvlMax: '', minReward: '', maxFF: '', q: '' }, cap: String(BM_CAP), group: false, rate: 20, myManual: '', more: false, paused: false, upd: { latest: '', at: 0, err: '' } };
   const cfg = Object.assign(structuredClone(DEF), await store.get('cfg', {}));
   cfg.f = Object.assign(structuredClone(DEF.f), cfg.f || {});
   const saveCfg = () => store.set('cfg', cfg);
@@ -556,6 +559,27 @@
     }
   }
 
+  // ---- Updates: the newest version is the @version in the script's header file on the Mentat server
+  // (no Torn calls). Checked when you press Check for updates, and once a day while the list is open.
+  const newer = (a, b) => {
+    const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  let updBusy = false;
+  async function checkUpdate() {
+    updBusy = true;
+    try {
+      const r = await xhr('GET', `${SERVER}/pda/bounty-hunter.meta.js?t=${Date.now()}`, { Accept: 'text/javascript' });
+      const m = r.status === 200 && /^\/\/ @version\s+([\d.]+)/m.exec(r.text || '');
+      if (!m) throw new Error(`HTTP ${r.status}`);
+      cfg.upd = { latest: m[1], at: Date.now(), err: '' };
+    } catch (e) { cfg.upd = { ...cfg.upd, at: Date.now(), err: `Couldn't check for updates (${e.message}).` }; }
+    updBusy = false;
+    saveCfg();
+  }
+  const updateReady = () => newer(cfg.upd.latest, VERSION);
+
   // ---- The loop: one thing at a time, only while the list is open (and in one tab) ----
   let view = { yes: null, maybe: new Set(), top: [] }; // from the last drawing: who's in range
   let busy = false, lastFollow = 0;
@@ -582,9 +606,10 @@
     if (id) return check(id);
   }
   async function tick() {
-    if (busy || !cfg.open || document.hidden || !myKey()) return;
+    if (busy || !cfg.open || cfg.paused || document.hidden || !myKey()) return;
     busy = true;
     try {
+      if (Date.now() - (cfg.upd.at || 0) > 24 * HOUR && !updBusy) await checkUpdate();
       if (await leader()) await step(Date.now());
       else if (Date.now() - lastFollow > 5 * SEC) { // another tab reads: show what it saved
         lastFollow = Date.now();
@@ -633,6 +658,12 @@
     .fab svg { width: 24px; height: 24px; fill: #e9cf9f; pointer-events: none; }
     .fab .n { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; border-radius: 9px; background: #57a64a; color: #fff; font: 700 11px/18px -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; padding: 0 4px; }
     .fab .n:empty { display: none; }
+    .fab.paused { opacity: .6; }
+    .fab.paused .n { background: #6b6052; }
+    .note { margin: 8px 10px 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .note.upd { background: #16263a; border: 1px solid #4ea1e8; }
+    .note.pause { background: #2c2924; border: 1px solid #6b6052; }
+    .set .note { margin: 6px 0; }
     .panel { position: fixed; top: 8px; right: 8px; bottom: 8px; width: min(520px, calc(100vw - 16px)); pointer-events: auto; display: flex; flex-direction: column;
       background: #1e1c19; color: #f6f1e9; border: 1px solid #5a5145; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6); font: 13.5px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     .panel[hidden] { display: none; }
@@ -680,12 +711,20 @@
   </style>
   <div class="fab" role="button" aria-label="Bounty Hunter" title="Bounty Hunter"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zM12 4a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"/></svg><span class="n"></span></div>
   <div class="panel" hidden role="dialog" aria-label="Bounty Hunter">
-    <div class="hd"><b>Bounty Hunter</b><button class="btn" data-act="list">List</button><button class="btn" data-act="settings" aria-label="Settings">⚙</button><button class="btn" data-act="close" aria-label="Close">✕</button></div>
-    <div class="bar"></div><div class="sum"></div><div class="body"></div><div class="set" hidden></div>
+    <div class="hd"><b>Bounty Hunter</b><button class="btn" data-act="pause"></button><button class="btn" data-act="list">List</button><button class="btn" data-act="settings" aria-label="Settings">⚙</button><button class="btn" data-act="close" aria-label="Close">✕</button></div>
+    <div class="notes"></div><div class="bar"></div><div class="sum"></div><div class="body"></div><div class="set" hidden></div>
     <div class="rz" title="Drag to resize" aria-hidden="true"></div>
   </div>`;
   const $ = s => root.querySelector(s);
-  const fab = $('.fab'), panel = $('.panel'), bar = $('.bar'), sum = $('.sum'), body = $('.body'), set = $('.set');
+  const fab = $('.fab'), panel = $('.panel'), bar = $('.bar'), sum = $('.sum'), body = $('.body'), set = $('.set'), notes = $('.notes'), pauseBtn = $('[data-act="pause"]');
+  // Update available: how to get it (as the other Mentat scripts say it).
+  function updateHtml(inSettings) {
+    if (!updateReady()) return '';
+    const how = isPda ? 'Torn PDA updates its scripts by itself. To update now: Settings → Advanced browser settings → Manage scripts, open <b>Bounty Hunter</b> and load it again from its address, then reload this page.'
+      : /userscripts/i.test(handler) ? 'Userscripts (Safari): open the script address in Safari, then the Userscripts extension, and install the update.'
+        : 'Your script manager opens its update screen: click <b>Update</b>, then reload this page.';
+    return `<div class="note upd"><b>Update available: ${esc(cfg.upd.latest)}</b> <span class="small">(you have ${VERSION})</span>${isPda ? '' : '<button class="btn primary" data-act="update">Update now</button>'}${inSettings ? `<span class="small" style="width:100%">${how}</span>` : ''}</div>`;
+  }
 
   function barHtml() {
     const dirBtn = `<button class="btn" data-act="dir" title="Reverse">${cfg.dir === 1 ? '▲' : '▼'}</button>`;
@@ -738,11 +777,18 @@
     const { out, hidden, yes, maybe } = bmFilter(all, cfg.f, hide, cap, ffsOk, !!ffs.error);
     bmSort(out, cfg.sort, cfg.dir);
     view = { yes, maybe, top: [...new Set(out.slice(0, 30).map(r => r.id))].filter(id => yes.has(id) || maybe.has(id)) };
-    $('.n').textContent = data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
+    $('.n').textContent = cfg.paused ? 'II' : data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
+    fab.classList.toggle('paused', !!cfg.paused);
+    fab.title = cfg.paused ? 'Bounty Hunter (paused)' : 'Bounty Hunter';
+    pauseBtn.textContent = cfg.paused ? '▶' : '❚❚';
+    pauseBtn.title = cfg.paused ? 'Resume' : 'Pause: no API calls until you resume';
+    pauseBtn.setAttribute('aria-label', pauseBtn.title);
+    pauseBtn.classList.toggle('on', !!cfg.paused);
     if (!cfg.open) return;
     const settings = cfg.view === 'settings' || !myKey();
     set.hidden = !settings;
     bar.hidden = sum.hidden = body.hidden = settings;
+    notes.innerHTML = settings ? '' : (cfg.paused ? '<div class="note pause"><b>Paused</b><span class="small">No API calls. Showing the last list.</span><button class="btn primary" data-act="pause">Resume</button></div>' : '') + updateHtml(false);
     if (settings) { if (!set.dataset.drawn) { set.innerHTML = settingsHtml(); set.dataset.drawn = '1'; } return; }
     set.dataset.drawn = '';
     if (!bar.dataset.drawn) { bar.innerHTML = barHtml(); bar.dataset.drawn = '1'; }
@@ -794,6 +840,8 @@
       <h3>FFScouter</h3>${ffsHtml}${ffs.error ? `<p class="err">${esc(ffs.error)}</p>` : ''}
       <h3>Your battle stats</h3><p class="small">${statsLine}</p><div class="join"><input type="text" data-cfg="myManual" placeholder="Total, e.g. 1.2b (empty: from your key)" value="${esc(cfg.myManual)}" aria-label="Your total battle stats"></div>
       <h3>Mentat</h3>${linkHtml}${link.error ? `<p class="err">${esc(link.error)}</p>` : ''}
+      <h3>Updates</h3>${updateHtml(true)}<p class="small">Bounty Hunter ${VERSION}${cfg.upd.at ? ` · ${updateReady() ? '' : cfg.upd.err ? '' : 'up to date · '}checked ${ago(cfg.upd.at)}` : ''}</p>${cfg.upd.err ? `<p class="err">${esc(cfg.upd.err)}</p>` : ''}
+      <div class="join"><button class="btn" data-act="checkupdate" ${updBusy ? 'disabled' : ''}>Check for updates</button></div>
       <h3>Torn API terms</h3>${tos}
       <p class="small muted">Bounty Hunter ${VERSION} · <a href="${GUIDE}">Guide</a>${myKey() ? ' · <button class="btn" data-act="list">Back to the list</button>' : ''}</p>`;
   }
@@ -812,6 +860,9 @@
     if (t.dataset.check) { const id = Number(t.dataset.check); if (!asked.includes(id)) asked.push(id); t.disabled = true; return; }
     const act = t.dataset.act;
     if (act === 'close') { cfg.open = false; saveCfg(); return render(); }
+    if (act === 'pause') { cfg.paused = !cfg.paused; saveCfg(); return render(); }
+    if (act === 'checkupdate') { t.disabled = true; t.textContent = 'Checking…'; await checkUpdate(); return redrawSettings(); }
+    if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(cfg.upd.latest)}`, '_blank'); return; }
     if (act === 'list' || act === 'settings') { cfg.view = act; saveCfg(); set.dataset.drawn = ''; bar.dataset.drawn = ''; return render(); }
     if (act === 'dir') { cfg.dir = -cfg.dir; saveCfg(); return redrawBar(); }
     if (act === 'more') { cfg.more = !cfg.more; saveCfg(); return redrawBar(); }
