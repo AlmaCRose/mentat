@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.4
+// @version      1.0.5
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -42,7 +42,7 @@
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
 
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.5';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
   const SCRIPT_URL = `${SERVER}/pda/bounty-hunter.user.js`;
@@ -787,6 +787,7 @@
     view = { yes, maybe, top: [...new Set(out.slice(0, 30).map(r => r.id))].filter(id => yes.has(id) || maybe.has(id)) };
     $('.n').textContent = cfg.paused ? 'off' : data.list.length ? String(new Set(out.filter(r => r.state === 'Okay' || r.state === 'Out').map(r => r.id)).size) : '';
     fab.classList.toggle('paused', !!cfg.paused);
+    fab.hidden = !!(hubHere() && hubRead().solo); // "One button": open it from the Mentat button
     fab.title = cfg.paused ? 'Bounty Hunter (off)' : 'Bounty Hunter';
     onoff.checked = !cfg.paused;
     if (!cfg.open) return;
@@ -902,7 +903,7 @@
   });
   root.addEventListener('change', e => {
     const t = e.target;
-    if (t.matches('[data-onoff]')) { cfg.paused = !t.checked; saveCfg(); return render(); } // off: no API calls
+    if (t.matches('[data-onoff]')) { cfg.paused = !t.checked; saveCfg(); hubSync(); return render(); } // off: no API calls
     if (t.dataset.cfg === 'sort') { cfg.sort = t.value; cfg.dir = BM_ASC.has(t.value) ? 1 : -1; saveCfg(); return redrawBar(); }
     if (t.dataset.cfg === 'group') { cfg.group = t.checked; saveCfg(); return render(); }
     if (t.dataset.cfg === 'rate') { cfg.rate = Number(t.value) || 20; saveCfg(); }
@@ -936,6 +937,37 @@
   fab.addEventListener('pointercancel', () => { drag = null; });
   window.addEventListener('resize', place);
   place();
+
+  // ---- The Mentat button (the user's request, 2026-12-19): with other Mentat scripts on the page,
+  // Bounty Hunter joins their Mentat tools list (web/pda/hub.js: page events 'mentat-hub', switches in
+  // torn.com's localStorage 'mentat.hub'). It never draws that button itself, so on its own nothing
+  // changes. Its switch there is the same as the one in Bounty Hunter's header (off: no API calls),
+  // live both ways; Open opens the list; "One button" hides Bounty Hunter's own button.
+  const HUB_EV = 'mentat-hub', HUB_KEY = 'mentat.hub', HUB_ID = 'bounty';
+  const hubRead = () => { try { const v = JSON.parse(localStorage.getItem(HUB_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const hubWrite = v => { try { localStorage.setItem(HUB_KEY, JSON.stringify(v)); } catch (e) { /* storage off */ } };
+  const hubSend = (type, d) => document.dispatchEvent(new CustomEvent(HUB_EV, { detail: JSON.stringify({ ...(d || {}), type }) }));
+  const hubHere = () => document.documentElement.hasAttribute('data-mentat-hub');
+  const hubInfo = () => ({ id: HUB_ID, name: 'Bounty Hunter', version: VERSION, guide: GUIDE, panel: true, on: !cfg.paused, order: 7, live: true });
+  function hubSync() { // Bounty Hunter's own switch -> the Mentat tools list
+    const v = hubRead();
+    v.off = v.off || {};
+    if (cfg.paused) v.off[HUB_ID] = true; else delete v.off[HUB_ID];
+    hubWrite(v);
+    hubSend('register', hubInfo());
+  }
+  function setOn(on) { cfg.paused = !on; saveCfg(); render(); }
+  document.addEventListener(HUB_EV, e => {
+    let m;
+    try { m = JSON.parse(e.detail); } catch (x) { return; }
+    if (!m) return;
+    if (m.type === 'hello') { hubSend('register', hubInfo()); render(); } // the button has just been drawn
+    else if (m.type === 'solo') render();
+    else if (m.id === HUB_ID && m.type === 'off') setOn(false);
+    else if (m.id === HUB_ID && m.type === 'on') setOn(true);
+    else if (m.id === HUB_ID && m.type === 'open') { cfg.open = true; bar.dataset.drawn = ''; set.dataset.drawn = ''; saveCfg(); render(); }
+  });
+  hubSync();
 
   // The window moves and resizes (the user's request, 2026-12-19, for every tool): drag the header to
   // move it, the corner grip to resize it, with a mouse or a finger. Kept in cfg.box (left, top, width,

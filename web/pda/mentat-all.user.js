@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.33
+// @version      1.0.34
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -146,7 +146,7 @@ function mentatHub(tool) {
       const id = t.dataset.tool;
       if (!id) return;
       st.off = st.off || {};
-      if (t.checked) { delete st.off[id]; const x = tools.get(id); if (x && !x.on) reload = true; }
+      if (t.checked) { delete st.off[id]; const x = tools.get(id); if (x && x.live) { x.on = true; send('on', { id }); } else if (x && !x.on) reload = true; }
       else { st.off[id] = true; send('off', { id }); const x = tools.get(id); if (x) x.on = false; }
       write(st);
       render();
@@ -156,7 +156,9 @@ function mentatHub(tool) {
       let m;
       try { m = JSON.parse(e.detail); } catch (x) { return; }
       if (!m || m.type !== 'register' || !m.id) return;
-      tools.set(m.id, { id: m.id, name: String(m.name || m.id), version: String(m.version || ''), guide: String(m.guide || ''), panel: !!m.panel, on: !!m.on, order: Number(m.order) || 9 });
+      // live: the tool switches on and off without a reload ('on'/'off' messages; Bounty Hunter, which
+      // registers here when this button is on the page but never draws it, 2026-12-19).
+      tools.set(m.id, { id: m.id, name: String(m.name || m.id), version: String(m.version || ''), guide: String(m.guide || ''), panel: !!m.panel, on: !!m.on, order: Number(m.order) || 9, live: !!m.live });
       if (!menu.hidden) render();
     });
     // Drag to move; a tap opens the list.
@@ -213,7 +215,7 @@ const mentatKey = {
 };
 // ==/MentatHub==
 
-// ======== Mentat war board 1.1.18 ========
+// ======== Mentat war board 1.1.19 ========
 // What it does: a button over Torn pages opens the war board: the enemy faction's members with
 // their status and dibs (claims), and the faction's hit queue with an estimated time for each
 // hit. It only displays and links: it never reads, changes or clicks anything on Torn's pages.
@@ -238,7 +240,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatWar) return;
   window.__mentatWar = true;
 
-  const VERSION = '1.1.18';
+  const VERSION = '1.1.19';
   // Inside Mentat the app says where its server is (guide links); otherwise this file's own server.
   const SERVER = (window.__mentatWarEmbed && window.__mentatWarEmbed.site) || 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/war.html`;
@@ -2890,7 +2892,7 @@ const mentatKey = {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.3 ========
+// ======== Mentat Mugger 1.3.4 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2916,7 +2918,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.3';
+  const VERSION = '1.3.4';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -5210,7 +5212,7 @@ const mentatKey = {
   if (onPeople) { decoratePeople(); myMugsTick(true); }
 })();
 
-// ======== Mentat Deal finder 1.0.7 ========
+// ======== Mentat Deal finder 1.0.8 ========
 // What it does: a button over Torn pages opens the Deal finder: items whose cheapest bazaar or item
 // market price is under Torn's market value, and your deal alerts. It only displays and links: it
 // never reads, changes or clicks anything on Torn's pages.
@@ -5234,7 +5236,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatDeals) return;
   window.__mentatDeals = true;
 
-  const VERSION = '1.0.7';
+  const VERSION = '1.0.8';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/deals.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -6296,7 +6298,7 @@ const mentatKey = {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Racing 1.0.3 ========
+// ======== Mentat Racing 1.0.4 ========
 // What it does (the user's request, 2026-12-12): on Torn's racing page (page.php?sid=racing) only, a
 // small box in the corner shows the race you're in (track, laps, when it starts), your car in it and
 // the car to bring: Class A with upgrades, the best full build for the track if you have that car;
@@ -6318,7 +6320,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatRacing) return;
   window.__mentatRacing = true;
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#racing`;
   const RACING_URL = 'https://www.torn.com/page.php?sid=racing';
@@ -6778,7 +6780,7 @@ const mentatKey = {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(false); });
 })();
 
-// ======== Mentat OC manager 1.0.2 ========
+// ======== Mentat OC manager 1.0.3 ========
 // What it does (the user's request, 2026-12-15): on Torn's faction Crimes page (factions.php, #/tab=crimes)
 // a panel shows what Mentat's Leadership → OC manager shows: OCs that will fire late (a member abroad,
 // flying, in jail or in hospital past the ready time), members below the success minimum or missing
@@ -6797,7 +6799,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatOc) return;
   window.__mentatOc = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#oc`;
   const OC_URL = 'https://www.torn.com/factions.php?step=your&type=1#/tab=crimes';

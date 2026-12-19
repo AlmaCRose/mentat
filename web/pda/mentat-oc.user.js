@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat OC manager
 // @namespace    mentat.example.com
-// @version      1.0.2
+// @version      1.0.3
 // @description  On Torn's faction Crimes page: flagged OCs (firing late, low success, missing items), suggestions to move people so more OCs fill, and who isn't in an OC. The same as Mentat's OC manager. For leadership and OC managers on the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -36,7 +36,7 @@
   if (window.top !== window.self || window.__mentatOc) return;
   window.__mentatOc = true;
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/#oc`;
   const OC_URL = 'https://www.torn.com/factions.php?step=your&type=1#/tab=crimes';
@@ -168,7 +168,7 @@
         const id = t.dataset.tool;
         if (!id) return;
         st.off = st.off || {};
-        if (t.checked) { delete st.off[id]; const x = tools.get(id); if (x && !x.on) reload = true; }
+        if (t.checked) { delete st.off[id]; const x = tools.get(id); if (x && x.live) { x.on = true; send('on', { id }); } else if (x && !x.on) reload = true; }
         else { st.off[id] = true; send('off', { id }); const x = tools.get(id); if (x) x.on = false; }
         write(st);
         render();
@@ -178,7 +178,9 @@
         let m;
         try { m = JSON.parse(e.detail); } catch (x) { return; }
         if (!m || m.type !== 'register' || !m.id) return;
-        tools.set(m.id, { id: m.id, name: String(m.name || m.id), version: String(m.version || ''), guide: String(m.guide || ''), panel: !!m.panel, on: !!m.on, order: Number(m.order) || 9 });
+        // live: the tool switches on and off without a reload ('on'/'off' messages; Bounty Hunter, which
+        // registers here when this button is on the page but never draws it, 2026-12-19).
+        tools.set(m.id, { id: m.id, name: String(m.name || m.id), version: String(m.version || ''), guide: String(m.guide || ''), panel: !!m.panel, on: !!m.on, order: Number(m.order) || 9, live: !!m.live });
         if (!menu.hidden) render();
       });
       // Drag to move; a tap opens the list.
