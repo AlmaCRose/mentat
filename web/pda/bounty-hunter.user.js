@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bounty Hunter
 // @namespace    mentat.example.com/bounty-hunter
-// @version      1.0.0
+// @version      1.0.1
 // @description  Every Torn bounty, sortable by any column, with players in hospital, jail or flying left out, and only targets you can fight (FFScouter, optional). Uses your own API key. Can link to a Mentat server to share status checks with your faction and save API calls. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -42,7 +42,7 @@
   if (window.top !== window.self || window.__bountyHunter) return;
   window.__bountyHunter = true;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/bounty-hunter.html`;
   const PDA_KEY = '###PDA-APIKEY###';
@@ -67,7 +67,8 @@
   //   faction_name, faction_tag}, level, age.
   //
   // Defaults (the user, 2026-12-19): only players who are Okay, and FFScouter estimates up to 1.5× your
-  // battle stats, so status reads go only to players you could fight.
+  // battle stats, so status reads go only to players you could fight. Sorted by each bounty's own reward
+  // (the user, 2026-12-19: "by individual bounty on each person, not by total bounty amount").
 
   const BM_STATES = [['Okay', 'Okay'], ['Hospital', 'Hospital'], ['Jail', 'Jail'], ['Traveling', 'Traveling'], ['Abroad', 'Abroad'], ['Unchecked', 'Not checked'], ['NoEst', 'No estimate'], ['Faction', 'My faction']];
   const BM_HIDE = ['Hospital', 'Jail', 'Traveling', 'Abroad'];
@@ -187,14 +188,14 @@
     return { mode: 'on', cap, max: cap * my.total };
   }
   // Filters that don't depend on status, which also decide who gets status reads.
-  // f: { lvlMin, lvlMax, minReward, maxFF, q } -> 'no' | 'over' (above the cap) | 'pending' (estimate
+  // f: { lvlMin, lvlMax, minReward (a bounty's own reward), maxFF, q } -> 'no' | 'over' (above the cap) | 'pending' (estimate
   // not here yet) | 'maybe' (no estimate) | 'yes'
   function bmEligible(r, f, cap, ffsOn, ffsErr) {
     const lo = Number(f.lvlMin) || 0, hi = Number(f.lvlMax) || 0, minR = bmAmount(f.minReward), maxFF = Number(f.maxFF) || 0;
     const q = String(f.q || '').trim().toLowerCase();
     if (lo && r.level < lo) return 'no';
     if (hi && r.level > hi) return 'no';
-    if (minR && r.total < minR) return 'no';
+    if (minR && r.reward < minR) return 'no';
     if (maxFF && r.e && r.e.ff !== null && r.e.ff !== undefined && r.e.ff > maxFF) return 'no';
     if (q) {
       const l = r.lister || {};
@@ -236,16 +237,16 @@
   // First click on a column: A–Z for words, soonest for times, biggest first for numbers.
   const BM_ASC = new Set(['name', 'faction', 'lister', 'reason', 'expires', 'status']);
   function bmSort(rows, key, dir) {
-    if (!BM_SORT[key]) key = 'total';
+    if (!BM_SORT[key]) key = 'reward';
     const get = BM_SORT[key];
     const sub = r => (r.p && r.p.status ? r.p.status.until || 0 : 0); // status ties: soonest out first
     return rows.sort((x, y) => {
       const a = get(x), b = get(y);
-      if (a === null && b === null) return y.total - x.total;
+      if (a === null && b === null) return y.reward - x.reward || y.total - x.total;
       if (a === null) return 1; // no value: always at the bottom
       if (b === null) return -1;
       if (a !== b) return (a < b ? -1 : 1) * dir;
-      return key === 'status' ? sub(x) - sub(y) : y.total - x.total;
+      return key === 'status' ? sub(x) - sub(y) : y.reward - x.reward || y.total - x.total;
     });
   }
 
@@ -259,7 +260,7 @@
     return now - p.at >= (timed && s.until > now ? Math.max(fresh, BM_OTHER_FRESH) : fresh);
   }
   // Whom to read next (0: nobody). Only players the filters let through: rows you asked for; the top rows
-  // you see (focus) when due; eligible never read (biggest bounty first); maybe never read; then eligible,
+  // you see (focus) when due; eligible never read (biggest single bounty first); maybe never read; then eligible,
   // then maybe, oldest first. eligible null: the list isn't filtered yet, so only asked ones.
   // pick: how many of the best to choose from at random (linked devices then rarely read the same player).
   function bmNext({ list, people, asked = [], focus = [], eligible = null, maybe = new Set(), now = Date.now(), pick = 1 }) {
@@ -272,7 +273,7 @@
     const fDue = focus.filter(id => on.has(id) && bmStale(people[id], now, BM_FOCUS_FRESH)).sort((a, b) => people[a].at - people[b].at);
     if (fDue.length) return any(fDue);
     const total = new Map();
-    for (const b of list) total.set(b.id, (total.get(b.id) || 0) + b.reward * b.qty);
+    for (const b of list) total.set(b.id, Math.max(total.get(b.id) || 0, b.reward)); // their biggest single bounty
     const ids = [...total.keys()];
     const yes = ids.filter(id => eligible.has(id)), mb = ids.filter(id => maybe.has(id) && !eligible.has(id));
     const unread = a => a.filter(id => !people[id]).sort((x, y) => total.get(y) - total.get(x));
@@ -307,10 +308,12 @@
       } catch (e) { /* keep going in memory */ }
     },
   };
-  const DEF = { pos: null, open: false, view: 'list', sort: 'total', dir: -1, hide: BM_HIDE.slice(), f: { lvlMin: '', lvlMax: '', minReward: '', maxFF: '', q: '' }, cap: String(BM_CAP), group: false, rate: 20, myManual: '', more: false };
+  const DEF = { pos: null, open: false, view: 'list', sort: 'reward', dir: -1, hide: BM_HIDE.slice(), f: { lvlMin: '', lvlMax: '', minReward: '', maxFF: '', q: '' }, cap: String(BM_CAP), group: false, rate: 20, myManual: '', more: false };
   const cfg = Object.assign(structuredClone(DEF), await store.get('cfg', {}));
   cfg.f = Object.assign(structuredClone(DEF.f), cfg.f || {});
   const saveCfg = () => store.set('cfg', cfg);
+  // Sorted by each bounty's own reward (the user, 2026-12-19); 1.0.0's default (total) moves once.
+  if (!cfg.byReward) { if (cfg.sort === 'total') cfg.sort = 'reward'; cfg.byReward = true; saveCfg(); }
   let liveKey = pdaKey ? '' : await store.get('key', '');
   const myKey = () => pdaKey || liveKey;
   // list, listAt, nextAt, people: as Mentat's Bounties tab (bounty-math.js)
@@ -613,7 +616,7 @@
   const until = (t, done) => `<span data-until="${t}" data-done="${esc(done)}">${t > Date.now() ? dur(t - Date.now()) : esc(done)}</span>`;
   const profileUrl = id => `https://www.torn.com/profiles.php?XID=${id}`;
   const attackUrl = id => `https://www.torn.com/page.php?sid=attack&user2ID=${id}`;
-  const SORTS = [['total', 'Total'], ['reward', 'Reward'], ['onTarget', 'On player'], ['qty', 'Quantity'], ['level', 'Level'], ['name', 'Name'], ['status', 'Status'], ['ff', 'Fair fight'], ['bs', 'Est. stats'], ['life', 'Life'], ['last', 'Last action'], ['faction', 'Faction'], ['lister', 'Lister'], ['reason', 'Reason'], ['expires', 'Expires'], ['checked', 'Checked']];
+  const SORTS = [['reward', 'Reward'], ['total', 'Total'], ['onTarget', 'On player'], ['qty', 'Quantity'], ['level', 'Level'], ['name', 'Name'], ['status', 'Status'], ['ff', 'Fair fight'], ['bs', 'Est. stats'], ['life', 'Life'], ['last', 'Last action'], ['faction', 'Faction'], ['lister', 'Lister'], ['reason', 'Reason'], ['expires', 'Expires'], ['checked', 'Checked']];
   // Estimated stats vs yours, coloured as Mentat's war board (WTFight's bands).
   const BANDS = [[1.15, '#e5534b'], [0.8, '#e0823d'], [0.6, '#4ea1e8'], [0.4, '#57b65a'], [0.25, '#f6f1e9'], [0.15, '#bdb3a5'], [0, '#8a8072']];
   const bandColor = (bs, mine) => (bs && mine ? (BANDS.find(([m]) => bs / mine >= m) || BANDS[BANDS.length - 1])[1] : '');
@@ -690,7 +693,7 @@
       ${cfg.more ? `<div class="flt">
         <input type="search" data-f="q" placeholder="Name, lister, reason, faction" value="${esc(cfg.f.q)}" style="flex:1;min-width:160px">
         <label>Level <input type="number" data-f="lvlMin" min="1" max="100" value="${esc(cfg.f.lvlMin)}" style="width:56px">–<input type="number" data-f="lvlMax" min="1" max="100" value="${esc(cfg.f.lvlMax)}" style="width:56px"></label>
-        <label>Min total <input type="text" data-f="minReward" placeholder="1m" value="${esc(cfg.f.minReward)}" style="width:64px"></label>
+        <label>Min reward <input type="text" data-f="minReward" placeholder="1m" value="${esc(cfg.f.minReward)}" style="width:64px"></label>
         <label title="FFScouter estimate, as a multiple of your battle stats. Empty: no cap">Max stats <input type="number" data-cfg="cap" min="0.1" max="100" step="0.1" value="${esc(cfg.cap)}" style="width:58px">× yours</label>
         <label title="FFScouter fair fight">Max FF <input type="number" data-f="maxFF" min="1" max="10" step="0.1" value="${esc(cfg.f.maxFF)}" style="width:58px"></label>
         <label><input type="checkbox" data-cfg="group" ${cfg.group ? 'checked' : ''}> One row per player</label>
@@ -712,7 +715,7 @@
     const lister = !r.lister ? 'Anonymous' : r.lister.many ? `<span title="${esc(r.lister.names.join(', '))}">${r.lister.many} listers</span>` : `<a href="${profileUrl(r.lister.id)}">${esc(r.lister.name)}</a>`;
     return `<div class="row ${r.state === 'Hospital' || r.state === 'Jail' ? 'down' : ''}">
       <div class="l1"><a class="nm" href="${profileUrl(r.id)}">${esc(r.name)}</a><span class="muted small">[${r.id}] · Lv ${r.level}</span>${status}${ff}${bs}</div>
-      <div class="l2"><span><span class="tot">${money(r.total)}</span>${r.qty > 1 ? ` <span class="muted">(${money(r.reward)} × ${r.qty})</span>` : ''}</span>${r.onTarget > r.total ? `<span title="All bounties on them">${money(r.onTarget)} on player</span>` : ''}${last ? `<span>${last}</span>` : ''}${life ? `<span>${life}</span>` : ''}${fac ? `<span>${fac}</span>` : ''}</div>
+      <div class="l2"><span><span class="tot">${money(r.reward)}</span>${r.qty > 1 ? ` <span class="muted">× ${r.qty} = ${money(r.total)}</span>` : ''}</span>${r.onTarget > r.total ? `<span title="All bounties on them">${money(r.onTarget)} on player</span>` : ''}${last ? `<span>${last}</span>` : ''}${life ? `<span>${life}</span>` : ''}${fac ? `<span>${fac}</span>` : ''}</div>
       <div class="l3"><span>${lister}</span>${r.reason ? `<span>“${esc(r.reason)}”</span>` : ''}${r.until ? `<span>ends in ${until(r.until, 'now')}</span>` : ''}${p ? `<span>checked ${ago(p.at)}</span>` : ''}</div>
       <div class="acts"><a class="btn att" href="${attackUrl(r.id)}">Attack</a><button class="btn" data-check="${r.id}" title="Check status now">↻</button></div>
     </div>`;

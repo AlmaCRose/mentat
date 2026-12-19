@@ -15,6 +15,8 @@ const BT_COLS = [
 ];
 
 const btPref = (k, d) => prefs.get(`bounty.${k}`, d);
+// Sorted by each bounty's own reward (the user, 2026-12-19); anyone left on the old default moves once.
+if (!prefs.get('bounty.byReward', false)) { if (prefs.get('bounty.sort', 'reward') === 'total') prefs.set('bounty.sort', 'reward'); prefs.set('bounty.byReward', true); }
 const btHidden = () => new Set(btPref('hide', BM_HIDE));
 const btFilters = () => ({ lvlMin: btPref('lvlMin', ''), lvlMax: btPref('lvlMax', ''), minReward: btPref('minReward', ''), maxFF: btPref('maxFF', ''), q: btPref('q', '') });
 
@@ -43,9 +45,9 @@ function btRow(r, myTotal) {
   return `<tr class="${r.state === 'Hospital' || r.state === 'Jail' ? 'bt-down' : ''}">
     <td class="nowrap">${avatar(r.id)}${link(profileUrl(r.id), esc(r.name))} <span class="muted small">[${r.id}]</span>${r.bounties > 1 && !r.listers ? ` <span class="muted small" title="Bounties on this player">×${r.bounties}</span>` : ''}</td>
     <td class="num">${r.level}</td>
-    <td class="num">${money(r.reward, true)}</td>
+    <td class="num"><b>${money(r.reward, true)}</b></td>
     <td class="num">${num(r.qty)}</td>
-    <td class="num"><b>${money(r.total, true)}</b></td>
+    <td class="num">${money(r.total, true)}</td>
     <td class="num">${money(r.onTarget, true)}</td>
     <td class="nowrap">${btStatus(r)}</td>
     <td class="num">${life ? `<span class="${life.current < life.maximum ? 'warn' : ''}">${num(life.current)}</span><span class="muted">/${num(life.maximum)}</span>` : ''}</td>
@@ -65,7 +67,7 @@ function btBuild(el) {
   el.innerHTML = `<div class="toolbar bt-bar">
       <input type="search" data-bt-f="q" placeholder="Name, lister, reason, faction" value="${esc(btPref('q', ''))}" style="width:210px">
       <label class="small">Level <input type="number" data-bt-f="lvlMin" min="1" max="100" value="${esc(btPref('lvlMin', ''))}" style="width:52px">–<input type="number" data-bt-f="lvlMax" min="1" max="100" value="${esc(btPref('lvlMax', ''))}" style="width:52px"></label>
-      <label class="small">Min total <input type="text" data-bt-f="minReward" placeholder="e.g. 1m" value="${esc(btPref('minReward', ''))}" style="width:70px"></label>
+      <label class="small">Min reward <input type="text" data-bt-f="minReward" placeholder="e.g. 1m" value="${esc(btPref('minReward', ''))}" style="width:70px"></label>
       <label class="small" title="FFScouter estimate, as a multiple of your battle stats. Empty: no cap">Max stats <input type="number" data-bt-f="maxStats" min="0.1" max="100" step="0.1" value="${esc(btPref('maxStats', String(BM_CAP)))}" style="width:56px">× yours</label>
       <label class="small" title="FFScouter fair fight">Max FF <input type="number" data-bt-f="maxFF" min="1" max="10" step="0.1" value="${esc(btPref('maxFF', ''))}" style="width:56px"></label>
       <label class="small"><input type="checkbox" data-bt-group ${btPref('group', false) ? 'checked' : ''}> One row per player</label>
@@ -101,7 +103,7 @@ function renderBounties() {
   const all = bmRows(f.list, f.people || {}, ffs.stats || {}, { group: btPref('group', false), ownFaction: f.ownFaction, me: f.me }, now);
   const cap = bmCap(btPref('maxStats', String(BM_CAP)), !!ffs.hasKey, war.myStats || null);
   const { out, hidden, yes, maybe } = bmFilter(all, btFilters(), hide, cap, !!ffs.hasKey, !!ffs.error);
-  bmSort(out, btPref('sort', 'total'), btPref('dir', -1));
+  bmSort(out, btPref('sort', 'reward'), btPref('dir', -1));
   const myTotal = (war.myStats || {}).total || 0;
   const players = new Set(all.map(r => r.id)).size;
   const range = new Set([...yes, ...maybe]);
@@ -119,7 +121,7 @@ function renderBounties() {
     `list ${f.listBusy ? 'reading…' : f.listAt ? ago(f.listAt) : '–'}`,
     f.err ? `<span class="neg">${esc(f.err)}</span>` : '',
   ].filter(Boolean).join(' · ');
-  const sortKey = btPref('sort', 'total'), dir = btPref('dir', -1);
+  const sortKey = btPref('sort', 'reward'), dir = btPref('dir', -1);
   const th = ([k, l, cls = '']) => `<th class="${cls} rs-sort ${sortKey === k ? 'sorted' : ''}" data-bt-sort="${k}">${l}${sortKey === k ? (dir === 1 ? ' ▲' : ' ▼') : ''}</th>`;
   const shown = out.slice(0, BT.limit);
   body.innerHTML = out.length ? `<div class="table-wrap"><table class="data rs-table bt-table">
@@ -141,7 +143,7 @@ function initBounties() {
     const th = e.target.closest('[data-bt-sort]');
     if (th) {
       const k = th.dataset.btSort;
-      prefs.set('bounty.dir', btPref('sort', 'total') === k ? -btPref('dir', -1) : BM_ASC.has(k) ? 1 : -1);
+      prefs.set('bounty.dir', btPref('sort', 'reward') === k ? -btPref('dir', -1) : BM_ASC.has(k) ? 1 : -1);
       prefs.set('bounty.sort', k);
       renderBounties();
       return;
