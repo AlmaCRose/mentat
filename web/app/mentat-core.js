@@ -1,4 +1,4 @@
-// Mentat 0.1.66: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.67: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -10954,7 +10954,8 @@ module.exports = { WarReportFeature, buildModel, discordParts };
 //   faction_name, faction_tag}, level, age.
 //
 // Defaults (the user, 2026-12-19): only players who are Okay, and FFScouter estimates up to 1.5× your
-// battle stats, so status reads go only to players you could fight.
+// battle stats, so status reads go only to players you could fight. Sorted by each bounty's own reward
+// (the user, 2026-12-19: "by individual bounty on each person, not by total bounty amount").
 
 const BM_STATES = [['Okay', 'Okay'], ['Hospital', 'Hospital'], ['Jail', 'Jail'], ['Traveling', 'Traveling'], ['Abroad', 'Abroad'], ['Unchecked', 'Not checked'], ['NoEst', 'No estimate'], ['Faction', 'My faction']];
 const BM_HIDE = ['Hospital', 'Jail', 'Traveling', 'Abroad'];
@@ -11074,14 +11075,14 @@ function bmCap(cap, ffsOn, my) {
   return { mode: 'on', cap, max: cap * my.total };
 }
 // Filters that don't depend on status, which also decide who gets status reads.
-// f: { lvlMin, lvlMax, minReward, maxFF, q } -> 'no' | 'over' (above the cap) | 'pending' (estimate
+// f: { lvlMin, lvlMax, minReward (a bounty's own reward), maxFF, q } -> 'no' | 'over' (above the cap) | 'pending' (estimate
 // not here yet) | 'maybe' (no estimate) | 'yes'
 function bmEligible(r, f, cap, ffsOn, ffsErr) {
   const lo = Number(f.lvlMin) || 0, hi = Number(f.lvlMax) || 0, minR = bmAmount(f.minReward), maxFF = Number(f.maxFF) || 0;
   const q = String(f.q || '').trim().toLowerCase();
   if (lo && r.level < lo) return 'no';
   if (hi && r.level > hi) return 'no';
-  if (minR && r.total < minR) return 'no';
+  if (minR && r.reward < minR) return 'no';
   if (maxFF && r.e && r.e.ff !== null && r.e.ff !== undefined && r.e.ff > maxFF) return 'no';
   if (q) {
     const l = r.lister || {};
@@ -11123,16 +11124,16 @@ const BM_SORT = {
 // First click on a column: A–Z for words, soonest for times, biggest first for numbers.
 const BM_ASC = new Set(['name', 'faction', 'lister', 'reason', 'expires', 'status']);
 function bmSort(rows, key, dir) {
-  if (!BM_SORT[key]) key = 'total';
+  if (!BM_SORT[key]) key = 'reward';
   const get = BM_SORT[key];
   const sub = r => (r.p && r.p.status ? r.p.status.until || 0 : 0); // status ties: soonest out first
   return rows.sort((x, y) => {
     const a = get(x), b = get(y);
-    if (a === null && b === null) return y.total - x.total;
+    if (a === null && b === null) return y.reward - x.reward || y.total - x.total;
     if (a === null) return 1; // no value: always at the bottom
     if (b === null) return -1;
     if (a !== b) return (a < b ? -1 : 1) * dir;
-    return key === 'status' ? sub(x) - sub(y) : y.total - x.total;
+    return key === 'status' ? sub(x) - sub(y) : y.reward - x.reward || y.total - x.total;
   });
 }
 
@@ -11146,7 +11147,7 @@ function bmStale(p, now, fresh) {
   return now - p.at >= (timed && s.until > now ? Math.max(fresh, BM_OTHER_FRESH) : fresh);
 }
 // Whom to read next (0: nobody). Only players the filters let through: rows you asked for; the top rows
-// you see (focus) when due; eligible never read (biggest bounty first); maybe never read; then eligible,
+// you see (focus) when due; eligible never read (biggest single bounty first); maybe never read; then eligible,
 // then maybe, oldest first. eligible null: the list isn't filtered yet, so only asked ones.
 // pick: how many of the best to choose from at random (linked devices then rarely read the same player).
 function bmNext({ list, people, asked = [], focus = [], eligible = null, maybe = new Set(), now = Date.now(), pick = 1 }) {
@@ -11159,7 +11160,7 @@ function bmNext({ list, people, asked = [], focus = [], eligible = null, maybe =
   const fDue = focus.filter(id => on.has(id) && bmStale(people[id], now, BM_FOCUS_FRESH)).sort((a, b) => people[a].at - people[b].at);
   if (fDue.length) return any(fDue);
   const total = new Map();
-  for (const b of list) total.set(b.id, (total.get(b.id) || 0) + b.reward * b.qty);
+  for (const b of list) total.set(b.id, Math.max(total.get(b.id) || 0, b.reward)); // their biggest single bounty
   const ids = [...total.keys()];
   const yes = ids.filter(id => eligible.has(id)), mb = ids.filter(id => maybe.has(id) && !eligible.has(id));
   const unread = a => a.filter(id => !people[id]).sort((x, y) => total.get(y) - total.get(x));
@@ -11191,5 +11192,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.66", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.67", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();
