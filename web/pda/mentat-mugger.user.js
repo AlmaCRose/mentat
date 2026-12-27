@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.3.8
+// @version      1.3.9
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -46,7 +46,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.8';
+  const VERSION = '1.3.9';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -1889,7 +1889,7 @@
           if (x) p.defBase = { day: yday, n: Number(x.value) || 0 };
         } catch (e) { /* unknown */ }
       }
-      if (force || !p.scanJob || now - p.scanJob.at > SCAN_JOB_AGAIN) {
+      if (force || !p.scanJob || (p.scanJob.company && !p.scanJob.companyId) /* read before the company link: no id */ || now - p.scanJob.at > SCAN_JOB_AGAIN) {
         if (!meta.types || !meta.types.at || now - meta.types.at > 7 * DAY) {
           try { await runJob({ kind: 'types' }, { key: 'scan' }); } catch (e) { /* the job shows without the Clothing Store check */ }
         }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.39
+// @version      1.0.40
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager, Bounty Hunter. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -28,7 +28,7 @@
 // Built by scripts/pda-build.js from mentat-war.user.js, mentat-mugger.user.js, mentat-deals.user.js, mentat-racing.user.js, mentat-oc.user.js, bounty-hunter.user.js and hub.js; don't edit.
 // Each tool works and handles your data exactly as its own script does (see the notes at the top of
 // each part below). The shared Mentat button (the hub) switches each one on or off.
-const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.39' };
+const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.40' };
 // ==MentatHub== (shared by every Mentat script: copied in from web/pda/hub.js by scripts/pda-build.js; edit it there)
 // The Mentat hub (the user's request, 2026-12-04): one small Mentat button (the Mentat mark) for every Mentat script on
 // the page, whichever ones you installed (one by one, or "Mentat (all tools)"), with an on/off
@@ -2970,7 +2970,7 @@ const mentatKey = {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.8 ========
+// ======== Mentat Mugger 1.3.9 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2996,7 +2996,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.8';
+  const VERSION = '1.3.9';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -4576,7 +4576,7 @@ const mentatKey = {
           if (x) p.defBase = { day: yday, n: Number(x.value) || 0 };
         } catch (e) { /* unknown */ }
       }
-      if (force || !p.scanJob || now - p.scanJob.at > SCAN_JOB_AGAIN) {
+      if (force || !p.scanJob || (p.scanJob.company && !p.scanJob.companyId) /* read before the company link: no id */ || now - p.scanJob.at > SCAN_JOB_AGAIN) {
         if (!meta.types || !meta.types.at || now - meta.types.at > 7 * DAY) {
           try { await runJob({ kind: 'types' }, { key: 'scan' }); } catch (e) { /* the job shows without the Clothing Store check */ }
         }

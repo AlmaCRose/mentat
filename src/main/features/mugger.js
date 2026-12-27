@@ -726,7 +726,7 @@ class MuggerFeature extends EventEmitter {
           if (x) p.defBase = { day: yday, n: Number(x.value) || 0 };
         } catch (e) { /* unknown */ }
       }
-      if (forceJob || !p.scanJob || now - p.scanJob.at > SCAN_JOB_AGAIN) {
+      if (forceJob || !p.scanJob || (p.scanJob.company && !p.scanJob.companyId) /* read before the company link: no id */ || now - p.scanJob.at > SCAN_JOB_AGAIN) {
         const t = this.db.data.types;
         if (!t || !t.at || now - t.at > TYPES_EVERY) await this.fetchTypes();
         try {
