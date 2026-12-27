@@ -68,7 +68,7 @@ class Pets {
 
   card(pid) {
     const p = this.db.data.pets[pid];
-    return p ? { pid: Number(pid), name: p.name, coat: p.coat, eyeCol: p.eyeCol, outfit: p.outfit, level: p.level, owner: p.owner, shell: p.shell || '' } : null;
+    return p ? { pid: Number(pid), name: p.name, coat: p.coat, eyeCol: p.eyeCol, outfit: p.outfit, level: p.level, owner: p.owner, shell: p.shell || '', flyBody: p.flyBody || '', trail: p.trail || '', trailColor: p.trailColor || '' } : null;
   }
 
   // Save how your cat looks (the script sends it when it changes).
@@ -84,6 +84,10 @@ class Pets {
       owner: String(owner || '').slice(0, 40),
       // The colour of the owner's egg (their device's shell), for the frame in friends' lists.
       shell: /^#[0-9a-f]{6}$/i.test(String(input.shell || '')) ? String(input.shell).toLowerCase() : '',
+      // How it flies (the body it rides on and the trail), for playdates in the air.
+      flyBody: word(input.flyBody),
+      trail: word(input.trail),
+      trailColor: /^#[0-9a-f]{6}$/i.test(String(input.trailColor || '')) ? String(input.trailColor).toLowerCase() : '',
       at: now,
     };
     this.db.save();

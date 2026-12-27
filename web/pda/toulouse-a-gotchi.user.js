@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toulouse-A-Gotchi
 // @namespace    toulouse-a-gotchi
-// @version      1.0.5
+// @version      1.0.6
 // @description  A pocket cat for Torn. Feed, play and clean while you wait for energy, fly or sit in hospital. Your cat reacts to what you're doing in Torn (optional, your own API key); signed in to the Mentat server (any Torn player) it's the same cat on all your devices and can have playdates with other players' cats. Torn PDA and browsers (Tampermonkey, Violentmonkey, Greasemonkey, Userscripts on Safari).
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -44,7 +44,7 @@
   if (window.top !== window.self || window.__toulouseGotchi) return;
   window.__toulouseGotchi = true;
 
-  const VERSION = '1.0.5';
+  const VERSION = '1.0.6';
   // Dev harness only (dev/harness.html): fake clock and fake API. Ignored on torn.com.
   const DEV = location.hostname !== 'www.torn.com' && window.__TG_DEV ? window.__TG_DEV : null;
   const now = () => (DEV && DEV.now ? DEV.now() : Date.now());
@@ -767,7 +767,7 @@
   // shell: this device's egg colour, for the frame round your cat in friends' lists (a dark shell
   // uses its lighter end so the frame shows on the dark list).
   const shellFrame = () => { const sh = shellColors(); return lum(sh[1]) < 0.3 ? sh[0] : sh[1]; };
-  const card = s => ({ name: petName(s), coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', outfit: s.outfit || {}, level: s.level || 1, shell: shellFrame() });
+  const card = s => ({ name: petName(s), coat: s.coat || 'grey', eyeCol: s.eyeCol || 'green', outfit: s.outfit || {}, level: s.level || 1, shell: shellFrame(), flyBody: s.flyBody || 'xanax', trail: s.trail || 'rainbow', trailColor: s.trailColor || '' });
   let sentCard = await store.get('pd.card', '');
   async function pushCard() {
     const c = JSON.stringify(card(S));
@@ -780,7 +780,7 @@
     const v = PD.state && PD.state.visit;
     return v && v.other && local(v.endAt) > t ? v : null;
   }
-  const guestShown = t => (!game && tornView(t).kind !== 'flying' ? visitNow(t) : null);
+  const guestShown = t => (!game ? visitNow(t) : null);
   let pdBusy = false;
   async function pdPoll(force = false) {
     if (!SERVER_OK || !pdSession || pdBusy || (!force && document.hidden)) return;
@@ -1344,8 +1344,8 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     const tv = tornView(t);
     const m = mood(S);
     let pool = [];
-    if (guestShown(t) && !['hospital', 'jail'].includes(tv.kind) && !['sick', 'hungry', 'sleep'].includes(m)) pool = ['play', 'play', 'dance', 'lick'];
-    else if (tv.kind === 'flying') pool = [];
+    if (tv.kind === 'flying') pool = [];
+    else if (guestShown(t) && !['hospital', 'jail'].includes(tv.kind) && !['sick', 'hungry', 'sleep'].includes(m)) pool = ['play', 'play', 'dance', 'lick'];
     else if (tv.kind === 'hospital' || tv.kind === 'jail') pool = ['lick', 'wash'];
     else if (m === 'happy') pool = ['dance', 'dance', 'butterfly', 'lick', 'wash'];
     else if (m === 'ok') pool = ['dance', 'butterfly', 'lick', 'wash'];
@@ -1470,6 +1470,10 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   // ---- Drawing ----
   const CX = 16, CY = 10;
   const FLY_X = 23, FLY_Y = 14;
+  // On a playdate both cats fly (the user's request, 2026-12-27): yours ahead and above, the visitor behind and below.
+  const FLY_GUEST = { x: 12, y: 27 };
+  const flyAt = gv => (gv ? { x: 33, y: 5 } : { x: FLY_X, y: FLY_Y });
+  const onFlyer = (p, x, y) => x >= p.x - 5 && x <= p.x + 28 && y >= p.y - 2 && y <= p.y + 17;
   // Chain warnings (shout, scream, panic) only for a chain above 10 hits (the user's rule, 2026-12-18).
   const warnChain = ch => !!ch && ch.n > 10;
   let previewFly = 0;
@@ -1568,7 +1572,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       if (zoom) {
         c.fillStyle = night ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.7)';
         for (const [x0, y0, w] of [[10, 10, 5], [55, 24, 4], [35, 41, 6], [80, 33, 3]]) c.fillRect(Math.round(((x0 - sh * 2.4) % 90 + 90) % 90 - 10), y0, w, 1);
-      } else { spr(c, PROP.cloud, CX + 8, CY + 33); spr(c, PROP.cloud, CX + 14, CY + 34); }
+      } else for (const x of guestShown(t) ? [0, 31] : [CX]) { spr(c, PROP.cloud, x + 8, CY + 33); spr(c, PROP.cloud, x + 14, CY + 34); }
       return;
     }
     let wall = '#f1e4cf', floor = '#d6bf9b', line = '#bfa47c';
@@ -1603,12 +1607,13 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
       const z = 1 + 1.5 * Math.max(0, k);
       const tvz = t0 < previewFly ? { kind: 'flying' } : tornView(t0);
       const flying = flyPose(S, t0, tvz);
-      const fx = flying ? FLY_X + 21 : CX + 16, fy = flying ? FLY_Y + 9 : CY + 11; // the middle of his face
+      const fp = flyAt(guestShown(t0));
+      const fx = flying ? fp.x + 21 : CX + 16, fy = flying ? fp.y + 9 : CY + 11; // the middle of his face
       const w = 64 / z, h = 48 / z;
       const j = k > 0.6 ? () => Math.round((Math.random() - 0.5) * 3) : () => 0;
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, 64, 48);
-      ctx.drawImage(zoomCv, fx - w / 2, fy - h / 2, w, h, j(), j(), 64, 48);
+      ctx.drawImage(zoomCv, Math.max(0, Math.min(64 - w, fx - w / 2)), Math.max(0, Math.min(48 - h, fy - h / 2)), w, h, j(), j(), 64, 48);
       return;
     }
     drawScene(ctx);
@@ -1639,13 +1644,23 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     if (game && game.phase === 'jump') { const p = (t - game.jumpAt) / 350; if (p < 1) y -= Math.round(Math.sin(p * Math.PI) * 4); }
     if (flyPose(s, t, tv)) {
       // Flying: the trail streams out behind, then the cat, bobbing.
-      const by = FLY_Y + Math.round(Math.sin(t / 160) * 1.5);
-      drawTrail(c, t, FLY_X + 1, by + 2, s.trail || 'rainbow', s.trailColor, shellColors()[1]);
-      drawFlyer(c, FLY_X, by, L, t, s.flyBody || 'xanax');
+      const gv = guestShown(t);
+      const fp = flyAt(gv);
+      if (gv) {
+        // The visitor flies along on its own beat, on its owner's flying body and trail.
+        const o = gv.other, gt = t + 230;
+        const gy = FLY_GUEST.y + Math.round(Math.sin(gt / 160) * 1.5);
+        drawTrail(c, gt, FLY_GUEST.x + 1, gy + 2, o.trail || 'rainbow', o.trailColor, o.shell || shellColors()[1]);
+        drawFlyer(c, FLY_GUEST.x, gy, guestLook(t, gv), gt, o.flyBody || 'xanax');
+      }
+      const by = fp.y + Math.round(Math.sin(t / 160) * 1.5);
+      drawTrail(c, t, fp.x + 1, by + 2, s.trail || 'rainbow', s.trailColor, shellColors()[1]);
+      drawFlyer(c, fp.x, by, L, t, s.flyBody || 'xanax');
     } else {
       // A playdate: the visitor sits on the right, your cat moves over to the left.
       const gv = guestShown(t);
-      if (gv) drawCat(c, 31 - (L.dx || 0), CY + guestDy(t), guestLook(t, gv));
+      // In the air (yours asleep on a cloud) the visitor lies on a cloud beside it.
+      if (gv) drawCat(c, 31 - (L.dx || 0), CY + guestDy(t), Object.assign(guestLook(t, gv), tv.kind === 'flying' ? { pose: 'loaf' } : {}));
       drawCat(c, (gv ? 0 : CX) + (L.dx || 0), y + (L.dy || 0), L);
     }
     if (busy && anim.kind === 'butterfly') {
@@ -2195,6 +2210,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
   drag(bubble, () => { ui.open = true; saveUi(); place(); render(); });
   minBtn.addEventListener('click', () => { tilt(0, 0); ui.open = false; closeSheet(); if (game) endGame(true); saveUi(); place(); });
   moreBtn.addEventListener('click', () => namebox.classList.contains('on') ? null : (sheet.classList.contains('on') ? closeSheet() : openSheet(sheetTab)));
+  const petGuest = (x, y) => { burst('heart', 2, x, y); say(pick(['*purrs at you*', 'mrrp?', '*head bonk*']), 2000); };
   cv.addEventListener('click', e => {
     if (game) return pounce();
     const r = cv.getBoundingClientRect();
@@ -2202,9 +2218,12 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
     const gv = guestShown(now());
     const hx = gv ? 0 : CX;
     const tvc = now() < previewFly ? { kind: 'flying' } : tornView(now());
-    if (flyPose(S, now(), tvc)) { if (x >= FLY_X - 5 && x <= FLY_X + 25 && y >= FLY_Y - 2 && y <= FLY_Y + 17) act('pet'); }
+    if (flyPose(S, now(), tvc)) {
+      if (onFlyer(flyAt(gv), x, y)) act('pet');
+      else if (gv && onFlyer(FLY_GUEST, x, y)) petGuest(FLY_GUEST.x + 18, FLY_GUEST.y);
+    }
     else if (x >= hx + 3 && x <= hx + 29 && y >= CY + 2 && y <= CY + 31) act('pet');
-    else if (gv && x >= 34 && x <= 60 && y >= CY + 2 && y <= CY + 31) { burst('heart', 2, 47, 14); say(pick(['*purrs at you*', 'mrrp?', '*head bonk*']), 2000); }
+    else if (gv && x >= 34 && x <= 60 && y >= CY + 2 && y <= CY + 31) petGuest(47, 14);
   });
   window.addEventListener('resize', place);
 
@@ -2252,7 +2271,7 @@ label.tg { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; curs
         const tv = tornView(t);
         const m = mood(S);
         const gvl = guestShown(t);
-        const pool = gvl && !S.asleep && !tv.chain ? VISIT_LINES.map(l => l.split('{n}').join(gvl.other.name)) : tv.chain ? (warnChain(tv.chain) && tv.chain.left < 60 * SEC ? LINES.panic : LINES.chain) : tv.kind && LINES[tv.kind] && !S.asleep ? LINES[tv.kind] : LINES[m];
+        const pool = gvl && !S.asleep && !tv.chain ? VISIT_LINES.map(l => l.split('{n}').join(gvl.other.name)).concat(tv.kind === 'flying' ? LINES.flying : []) : tv.chain ? (warnChain(tv.chain) && tv.chain.left < 60 * SEC ? LINES.panic : LINES.chain) : tv.kind && LINES[tv.kind] && !S.asleep ? LINES[tv.kind] : LINES[m];
         say(pick(pool), 4000);
       }
       draw();
