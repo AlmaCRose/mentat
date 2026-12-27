@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat Mugger
 // @namespace    mentat.example.com
-// @version      1.3.7
+// @version      1.3.8
 // @description  Mug targets where you are abroad: traders at or flying to your country, their estimated cash on hand, what a mug would take, and the fight. For members of the faction's Mentat server. Works in Torn PDA and in browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -46,7 +46,7 @@
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.7';
+  const VERSION = '1.3.8';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -1269,7 +1269,29 @@
     for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
     return false;
   };
-  const latest = () => (traders && traders.script && traders.script.version) || '';
+  // Asked of the server every 10 minutes (kept across pages and tabs) or with Check for updates. The
+  // trader list names the version too, but it's reused for 30 minutes, so on its own it lags behind.
+  let upd = { latest: '', at: 0, err: '' }, updRead = 0, updBusy = false;
+  async function updateTick(force = false) {
+    if (updBusy || !session || (!force && Date.now() - updRead < MIN)) return;
+    updBusy = true;
+    updRead = Date.now();
+    try {
+      const had = await store.get('upd', null);
+      if (had && had.at > upd.at) upd = had;
+      if (force || Date.now() - upd.at >= 10 * MIN) {
+        let got = '', err = '';
+        try {
+          const r = await server('GET', 'scripts', null, session);
+          got = (r.status === 200 && r.json && r.json['mentat-mugger']) || '';
+          if (!got) err = `The Mentat server said ${r.status}.`;
+        } catch (e) { err = "Couldn't reach the Mentat server."; }
+        upd = { latest: got || upd.latest, at: Date.now(), err };
+        await store.set('upd', upd);
+      }
+    } finally { updBusy = false; render(); }
+  }
+  const latest = () => { const t = (traders && traders.script && traders.script.version) || ''; return newer(t, upd.latest) ? t : upd.latest; };
   const updateReady = () => newer(latest(), VERSION);
   function updateHtml() {
     if (!updateReady()) return '';
@@ -1478,7 +1500,8 @@
       <h3>Your key</h3>${tosHtml()}
       <div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>
       <div class="join"><button class="btn primary" data-act="back">Back</button></div>
-      <p class="small">Mentat Mugger ${VERSION}${latest() ? (updateReady() ? ` · <b>${esc(latest())} is available</b>` : ' · up to date') : ''}. It only shows and links, and never clicks anything for you; the only Torn page it adds to is the abroad People list (Mug and Attack buttons).</p></div>`;
+      <p class="small">Mentat Mugger ${VERSION}${latest() ? (updateReady() ? ` · <b>${esc(latest())} is available</b>` : ' · up to date') : ''}. It only shows and links, and never clicks anything for you; the only Torn page it adds to is the abroad People list (Mug and Attack buttons).</p>
+      <div class="join"><button class="btn" data-act="updcheck">Check for updates</button></div>${upd.err ? `<p class="err">${esc(upd.err)}</p>` : ''}</div>`;
   }
   let lastHtml = '';
   function render(force = false) {
@@ -1532,6 +1555,7 @@
     if (act === 'details') { const id = Number(b.dataset.id); if (open.has(id)) open.delete(id); else open.add(id); return render(true); }
     if (act === 'resetpos') { cfg.pos = null; cfg.panelPos = null; cfg.scanPos = null; saveCfg(); placeFab(); placePanel(); placeScan(); return render(true); }
     if (act === 'update') { window.open(`${SCRIPT_URL}?v=${encodeURIComponent(latest())}`, '_blank'); return; }
+    if (act === 'updcheck') { b.disabled = true; await updateTick(true); return render(true); }
     if (act === 'ffsoff') { await ffsOff(''); return render(true); }
     if (act === 'shareon') {
       if (!$('shareack').checked) { shareMsg = 'Tick the box to agree first.'; return render(true); }
@@ -2585,6 +2609,7 @@
     setInterval(() => {
       if (document.hidden || !session) return;
       follow();
+      updateTick();
       meTick();
       mineTick();
       tripTick();
