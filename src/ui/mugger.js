@@ -1,5 +1,5 @@
 'use strict';
-/* global S, $, esc, cmd, prefs, panel, money, num, ago, fmtAgo, tct, avatar, link, profileUrl, attackUrl, bazaarUrl, itemLink, statusPill, ffPill */
+/* global S, $, esc, cmd, prefs, panel, money, num, ago, fmtAgo, tct, avatar, link, profileUrl, attackUrl, bazaarUrl, itemLink, statusPill, ffPill, companyUrl */
 // Mugger tab (features/mugger.js + muggerdb.js do the collecting).
 // In Torn: a preview from the market database (who trades a country's items), no API calls.
 // Flying out or abroad: the players at or flying to your country, with their estimated cash on hand
@@ -7,6 +7,8 @@
 // would take (Torn wiki formula), and the fight (your stats vs FFScouter's estimate).
 
 const MUG_OPEN = new Set();
+// A company's name, linked to its Torn page (jobs read before 2026-12-27 have no company id: plain text).
+const mugCompany = j => (j.companyId ? link(companyUrl(j.companyId), esc(j.company)) : esc(j.company));
 
 // Profile scan (the user's request, 2026-12-06): the player whose profile is open in the Torn
 // browser, read by features/mugger.js (scanView). Desktop only: the web app has no Torn browser.
@@ -132,7 +134,7 @@ function mugScanCard(f) {
         : `<span class="warn">${esc(pr.text)} ${ago(pr.at)} · maybe protected until ${pr.est ? '~' : ''}${tct(pr.ends).slice(0, 5)} TCT</span>`;
     const j = v.job;
     const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
-      : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="neg">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
+      : j.company ? `${mugCompany(j)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="neg">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
         : j.job ? `${esc(j.job)}${j.position ? ` (${esc(j.position)})` : ''} <span class="muted">city job</span>` : '<span class="muted">None</span>';
     const don = v.donator ? `<b>${esc(v.donator)}</b>` : 'No';
     const tr = mugScanTrader(v.trader);
@@ -385,7 +387,7 @@ function mugDetail(r, me, est, f) {
     if (prot.line) lines.push(`<span class="neg">${prot.line}</span>`);
   } else if (tc) lines.push(`A trip to ${esc(f.country)} takes them about <b>${money(tc.amount, true)}</b>: ${num(Math.round(tc.items))} items, ${esc(tc.basis)}, × ${money(tc.cost, true)} for ${esc(tc.name)} (${esc(tc.why || '')}).`);
   else if (r.tripUnknown) lines.push(`A trip to ${esc(f.country)}: not known. ${esc(r.tripUnknown)}`);
-  const job = r.job && !r.job.error ? (r.job.company ? `<div class="small">Works at ${esc(r.job.company)} (${num(r.job.rating)}★${r.job.clothing ? ', Clothing Store' : ''}${r.job.cruise ? ', Cruise Line' : ''}).</div>` : `<div class="small">${r.job.job ? `Job: ${esc(r.job.job)}` : 'No company.'}</div>`) : '';
+  const job = r.job && !r.job.error ? (r.job.company ? `<div class="small">Works at ${mugCompany(r.job)} (${num(r.job.rating)}★${r.job.clothing ? ', Clothing Store' : ''}${r.job.cruise ? ', Cruise Line' : ''}).</div>` : `<div class="small">${r.job.job ? `Job: ${esc(r.job.job)}` : 'No company.'}</div>`) : '';
   const e = est[r.id];
   const fight = `<div class="small" style="margin-top:6px"><b>Fight.</b> ${e && e.bsHuman ? `${esc(e.bsHuman)} est. (FFScouter${e.updated ? `, ${new Date(e.updated).toLocaleDateString()}` : ''})` : 'No FFScouter estimate'}${me && me.total ? ` · yours ${num(me.total)}` : ''}${e && e.ff ? ` · FF ${e.ff.toFixed(2)}` : ''}</div>`;
 

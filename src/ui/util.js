@@ -29,6 +29,7 @@ const num = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits:
 const countdown = (until, done = 'ready') => `<span class="mono" data-until="${until}" data-done="${esc(done)}">${until > Date.now() ? fmtDur((until - Date.now()) / 1000) : esc(done)}</span>`;
 const ago = ms => `<span data-ago="${ms}">${fmtAgo(ms)}</span>`;
 const profileUrl = id => `https://www.torn.com/profiles.php?XID=${id}`;
+const companyUrl = id => `https://www.torn.com/joblist.php#/p=corpinfo&ID=${id}`;
 const attackUrl = id => `https://www.torn.com/page.php?sid=attack&user2ID=${id}`;
 const link = (url, text) => `<a data-open="${esc(url)}" title="Opens in a new Torn tab">${text}</a>`;
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.37
+// @version      1.0.38
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager, Bounty Hunter. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -28,7 +28,7 @@
 // Built by scripts/pda-build.js from mentat-war.user.js, mentat-mugger.user.js, mentat-deals.user.js, mentat-racing.user.js, mentat-oc.user.js, bounty-hunter.user.js and hub.js; don't edit.
 // Each tool works and handles your data exactly as its own script does (see the notes at the top of
 // each part below). The shared Mentat button (the hub) switches each one on or off.
-const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.37' };
+const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.38' };
 // ==MentatHub== (shared by every Mentat script: copied in from web/pda/hub.js by scripts/pda-build.js; edit it there)
 // The Mentat hub (the user's request, 2026-12-04): one small Mentat button (the Mentat mark) for every Mentat script on
 // the page, whichever ones you installed (one by one, or "Mentat (all tools)"), with an on/off
@@ -2970,7 +2970,7 @@ const mentatKey = {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.6 ========
+// ======== Mentat Mugger 1.3.7 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2996,7 +2996,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.6';
+  const VERSION = '1.3.7';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -3434,7 +3434,7 @@ const mentatKey = {
           const d = await torn(`/v2/user/${job.id}/job`);
           const j = d.job || null;
           const types = (meta.types && meta.types.clothing) || [];
-          p.job = j && j.type === 'company' ? { trip: trip.key, company: j.name || '', rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((meta.types && meta.types.cruise) || []).includes(Number(j.type_id)) } : { trip: trip.key, company: '', rating: 0, clothing: false };
+          p.job = j && j.type === 'company' ? { trip: trip.key, company: j.name || '', companyId: Number(j.id) || 0, rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((meta.types && meta.types.cruise) || []).includes(Number(j.type_id)) } : { trip: trip.key, company: '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.job = { trip: trip.key, error: true }; else p.retryAt = now + RETRY; }
       } else if (job.kind === 'record') {
         const p = player(job.id);
@@ -4042,7 +4042,7 @@ const mentatKey = {
       if (prot.line) lines.push(`<span class="bad">${prot.line}</span>`);
     } else if (tc) lines.push(`Trip to ${esc(country)} ≈ <b>${money(tc.amount)}</b> (${num(Math.round(tc.items))} × ${esc(tc.name)}, ${esc(tc.basis)}; ${esc(tc.why || '')}).`);
     else if (r.unknown) lines.push(`Trip to ${esc(country)}: not known. ${esc(r.unknown)}`);
-    const job = r.p && r.p.job && !r.p.job.error ? (r.p.job.company ? `Works at ${esc(r.p.job.company)} (${r.p.job.rating}★${r.p.job.clothing ? ', Clothing Store' : ''}).` : 'No company.') : '';
+    const job = r.p && r.p.job && !r.p.job.error ? (r.p.job.company ? `Works at ${companyHtml(r.p.job)} (${r.p.job.rating}★${r.p.job.clothing ? ', Clothing Store' : ''}).` : 'No company.') : '';
     const items = r.all.length ? `<table><tr><th>In their bazaar</th><th>Qty</th><th>Abroad</th></tr>${r.all.slice(0, 8).map(i => `<tr><td>${esc(i.name)}${i.small ? ' <span class="small">(not counted)</span>' : ''}</td><td>${num(i.q)}</td><td>${money(i.cost)}</td></tr>`).join('')}</table>` : '';
     const ev = events(r.t).slice(-8).reverse().map(e => { const m = traders.items[e[1]]; return `${e[2] > 0 ? '+' : ''}${num(e[2])} ${esc(m ? m[0] : `#${e[1]}`)}${e[4] ? ' (sold out)' : ''}${e[2] > 0 && e[2] <= TRADE_QTY ? ' (small, not counted)' : ''} · ${ago(e[0])}`; }).join('; ');
     const t = r.t;
@@ -4560,7 +4560,7 @@ const mentatKey = {
           const j = (await torn(`/v2/user/${scanId}/job`)).job || null;
           const clothing = ((meta.types && meta.types.clothing) || []).includes(Number(j && j.type_id));
           const cruise = ((meta.types && meta.types.cruise) || []).includes(Number(j && j.type_id));
-          p.scanJob = j && j.type === 'company' ? { at: now, company: j.name || '', rating: j.rating || 0, clothing, cruise } : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
+          p.scanJob = j && j.type === 'company' ? { at: now, company: j.name || '', companyId: Number(j.id) || 0, rating: j.rating || 0, clothing, cruise } : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
       }
       // Their travel record: on the first scan and every 6 hours after (2 calls), unless the background
@@ -4748,7 +4748,7 @@ const mentatKey = {
     const protLine = mineLine || prot || (ev || base > 0 ? lostLine : hurtLine || lostLine) || '<span class="muted">None seen</span>';
     const j = p.scanJob;
     const job = !j ? '<span class="muted">Reading…</span>' : j.error ? '<span class="muted">Not shown</span>'
-      : j.company ? `${esc(j.company)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="bad">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
+      : j.company ? `${companyHtml(j)} ${j.rating}★${j.clothing ? (j.rating >= 7 ? ' · <span class="bad">Clothing Store −75%</span>' : ' · Clothing Store') : ''}`
         : j.job ? `${esc(j.job)}${j.position ? ` (${esc(j.position)})` : ''} <span class="muted">city job</span>` : '<span class="muted">None</span>';
     const tr = scanTraderHtml(scanTrader);
     scanInner.innerHTML = `${head}
@@ -4796,6 +4796,8 @@ const mentatKey = {
   // Who you've mugged in the last 12 hours (their protection), from your own attack log
   // (/v2/user/attacks, needs a Limited key), every 2 minutes while you're abroad or on the People page.
   let mugsBusy = false;
+  // A company's name, linked to its Torn page (jobs read by older versions have no company id: plain text).
+  const companyHtml = j => (j.companyId ? `<a href="https://www.torn.com/joblist.php#/p=corpinfo&ID=${Number(j.companyId)}">${esc(j.company)}</a>` : esc(j.company));
   const mugByMe = id => { const mm = meta.myMugs; const t = mm && mm.ids && mm.ids[id]; return t && Date.now() - t < PROTECT ? t : 0; };
   async function myMugsTick(force = false) {
     const now = Date.now(), mm = meta.myMugs;

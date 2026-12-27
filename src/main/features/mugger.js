@@ -734,7 +734,7 @@ class MuggerFeature extends EventEmitter {
           const j = (await this.api.request(`/v2/user/${id}/job`, { soft: [6, 7, 16], priority: 6 })).job || null;
           const types = this.db.data.types || {};
           p.scanJob = j && j.type === 'company'
-            ? { at: now, company: j.name || '', rating: j.rating || 0, position: j.position || '', clothing: (types.clothing || []).includes(Number(j.type_id)), cruise: (types.cruise || []).includes(Number(j.type_id)) }
+            ? { at: now, company: j.name || '', companyId: Number(j.id) || 0, rating: j.rating || 0, position: j.position || '', clothing: (types.clothing || []).includes(Number(j.type_id)), cruise: (types.cruise || []).includes(Number(j.type_id)) }
             : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
       }
@@ -1125,7 +1125,7 @@ class MuggerFeature extends EventEmitter {
       const j = d.job || null;
       const types = (this.db.data.types && this.db.data.types.clothing) || [];
       p.job = j && j.type === 'company'
-        ? { trip: trip.key, company: j.name || '', typeId: j.type_id, rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((this.db.data.types && this.db.data.types.cruise) || []).includes(Number(j.type_id)) }
+        ? { trip: trip.key, company: j.name || '', companyId: Number(j.id) || 0, typeId: j.type_id, rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((this.db.data.types && this.db.data.types.cruise) || []).includes(Number(j.type_id)) }
         : { trip: trip.key, company: '', job: j ? String(j.name || '') : '', rating: 0, clothing: false };
     } catch (e) {
       if (e.kind === 'soft') p.job = { trip: trip.key, error: e.message }; else p.retryAt = Date.now() + RETRY;
