@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mentat (all tools)
 // @namespace    mentat.example.com
-// @version      1.0.40
+// @version      1.0.41
 // @description  Every Mentat tool in one script: war board, Mugger, Deal finder, Racing, OC manager, Bounty Hunter. Each has an on/off switch on the Mentat button. For members of the faction's Mentat server. Torn PDA and browsers (Tampermonkey, Greasemonkey, Userscripts on Safari).
 // @author       Mentat
 // @match        https://www.torn.com/*
@@ -28,7 +28,7 @@
 // Built by scripts/pda-build.js from mentat-war.user.js, mentat-mugger.user.js, mentat-deals.user.js, mentat-racing.user.js, mentat-oc.user.js, bounty-hunter.user.js and hub.js; don't edit.
 // Each tool works and handles your data exactly as its own script does (see the notes at the top of
 // each part below). The shared Mentat button (the hub) switches each one on or off.
-const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.40' };
+const MENTAT_ALL = { url: 'https://mentat.example.com/pda/mentat-all.user.js', name: 'Mentat (all tools)', version: '1.0.41' };
 // ==MentatHub== (shared by every Mentat script: copied in from web/pda/hub.js by scripts/pda-build.js; edit it there)
 // The Mentat hub (the user's request, 2026-12-04): one small Mentat button (the Mentat mark) for every Mentat script on
 // the page, whichever ones you installed (one by one, or "Mentat (all tools)"), with an on/off
@@ -2970,7 +2970,7 @@ const mentatKey = {
   if (cfg.open) togglePanel(true); else render();
 })();
 
-// ======== Mentat Mugger 1.3.9 ========
+// ======== Mentat Mugger 1.4.0 ========
 // What it does: a button over Torn pages opens Mugger. While you're flying out or abroad it lists the
 // players in (or flying to) that country who trade costly abroad items, with their estimated cash on
 // hand, what a mug would take and the fight. It only displays and links, and never clicks anything or
@@ -2996,7 +2996,7 @@ const mentatKey = {
   if (window.top !== window.self || window.__mentatMugger) return;
   window.__mentatMugger = true;
 
-  const VERSION = '1.3.9';
+  const VERSION = '1.4.0';
   const SERVER = 'https://mentat.example.com';
   const GUIDE = `${SERVER}/pda/mugger.html`;
   // In "Mentat (all tools)" updates come with that script.
@@ -4187,7 +4187,7 @@ const mentatKey = {
       <h3>Your key</h3>${tosHtml()}
       <div class="join" style="margin-top:12px"><button class="btn" data-act="resetpos">Reset places</button><a class="btn" href="${GUIDE}">Guide</a><button class="btn danger" data-act="signout">Sign out</button></div>
       <div class="join"><button class="btn primary" data-act="back">Back</button></div>
-      <p class="small">Mentat Mugger ${VERSION}${latest() ? (updateReady() ? ` · <b>${esc(latest())} is available</b>` : ' · up to date') : ''}. It only shows and links, and never clicks anything for you; the only Torn page it adds to is the abroad People list (Mug and Attack buttons).</p>
+      <p class="small">Mentat Mugger ${VERSION}${latest() ? (updateReady() ? ` · <b>${esc(latest())} is available</b>` : ' · up to date') : ''}. It only shows and links, and never clicks anything for you; the only Torn pages it adds to are the abroad People list and advanced search (Scan and Attack buttons).</p>
       <div class="join"><button class="btn" data-act="updcheck">Check for updates</button></div>${upd.err ? `<p class="err">${esc(upd.err)}</p>` : ''}</div>`;
   }
   let lastHtml = '';
@@ -4428,6 +4428,7 @@ const mentatKey = {
   }
   // A People row's likely cash: your scan this trip, else a load of what the market database says they buy here.
   function rowCash(id) {
+    if (onSearch) return null;
     const m = marksNow();
     const mk = m && m.ids[id];
     if (mk && mk.cash && Date.now() - mk.at <= DAY) return mk.cash;
@@ -4493,7 +4494,7 @@ const mentatKey = {
     marksFor(trip);
     if (!scanMarks) scanMarks = { trip: trip ? trip.key : '', ids: {} };
     for (const [k, v] of Object.entries(scanMarks.ids)) if (now - v.at > MARK_KEEP) delete scanMarks.ids[k];
-    let mk = scanMark(p, now, trip ? cashEstimate(id, trip.country) : null);
+    let mk = scanMark(p, now, trip && !onSearch ? cashEstimate(id, trip.country) : null);
     // A mark found earlier stays until its protection would end (the user, 2026-12-07): a later scan at
     // full life doesn't clear it, nor does a "maybe" replace a "sure".
     const old = scanMarks.ids[id] && scanMarks.ids[id].prot;
@@ -5005,7 +5006,11 @@ const mentatKey = {
   // them in the Mugger card here), an Attack link (opens the attack page) and, if you mugged them in the
   // last 12 hours, a mark. Rows are found by their profile links; nothing else on the page is read or
   // changed, and nothing is clicked or sent for you.
-  const onPeople = /^\/index\.php$/i.test(location.pathname) && /[?&]page=people\b/i.test(location.search);
+  // Torn's advanced search results too (page.php?sid=UserList; the user's request, 2026-12-27). The
+  // people there can be anywhere, so what's about your country is left out: likely cash, how likely they
+  // are to buy there and the restock note.
+  const onSearch = /^\/page\.php$/i.test(location.pathname) && /[?&]sid=UserList\b/i.test(location.search);
+  const onPeople = onSearch || (/^\/index\.php$/i.test(location.pathname) && /[?&]page=people\b/i.test(location.search));
   const PEOPLE_MARK = 'data-mentat-mug';
   // Where the buttons and pills go (the user's report, 2026-12-07: on a phone they ran over Torn's
   // status and level): beside the name on a wide row; on a narrow one, a line of their own at the
@@ -5013,7 +5018,7 @@ const mentatKey = {
   const INLINE_CSS = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
   const LINE_CSS = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;width:100%;flex-basis:100%;box-sizing:border-box;padding:4px 6px;clear:both;';
   function placeRowBox(row, a, box) {
-    const narrow = row.tagName !== 'TR' && row.getBoundingClientRect().width < 640;
+    const narrow = row.tagName !== 'TR' && (onSearch || row.getBoundingClientRect().width < 640); // search rows are full of icons
     const want = narrow ? 'line' : 'inline';
     if (box.dataset.place === want && (narrow ? box.parentElement === row && box === row.lastElementChild : box.previousElementSibling === a)) return;
     box.dataset.place = want;
@@ -5075,12 +5080,12 @@ const mentatKey = {
   let peopleInfo = { country: null, players: {}, asked: new Set(), done: new Set() };
   let peopleInfoTimer = 0;
   function wantPeopleInfo(ids) {
-    const trip = myTrip();
+    const trip = onSearch ? null : myTrip();
     const country = trip ? trip.country : '';
     if (peopleInfo.country !== country || peopleInfo.min !== cfg.min) peopleInfo = { country, min: cfg.min, players: {}, asked: new Set(), done: new Set(), cash: null, cashAt: 0 };
     const need = ids.filter(id => !peopleInfo.asked.has(id));
     // New players, or the country's cash item and its shop every 2 minutes (no ids: just that).
-    if ((!need.length && Date.now() - (peopleInfo.cashAt || 0) < 2 * MIN) || peopleInfoTimer) return;
+    if ((!need.length && (onSearch || Date.now() - (peopleInfo.cashAt || 0) < 2 * MIN)) || peopleInfoTimer) return;
     peopleInfo.cashAt = Date.now();
     peopleInfoTimer = setTimeout(async () => {
       peopleInfoTimer = 0;
@@ -5134,6 +5139,10 @@ const mentatKey = {
   // rows; hiding sets them out of view; "Torn's order" puts them back as they first came.
   const P_SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
   const P_SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  // On the search page: only the choices that don't depend on your country.
+  const pChoices = l => (onSearch ? l.filter(([v]) => !['cash', 'buys', 'hm', 'high'].includes(v)) : l);
+  const pSort = () => (pChoices(P_SORTS).some(([v]) => v === cfg.pSort) ? cfg.pSort : 'torn');
+  const pShow = () => (pChoices(P_SHOWS).some(([v]) => v === cfg.pShow) ? cfg.pShow : 'all');
   const LV_RANK = { high: 3, medium: 2, low: 1 };
   // "Stats below" (the user's request, 2026-12-08): 500k, 2.5m, 1b or a plain number; blank = off.
   const parseBs = v => { const m = /^\s*([\d.,]+)\s*([kmbt]?)\s*$/i.exec(String(v || '')); const n = m ? parseFloat(m[1].replace(/,/g, '')) * { '': 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2].toLowerCase()] : 0; return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
@@ -5152,14 +5161,14 @@ const mentatKey = {
       bar.setAttribute('data-mentat-bar', '1');
       bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:5px 8px;border-radius:6px;background:#1e1c19;color:#f6f1e9;font:12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;';
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
-      bar.innerHTML = `<b style="color:#e9cf9f">Mugger</b><label>Sort <select data-mentat-psort style="${sel}">${P_SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
-        + `<label>Show <select data-mentat-pshow style="${sel}">${P_SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+      bar.innerHTML = `<b style="color:#e9cf9f">Mugger</b><label>Sort <select data-mentat-psort style="${sel}">${pChoices(P_SORTS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label>Show <select data-mentat-pshow style="${sel}">${pChoices(P_SHOWS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label title="FFScouter estimate. Players without one are hidden.">Stats below <input data-mentat-pmaxbs placeholder="any" inputmode="decimal" style="${sel}width:60px"></label>`
         + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', bar);
     }
-    bar.querySelector('[data-mentat-psort]').value = cfg.pSort;
-    bar.querySelector('[data-mentat-pshow]').value = cfg.pShow;
+    bar.querySelector('[data-mentat-psort]').value = pSort();
+    bar.querySelector('[data-mentat-pshow]').value = pShow();
     const mb = bar.querySelector('[data-mentat-pmaxbs]');
     if (document.activeElement !== mb && mb.value !== shortBs(cfg.pMaxBs)) mb.value = shortBs(cfg.pMaxBs);
     bar.querySelector('[data-mentat-phide]').checked = !!cfg.pHideMugged;
@@ -5181,10 +5190,11 @@ const mentatKey = {
     const parent = group[0][0].parentElement;
     for (const [row] of group) if (!row.hasAttribute('data-mentat-i')) row.setAttribute('data-mentat-i', String(peopleSeq++));
     const bar = peopleBar(group);
+    const show = pShow();
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = rowFacts(id);
-      const ok = (cfg.pShow === 'all' || (cfg.pShow === 'cash' && f.likelyCash) || (cfg.pShow === 'known' && f.known) || (cfg.pShow === 'hm' && f.lv >= 2) || (cfg.pShow === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged) && !(cfg.pMaxBs && !(f.bs < cfg.pMaxBs));
+      const ok = (show === 'all' || (show === 'cash' && f.likelyCash) || (show === 'known' && f.known) || (show === 'hm' && f.lv >= 2) || (show === 'high' && f.lv >= 3)) && !(cfg.pHideMugged && f.mugged) && !(cfg.pMaxBs && !(f.bs < cfg.pMaxBs));
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -5198,7 +5208,7 @@ const mentatKey = {
       score: (a, b) => rowFacts(b[1].id).score - rowFacts(a[1].id).score,
       buys: (a, b) => (rowFacts(b[1].id).lv - rowFacts(a[1].id).lv) || (rowFacts(b[1].id).score - rowFacts(a[1].id).score),
       stats: (a, b) => rowFacts(a[1].id).bs - rowFacts(b[1].id).bs,
-    }[cfg.pSort];
+    }[pSort()];
     const sorted = group.slice().sort((a, b) => (by ? by(a, b) : 0) || torn(a) - torn(b));
     const cur = [...parent.children].filter(el => group.some(x => x[0] === el));
     if (sorted.every((x, i) => x[0] === cur[i])) return;

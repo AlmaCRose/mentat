@@ -55,8 +55,8 @@ To add a feature, create a module in `src/main/features/`, register it in `featu
     for the one event a profile's **start a chat** button sends (`chat.openChannel`: player ID and
     name) and passes it to the chat window, where Torn's own chat opens that conversation.
     Nothing else on the page is read.
-  - on Torn's abroad **People** list only (`index.php?page=people`, the user's decision 2026-12-06),
-    each player row gets a **Scan** button (shows them in the Mugger tab's scan card), an **Attack**
+  - on Torn's abroad **People** list (`index.php?page=people`, the user's decision 2026-12-06) and
+    **advanced search** results (`page.php?sid=UserList`, 2026-12-27) only, each player row gets a **Scan** button (shows them in the Mugger tab's scan card), an **Attack**
     link and a mark if you mugged them in the last 12 hours (`src/main/peoplepage.js`, an isolated
     world). Rows are found by their profile links; nothing is clicked or sent for you.
   - on Torn's **racing** page only (`page.php?sid=racing`, the user's request 2026-12-12), a box in

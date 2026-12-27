@@ -157,9 +157,14 @@ function markInfo(mk, now) {
     jb: mk.job || '',
   };
 }
-// Torn's abroad People list (the user's request, 2026-12-06: Mentat may add to this page only).
+// Torn's advanced search results (the user's request, 2026-12-27: the People list's buttons there too).
+function isSearchPage(url) {
+  return /^https:\/\/(www\.)?torn\.com\/page\.php\?(?:[^#]*&)?sid=UserList\b/i.test(String(url || ''));
+}
+// The pages with Mugger's row buttons: Torn's abroad People list (the user's request, 2026-12-06) and
+// advanced search. Mentat may add to these only.
 function isPeoplePage(url) {
-  return /^https:\/\/(www\.)?torn\.com\/index\.php\?(?:[^#]*&)?page=people\b/i.test(String(url || ''));
+  return isSearchPage(url) || /^https:\/\/(www\.)?torn\.com\/index\.php\?(?:[^#]*&)?page=people\b/i.test(String(url || ''));
 }
 // The player id in a Torn profile address (profiles.php?XID=123), or 0.
 function profileIdOf(url) {
@@ -611,8 +616,9 @@ class MuggerFeature extends EventEmitter {
 
   // People page rows (the user's request, 2026-12-06): each player's trader score for your trip's
   // country and how likely they are to buy costly items there, from the market database (no Torn calls).
-  peopleInfo(ids, now = Date.now()) {
-    const trip = this.trip();
+  // search: Torn's advanced search, whose players can be anywhere: overall scores and no likely cash.
+  peopleInfo(ids, now = Date.now(), search = false) {
+    const trip = search ? null : this.trip();
     const country = trip ? trip.country : '';
     const L = { high: ['H', 'High'], medium: ['M', 'Medium'], low: ['L', 'Low'] };
     const out = {};
@@ -645,7 +651,7 @@ class MuggerFeature extends EventEmitter {
         cash = { amt: b.cost * 28, kind: 'likely', conf: LIKELY_CONF[t.likely.level] || 0.4, item: b.name, n: 28, cost: b.cost };
       }
       row.cash = undefined;
-      if (cash) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
+      if (cash && !search) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
       // Your faction-mate, as a scan found (the row's own faction link is checked on the page too).
       const sp = this.db.data.players[id];
       if (sp && sp.factionId && sp.factionId === Number(this.ownFaction())) row.sf = 1;
@@ -776,7 +782,7 @@ class MuggerFeature extends EventEmitter {
     const m = this.scanMarks(true);
     for (const [k, v] of Object.entries(m.ids)) if (now - v.at > DAY) delete m.ids[k];
     const trip = this.trip();
-    let mk = scanMark(p, now, trip ? this.cashEstimate(id, p, trip.country, now) : null);
+    let mk = scanMark(p, now, trip && !isSearchPage(this.activeUrl()) ? this.cashEstimate(id, p, trip.country, now) : null);
     // A mark found earlier stays until its protection would end (the user, 2026-12-07): a later scan at
     // full life doesn't clear it, nor does a "maybe" replace a "sure".
     const old = m.ids[id] && m.ids[id].prot;
@@ -1354,4 +1360,4 @@ class MuggerFeature extends EventEmitter {
   flush() { this.db.flush(); }
 }
 
-module.exports = { scanMark, markInfo, estBand, EST_BANDS, loadCap, guessConf, cashTip, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage };
+module.exports = { scanMark, markInfo, estBand, EST_BANDS, loadCap, guessConf, cashTip, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage, isSearchPage };

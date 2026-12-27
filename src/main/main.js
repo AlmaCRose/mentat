@@ -14,7 +14,7 @@ const { Extensions, BRIDGE: EXT_BRIDGE } = require('./extensions');
 const { TornBrowser } = require('./browser');
 const { ChatWindow } = require('./chatwin');
 const { PEOPLE_WORLD, PEOPLE_TAG, peopleScript, peopleUpdate } = require('./peoplepage');
-const { isPeoplePage } = require('./features/mugger');
+const { isPeoplePage, isSearchPage } = require('./features/mugger');
 const { RACE_WORLD, isRacingPage, raceScript, raceUpdate, raceCard } = require('./racingpage');
 const { Popouts } = require('./popouts');
 const { Updater } = require('./updater');
@@ -217,9 +217,10 @@ function start() {
     for (const t of browser.tabs.tabs) {
       const wc = t.view && t.view.webContents;
       if (!wc || wc.isDestroyed() || !isPeoplePage(wc.getURL())) continue;
-      const info = m.peopleInfo(peopleIds.get(wc) || []);
+      const search = isSearchPage(wc.getURL()); // advanced search: players anywhere, so nothing about your country
+      const info = m.peopleInfo(peopleIds.get(wc) || [], Date.now(), search);
       const opts = store.get('mugger.peopleView') || null;
-      const trip = m.trip();
+      const trip = search ? null : m.trip();
       const note = trip ? m.cashNote(trip.country) : null; // the country's main cash item and its shop now
       const own = Number(m.ownFaction()) || 0; // your faction: its members get a warning on their rows
       const key = JSON.stringify([ids, m.picked, info, opts, note, own]);

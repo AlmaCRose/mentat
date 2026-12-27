@@ -1,6 +1,9 @@
 'use strict';
 // Mugger buttons on Torn's abroad People list (the user's request, 2026-12-06), the fourth place
-// Mentat adds to a Torn page (README Rules), and only on that page (index.php?page=people).
+// Mentat adds to a Torn page (README Rules), and only on that page (index.php?page=people) and Torn's
+// advanced search results (page.php?sid=UserList; the user's request, 2026-12-27). People found by a
+// search can be anywhere, so there what's about your country is left out: likely cash, how likely they
+// are to buy there and the restock note.
 // Each player row gets a "Scan" button (shows that player in the Mugger tab's scan card), an Attack
 // link (opens the attack page; you attack yourself), their trader score and how likely they are to buy
 // costly items here (High/Medium/Low, from the market database the app already has: no Torn calls)
@@ -18,13 +21,14 @@ function mentatPeople(tag) {
   if (window.__mentatPeople) return 1;
   window.__mentatPeople = true;
   const MARK = 'data-mentat-mug';
+  const onSearch = /^\/page\.php$/i.test(location.pathname) && /[?&]sid=UserList\b/i.test(location.search);
   // Where the buttons and pills go (the user's report, 2026-12-07: on a phone they ran over Torn's
   // status and level): beside the name on a wide row; on a narrow one, a line of their own at the
   // bottom of the player's row. Table rows keep them beside the name.
   const INLINE_CSS = 'display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle;white-space:nowrap;';
   const LINE_CSS = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;width:100%;flex-basis:100%;box-sizing:border-box;padding:4px 6px;clear:both;';
   function placeRowBox(row, a, box) {
-    const narrow = row.tagName !== 'TR' && row.getBoundingClientRect().width < 640;
+    const narrow = row.tagName !== 'TR' && (onSearch || row.getBoundingClientRect().width < 640); // search rows are full of icons
     const want = narrow ? 'line' : 'inline';
     if (box.dataset.place === want && (narrow ? box.parentElement === row && box === row.lastElementChild : box.previousElementSibling === a)) return;
     box.dataset.place = want;
@@ -53,6 +57,10 @@ function mentatPeople(tag) {
   const shortBs = n => (!n ? '' : n >= 1e12 ? `${+(n / 1e12).toFixed(2)}t` : n >= 1e9 ? `${+(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${+(n / 1e6).toFixed(2)}m` : n >= 1e3 ? `${+(n / 1e3).toFixed(2)}k` : String(n));
   const SORTS = [['torn', "Torn's order"], ['cash', 'Likely carrying cash'], ['score', 'Trader score'], ['buys', 'Buys here'], ['stats', 'Weakest first']];
   const SHOWS = [['all', 'Everyone'], ['cash', 'Likely carrying cash'], ['known', 'Known traders'], ['hm', 'High or Medium'], ['high', 'High only']];
+  // On the search page: only the choices that don't depend on your country.
+  const choices = l => (onSearch ? l.filter(([v]) => !['cash', 'buys', 'hm', 'high'].includes(v)) : l);
+  const sortBy = () => (choices(SORTS).some(([v]) => v === opts.sort) ? opts.sort : 'torn');
+  const showBy = () => (choices(SHOWS).some(([v]) => v === opts.show) ? opts.show : 'all');
   const M = n => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}m` : `$${Math.round(n / 1e3)}k`);
   const hm = t => tct(t);
   const LC = { H: '#9fde8e', M: '#ffcf8f', L: '#ff8a84' };
@@ -88,14 +96,14 @@ function mentatPeople(tag) {
       b.setAttribute('data-mentat-bar', '1');
       b.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:5px 8px;border-radius:6px;background:#1e1c19;color:#f6f1e9;font:12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;';
       const sel = 'background:#15130f;color:#f6f1e9;border:1px solid #6b6052;border-radius:5px;padding:2px 4px;font:inherit;';
-      b.innerHTML = `<b style="color:#e9cf9f">Mentat</b><label>Sort <select data-mentat-psort style="${sel}">${SORTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
-        + `<label>Show <select data-mentat-pshow style="${sel}">${SHOWS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+      b.innerHTML = `<b style="color:#e9cf9f">Mentat</b><label>Sort <select data-mentat-psort style="${sel}">${choices(SORTS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
+        + `<label>Show <select data-mentat-pshow style="${sel}">${choices(SHOWS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
         + `<label title="FFScouter estimate. Players without one are hidden.">Stats below <input data-mentat-pmaxbs placeholder="any" inputmode="decimal" style="${sel}width:60px"></label>`
         + `<label title="Hides who you mugged and anyone marked Mug prot."><input type="checkbox" data-mentat-phide style="vertical-align:-2px"> Hide mugged &amp; protected</label><span data-mentat-pcount style="color:#c4b8a8"></span><span data-mentat-pnote style="flex-basis:100%;color:#e9cf9f"></span>`;
       host.insertAdjacentElement('beforebegin', b);
     }
-    b.querySelector('[data-mentat-psort]').value = opts.sort;
-    b.querySelector('[data-mentat-pshow]').value = opts.show;
+    b.querySelector('[data-mentat-psort]').value = sortBy();
+    b.querySelector('[data-mentat-pshow]').value = showBy();
     const mb = b.querySelector('[data-mentat-pmaxbs]');
     if (document.activeElement !== mb && mb.value !== shortBs(opts.maxBs)) mb.value = shortBs(opts.maxBs);
     b.querySelector('[data-mentat-phide]').checked = !!opts.hideMugged;
@@ -115,10 +123,11 @@ function mentatPeople(tag) {
     const parent = group[0][0].parentElement;
     for (const [row] of group) if (!row.hasAttribute('data-mentat-i')) row.setAttribute('data-mentat-i', String(seq++));
     const b = bar(group);
+    const show = showBy();
     let shown = 0;
     for (const [row, { id }] of group) {
       const f = facts(id);
-      const ok = (opts.show === 'all' || (opts.show === 'cash' && f.likelyCash) || (opts.show === 'known' && f.known) || (opts.show === 'hm' && f.lv >= 2) || (opts.show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged) && !(opts.maxBs && !(f.bs < opts.maxBs));
+      const ok = (show === 'all' || (show === 'cash' && f.likelyCash) || (show === 'known' && f.known) || (show === 'hm' && f.lv >= 2) || (show === 'high' && f.lv >= 3)) && !(opts.hideMugged && f.mugged) && !(opts.maxBs && !(f.bs < opts.maxBs));
       if (ok) shown++;
       const want = ok ? '' : 'none';
       if (row.style.display !== want) row.style.display = want;
@@ -132,7 +141,7 @@ function mentatPeople(tag) {
       score: (x, y) => facts(y[1].id).score - facts(x[1].id).score,
       buys: (x, y) => (facts(y[1].id).lv - facts(x[1].id).lv) || (facts(y[1].id).score - facts(x[1].id).score),
       stats: (x, y) => facts(x[1].id).bs - facts(y[1].id).bs,
-    }[opts.sort];
+    }[sortBy()];
     const sorted = group.slice().sort((x, y) => (by ? by(x, y) : 0) || torn(x) - torn(y));
     const cur = [...parent.children].filter(el => group.some(x => x[0] === el));
     if (sorted.every((x, i) => x[0] === cur[i])) return;
