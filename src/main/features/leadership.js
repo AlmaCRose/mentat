@@ -110,6 +110,12 @@ class LeadershipFeature extends EventEmitter {
     return r;
   }
 
+  // War board use: each member and when they last used it (server/leadership.js).
+  async boardUse() {
+    this.need('board');
+    return this.srv('GET', 'lead/board');
+  }
+
   async setPositions(positions) {
     const r = await this.srv('POST', 'lead/positions', { positions });
     this.accessAt = 0;

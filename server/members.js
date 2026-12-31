@@ -53,6 +53,8 @@ class Members {
     this.owner = null; // { id, name, factionId, factionName } of the server's key
     this.data = { members: {}, sessions: {}, allow: {}, roster: { at: 0, ids: [] }, removed: {}, guests: {} };
     try { this.data = { ...this.data, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) }; } catch (e) { /* first run */ }
+    // A roster saved before names were kept with it: read it again now.
+    if (!this.data.roster.people) this.data.roster.at = 0;
     this.attempts = new Map(); // ip -> [times]
     this.allAttempts = [];
     this.rosterInFlight = false;
@@ -199,7 +201,7 @@ class Members {
       if (m) m.lastSeen = now;
       this.touch();
     }
-    return { pid: s.pid, hash: h, pets: !!s.pets };
+    return { pid: s.pid, hash: h, pets: !!s.pets, device: s.device || '' };
   }
 
   logout(token) {
@@ -257,7 +259,9 @@ class Members {
       const d = await this.api.request('/v2/faction/members?striptags=true', { priority: 2 });
       const ids = (d.members || []).map(x => Number(x.id)).filter(Boolean);
       if (!ids.length) return;
-      this.data.roster = { at: now, ids };
+      const people = {}; // id -> [name, position]
+      for (const x of d.members) if (Number(x.id)) people[Number(x.id)] = [String(x.name || ''), String(x.position || '')];
+      this.data.roster = { at: now, ids, people };
       const inFaction = new Set(ids);
       let changed = false;
       for (const pid of new Set(Object.values(this.data.sessions).filter(s => !s.pets).map(s => s.pid))) {
@@ -275,6 +279,21 @@ class Members {
     } finally {
       this.rosterInFlight = false;
     }
+  }
+
+  // The faction's members now: [{ id, name, position }] (the last roster check).
+  roster() {
+    const { ids, people = {} } = this.data.roster;
+    return (ids || []).map(id => {
+      const m = this.data.members[id] || {};
+      const [name, position] = people[id] || [];
+      return { id, name: name || m.name || '', position: position || m.position || '' };
+    });
+  }
+
+  // When each player's sessions from devices matching `re` were last active: [[pid, ms]].
+  deviceUse(re) {
+    return Object.values(this.data.sessions).filter(s => !s.pets && re.test(s.device || '')).map(s => [s.pid, s.lastSeen]);
   }
 
   // ---- Admin: the member list and the allow-list ----

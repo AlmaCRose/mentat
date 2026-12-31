@@ -1,6 +1,6 @@
 'use strict';
 /* global S, $, panel, esc, num, cmd, money, prefs, fmtAgo, link, profileUrl, navSubnav, navView, renderNav, loadCatalog, itemMV,
-   PAY_METRICS, PAY_KEYS, payDefaults, payClean, payCalc, payRewardValue, renderLdTracker, initLdTracker, renderLdOc, initLdOc */
+   PAY_METRICS, PAY_KEYS, payDefaults, payClean, payCalc, payRewardValue, renderLdTracker, initLdTracker, renderLdOc, initLdOc, renderLdBoard, initLdBoard */
 /* exported renderLeadership, initLeadership */
 // Leadership tab (the user's request, 2026-12-04): tools only faction leadership sees. The Mentat
 // server decides who that is (admins, plus the faction positions ticked under Access); the tab is
@@ -32,6 +32,7 @@ function renderLeadership() {
   if (sub === 'access') renderLdAccess($('#ld-body'));
   else if (sub === 'tracker') renderLdTracker($('#ld-body'));
   else if (sub === 'oc') renderLdOc($('#ld-body'));
+  else if (sub === 'board') renderLdBoard($('#ld-body'));
   else renderLdPayouts($('#ld-body'));
 }
 
@@ -353,6 +354,7 @@ function initLeadership() {
   if (!el) return;
   initLdTracker(el);
   initLdOc(el);
+  initLdBoard(el);
   el.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.ldf && t.type !== 'checkbox' && t.type !== 'radio' && t.tagName !== 'SELECT' && t.dataset.ldf !== 'cutoff') { ldSet(t.dataset.ldf, t); ldChanged(); }

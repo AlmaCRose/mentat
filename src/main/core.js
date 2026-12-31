@@ -492,6 +492,7 @@ function createCore(host) {
     'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
     'pay.presetDelete': id => leadership.deletePreset(String(id)),
     'trk.wars': () => leadership.trackerWars(),
+    'lead.board': () => leadership.boardUse(),
     'oc.view': fresh => leadership.ocView(!!fresh),
     'oc.history': () => leadership.ocHistory(),
     'oc.settings': st => leadership.ocSettings(st && typeof st === 'object' ? st : {}),

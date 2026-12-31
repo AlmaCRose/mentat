@@ -19,7 +19,7 @@ const NAV_SUBS = {
   racing: { pref: 'racing.sub', views: [['garage', 'Garage'], ['tracks', 'Tracks'], ['build', 'Build sheet'], ['races', 'My races']] },
   market: { pref: 'market.sub', views: [['lookup', 'Item lookup'], ['watch', 'Watchlist'], ['deals', 'Deal finder'], ['trade', 'Trade calculator']] },
   // Leadership tools (more to come): only for faction leadership, see NAV_GATES.
-  leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Chain Details'], ['oc', 'OC manager'], ['access', 'Access']] },
+  leadership: { pref: 'lead.sub', views: [['payouts', 'War payouts'], ['tracker', 'Chain Details'], ['oc', 'OC manager'], ['board', 'War board use'], ['access', 'Access']] },
 };
 // Tabs only some people see: Leadership is for faction leadership, as the Mentat server decides
 // (features/leadership.js). Everyone else doesn't get the tab at all.

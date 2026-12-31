@@ -22,7 +22,22 @@ const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 
 class Leadership {
   constructor({ dataDir }) {
-    this.db = new Store(path.join(dataDir, 'leadership.json'), { positions: [], presets: [], payouts: {}, payoutDefaults: null }, { debounceMs: 2000 });
+    this.db = new Store(path.join(dataDir, 'leadership.json'), { positions: [], presets: [], payouts: {}, payoutDefaults: null, boardUse: {} }, { debounceMs: 2000 });
+  }
+
+  // ---- War board use (the user's request, 2026-12-31) ----
+  // When each player last used the war board plugin or Mentat itself, wherever (the user, 2026-12-31:
+  // "as long as they've used any of it it counts"; server.js BOARD_DEVICE says which sign-ins).
+  noteBoard(pid, at = Date.now()) {
+    const t = this.db.data.boardUse;
+    if (!pid || at - (t[pid] || 0) < 60e3) return; // to the minute
+    t[pid] = at;
+    this.db.save();
+  }
+
+  // Each faction member with their last use (0 = none known).
+  boardUse(roster) {
+    return roster.map(m => ({ ...m, at: this.db.data.boardUse[m.id] || 0 }));
   }
 
   // ---- Access ----

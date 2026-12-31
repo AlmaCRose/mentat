@@ -536,6 +536,12 @@ async function run(file) {
   };
   // Leadership tools (server/leadership.js): who counts as leadership, presets and published payouts.
   const lead = new Leadership({ dataDir: cfg.dataDir });
+  // War board use, by the sign-in's device name: the userscript (alone, all-in-one, Torn PDA: "War board
+  // (browser)", "Torn PDA war board") and Mentat, which has the board built in ("Mentat for Windows",
+  // "Mentat in a browser", "Mentat phone app"). Not the other tools' own sign-ins (Mugger, Deal finder…).
+  // Use from before it was recorded comes from the sessions still kept.
+  const BOARD_DEVICE = /war board|^Mentat\b/i;
+  for (const [pid, at] of members.deviceUse(BOARD_DEVICE)) lead.noteBoard(pid, at);
   // OC manager (server/oc.js): the faction's organized crimes, read with the server's key, for
   // leadership and the players an admin made OC managers.
   const oc = new OrganizedCrimes({ api, dataDir: cfg.dataDir, log });
@@ -1134,7 +1140,7 @@ async function run(file) {
     if (given && tokenMatches(given, cfg.token)) who = { owner: true, admin: true, pid: account ? account.id : 0 };
     else if (given) {
       const s = members.check(given);
-      if (s) who = s.pets ? { pid: s.pid, admin: false, pets: true } : { pid: s.pid, admin: members.isAdmin(s.pid) };
+      if (s) who = s.pets ? { pid: s.pid, admin: false, pets: true } : { pid: s.pid, admin: members.isAdmin(s.pid), device: s.device };
     }
     if (!who) {
       const now = Date.now();
@@ -1151,6 +1157,8 @@ async function run(file) {
       return send(req, res, 403, { error: 'This sign-in is for Toulouse-A-Gotchi only.', code: 'pets_only' });
     }
     who.me = who.pets ? members.guestMe(who.pid) : who.pid ? { ...members.me(who.pid), role: who.owner ? 'owner' : members.role(who.pid) } : { role: 'owner' };
+
+    if (who.pid && (who.owner || BOARD_DEVICE.test(who.device || ''))) lead.noteBoard(who.pid); // War board use
 
     if (route === 'me' && req.method === 'GET') return send(req, res, 200, who.me);
     if (route === 'logout' && req.method === 'POST') {
@@ -1268,7 +1276,7 @@ async function run(file) {
         factionPositions: admin && war.state.ours ? [...new Set(war.state.ours.members.map(m => m.position).filter(Boolean))].sort() : null,
         ocManagers: leader ? oc.managers() : [],
         roster: admin ? factionRoster().map(m => ({ id: m.id, name: m.name })) : null,
-        tools: leader ? ['payouts', 'tracker', 'oc', 'access'] : role ? ['oc'] : [],
+        tools: leader ? ['payouts', 'tracker', 'oc', 'board', 'access'] : role ? ['oc'] : [],
       });
     }
     if (route.startsWith('lead/')) {
@@ -1302,6 +1310,10 @@ async function run(file) {
           if (role !== 'admin') return send(req, res, 403, { error: 'Only Mentat admins can choose the leadership positions.' });
           const body = await readBody(req);
           return send(req, res, 200, { positions: lead.setPositions(body.positions) });
+        }
+        // War board use: every faction member and when they last used it.
+        if (route === 'lead/board' && req.method === 'GET') {
+          return send(req, res, 200, { now: Date.now(), rosterAt: members.data.roster.at, members: lead.boardUse(members.roster()) });
         }
         // Chain Details: dibs and the enemy's online status over [from, to] (ms), the live queue and our roster.
         if (route === 'lead/tracker' && req.method === 'GET') {

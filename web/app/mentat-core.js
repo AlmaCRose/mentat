@@ -1,4 +1,4 @@
-// Mentat 0.1.67: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
+// Mentat 0.1.70: the core for web browsers. Built by scripts/pack-web.js from src/main; don't edit.
 (function () {
 'use strict';
 // Browser stand-ins for the Node and Electron modules Mentat's core uses (bundled into
@@ -668,6 +668,7 @@ function createCore(host) {
     'pay.presetSave': (name, settings) => leadership.savePreset(String(name || '').slice(0, 60), settings),
     'pay.presetDelete': id => leadership.deletePreset(String(id)),
     'trk.wars': () => leadership.trackerWars(),
+    'lead.board': () => leadership.boardUse(),
     'oc.view': fresh => leadership.ocView(!!fresh),
     'oc.history': () => leadership.ocHistory(),
     'oc.settings': st => leadership.ocSettings(st && typeof st === 'object' ? st : {}),
@@ -900,7 +901,7 @@ const TABS = ['overview', 'chain', 'research', 'faction', 'war', 'warboard', 'ta
 const TAB_LABELS = {
   overview: 'Overview', chain: 'Chain', targets: 'Targets', faction: 'My Faction', war: 'War', warboard: 'War board', research: 'Oppo Research',
   mugger: 'Mugger', bounties: 'Bounties', market: 'Market', travel: 'Travel', planner: 'Planner', gym: 'Gym', calendar: 'Calendar', casino: 'Casino', racing: 'Racing', leadership: 'Leadership', alerts: 'Alerts', settings: 'Settings',
-  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:oc': 'OC manager', 'leadership:access': 'Access',
+  'leadership:payouts': 'War payouts', 'leadership:tracker': 'Chain Details', 'leadership:oc': 'OC manager', 'leadership:board': 'War board use', 'leadership:access': 'Access',
   'targets:list': 'Targets', 'targets:abroad': 'Abroad',
   'research:overview': 'Research', 'research:report': 'War report', 'research:scout': 'Scouting',
   'travel:timed': 'Timed trips', 'travel:plan': 'Leave now', 'travel:items': 'Abroad items', 'travel:sell': 'Sell abroad', 'travel:flights': 'Flights & settings',
@@ -5263,6 +5264,12 @@ class LeadershipFeature extends EventEmitter {
     return r;
   }
 
+  // War board use: each member and when they last used it (server/leadership.js).
+  async boardUse() {
+    this.need('board');
+    return this.srv('GET', 'lead/board');
+  }
+
   async setPositions(positions) {
     const r = await this.srv('POST', 'lead/positions', { positions });
     this.accessAt = 0;
@@ -6051,9 +6058,14 @@ function markInfo(mk, now) {
     jb: mk.job || '',
   };
 }
-// Torn's abroad People list (the user's request, 2026-12-06: Mentat may add to this page only).
+// Torn's advanced search results (the user's request, 2026-12-27: the People list's buttons there too).
+function isSearchPage(url) {
+  return /^https:\/\/(www\.)?torn\.com\/page\.php\?(?:[^#]*&)?sid=UserList\b/i.test(String(url || ''));
+}
+// The pages with Mugger's row buttons: Torn's abroad People list (the user's request, 2026-12-06) and
+// advanced search. Mentat may add to these only.
 function isPeoplePage(url) {
-  return /^https:\/\/(www\.)?torn\.com\/index\.php\?(?:[^#]*&)?page=people\b/i.test(String(url || ''));
+  return isSearchPage(url) || /^https:\/\/(www\.)?torn\.com\/index\.php\?(?:[^#]*&)?page=people\b/i.test(String(url || ''));
 }
 // The player id in a Torn profile address (profiles.php?XID=123), or 0.
 function profileIdOf(url) {
@@ -6505,8 +6517,9 @@ class MuggerFeature extends EventEmitter {
 
   // People page rows (the user's request, 2026-12-06): each player's trader score for your trip's
   // country and how likely they are to buy costly items there, from the market database (no Torn calls).
-  peopleInfo(ids, now = Date.now()) {
-    const trip = this.trip();
+  // search: Torn's advanced search, whose players can be anywhere: overall scores and no likely cash.
+  peopleInfo(ids, now = Date.now(), search = false) {
+    const trip = search ? null : this.trip();
     const country = trip ? trip.country : '';
     const L = { high: ['H', 'High'], medium: ['M', 'Medium'], low: ['L', 'Low'] };
     const out = {};
@@ -6539,7 +6552,7 @@ class MuggerFeature extends EventEmitter {
         cash = { amt: b.cost * 28, kind: 'likely', conf: LIKELY_CONF[t.likely.level] || 0.4, item: b.name, n: 28, cost: b.cost };
       }
       row.cash = undefined;
-      if (cash) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
+      if (cash && !search) Object.assign(row, { ca: cash.amt, ck: cash.kind === 'guess' ? 'g' : 'l', cc: cash.conf, ct: cashTip(cash) });
       // Your faction-mate, as a scan found (the row's own faction link is checked on the page too).
       const sp = this.db.data.players[id];
       if (sp && sp.factionId && sp.factionId === Number(this.ownFaction())) row.sf = 1;
@@ -6620,7 +6633,7 @@ class MuggerFeature extends EventEmitter {
           if (x) p.defBase = { day: yday, n: Number(x.value) || 0 };
         } catch (e) { /* unknown */ }
       }
-      if (forceJob || !p.scanJob || now - p.scanJob.at > SCAN_JOB_AGAIN) {
+      if (forceJob || !p.scanJob || (p.scanJob.company && !p.scanJob.companyId) /* read before the company link: no id */ || now - p.scanJob.at > SCAN_JOB_AGAIN) {
         const t = this.db.data.types;
         if (!t || !t.at || now - t.at > TYPES_EVERY) await this.fetchTypes();
         try {
@@ -6628,7 +6641,7 @@ class MuggerFeature extends EventEmitter {
           const j = (await this.api.request(`/v2/user/${id}/job`, { soft: [6, 7, 16], priority: 6 })).job || null;
           const types = this.db.data.types || {};
           p.scanJob = j && j.type === 'company'
-            ? { at: now, company: j.name || '', rating: j.rating || 0, position: j.position || '', clothing: (types.clothing || []).includes(Number(j.type_id)), cruise: (types.cruise || []).includes(Number(j.type_id)) }
+            ? { at: now, company: j.name || '', companyId: Number(j.id) || 0, rating: j.rating || 0, position: j.position || '', clothing: (types.clothing || []).includes(Number(j.type_id)), cruise: (types.cruise || []).includes(Number(j.type_id)) }
             : { at: now, company: '', job: j ? String(j.name || '') : '', position: j ? String(j.position || '') : '', rating: 0, clothing: false };
         } catch (e) { if (e.kind === 'soft') p.scanJob = { at: now, error: e.message }; }
       }
@@ -6670,7 +6683,7 @@ class MuggerFeature extends EventEmitter {
     const m = this.scanMarks(true);
     for (const [k, v] of Object.entries(m.ids)) if (now - v.at > DAY) delete m.ids[k];
     const trip = this.trip();
-    let mk = scanMark(p, now, trip ? this.cashEstimate(id, p, trip.country, now) : null);
+    let mk = scanMark(p, now, trip && !isSearchPage(this.activeUrl()) ? this.cashEstimate(id, p, trip.country, now) : null);
     // A mark found earlier stays until its protection would end (the user, 2026-12-07): a later scan at
     // full life doesn't clear it, nor does a "maybe" replace a "sure".
     const old = m.ids[id] && m.ids[id].prot;
@@ -7019,7 +7032,7 @@ class MuggerFeature extends EventEmitter {
       const j = d.job || null;
       const types = (this.db.data.types && this.db.data.types.clothing) || [];
       p.job = j && j.type === 'company'
-        ? { trip: trip.key, company: j.name || '', typeId: j.type_id, rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((this.db.data.types && this.db.data.types.cruise) || []).includes(Number(j.type_id)) }
+        ? { trip: trip.key, company: j.name || '', companyId: Number(j.id) || 0, typeId: j.type_id, rating: j.rating || 0, clothing: types.includes(Number(j.type_id)), cruise: ((this.db.data.types && this.db.data.types.cruise) || []).includes(Number(j.type_id)) }
         : { trip: trip.key, company: '', job: j ? String(j.name || '') : '', rating: 0, clothing: false };
     } catch (e) {
       if (e.kind === 'soft') p.job = { trip: trip.key, error: e.message }; else p.retryAt = Date.now() + RETRY;
@@ -7248,7 +7261,7 @@ class MuggerFeature extends EventEmitter {
   flush() { this.db.flush(); }
 }
 
-module.exports = { scanMark, markInfo, estBand, EST_BANDS, loadCap, guessConf, cashTip, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage };
+module.exports = { scanMark, markInfo, estBand, EST_BANDS, loadCap, guessConf, cashTip, MuggerFeature, placeOf, myTrip, MUG, parsePeople, profileIdOf, isPeoplePage, isSearchPage };
 
   },
   "features/muggerdb.js": function (module, exports, require) {
@@ -11192,5 +11205,5 @@ function load(id) {
   DEFS[id].call(module.exports, module, module.exports, req);
   return module.exports;
 }
-window.Mentat = { version: "0.1.67", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
+window.Mentat = { version: "0.1.70", load: SHIMS.load, persistNow: SHIMS.persistNow, require: load, Buffer };
 })();
